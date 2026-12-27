@@ -13,55 +13,98 @@ import java.util.UUID;
 
 /**
  * Persistent individual cognitive substrate.
- * No Goal objects, job queue, role, preset personality profile or
- * natural-language inner monologue live in this core.
+ * Memories, social estimates, affect, the limited workspace and action-outcome
+ * model belong to one subject and are never shared as mutable state.
  */
 public final class PACMind {
     private final UUID subjectId;
     private final PACMemory memory;
     private final SocialModel socialModel;
     private final GlobalWorkspace workspace;
+    private final PACCausalModel causalModel;
     private AffectState affect;
     private boolean alive = true;
     private long cognitiveClockMillis;
 
     public PACMind(UUID subjectId) {
-        this(subjectId, new PACMemory(), new SocialModel(), new GlobalWorkspace(), AffectState.neutral());
+        this(subjectId, new PACMemory(), new SocialModel(), new GlobalWorkspace(),
+                new PACCausalModel(), AffectState.neutral());
     }
 
     PACMind(UUID subjectId, PACMemory memory, SocialModel socialModel,
-            GlobalWorkspace workspace, AffectState initialAffect) {
+            GlobalWorkspace workspace, PACCausalModel causalModel,
+            AffectState initialAffect) {
         this.subjectId = Objects.requireNonNull(subjectId, "subjectId");
         this.memory = Objects.requireNonNull(memory, "memory");
         this.socialModel = Objects.requireNonNull(socialModel, "socialModel");
         this.workspace = Objects.requireNonNull(workspace, "workspace");
+        this.causalModel = Objects.requireNonNull(causalModel, "causalModel");
         this.affect = Objects.requireNonNull(initialAffect, "initialAffect");
     }
 
     /** Converts a heard utterance into this subject's own remembered experience. */
     public synchronized void hear(SpeechMessage message) {
-        if (message == null || !alive) return;
-        double personalRelevance = message.isAddressedTo(subjectId) ? 0.9 : 0.4;
+        if (message == null || !alive
+                || (message.recipientId() != null && !message.recipientId().equals(subjectId))) return;
+        double personalRelevance = message.recipientId() != null ? 0.9D : 0.4D;
         double urgency = switch (message.act()) {
-            case WARNING -> 0.85;
-            case REQUEST -> 0.55;
-            case QUESTION -> 0.40;
-            default -> 0.20;
+            case WARNING -> 0.85D;
+            case REQUEST -> 0.55D;
+            case QUESTION -> 0.40D;
+            default -> 0.20D;
         };
         if (!message.speakerId().equals(subjectId)) {
-            socialModel.observePresence(message.speakerId(), 0.2, message.createdAt());
+            socialModel.observePresence(message.speakerId(), 0.2D, message.createdAt());
         }
         experience(new Experience(
                 message.createdAt(),
                 Experience.Kind.COMMUNICATION,
                 message.act().name() + " from " + message.speakerName() + ": " + message.content(),
                 message.speakerId(),
-                Map.of("personal_relevance", personalRelevance, "urgency", urgency, "novelty", 0.2)
+                Map.of("personal_relevance", personalRelevance, "urgency", urgency, "novelty", 0.2D)
         ));
     }
 
     public synchronized List<Experience> recentExperiences(int limit) {
         return memory.recent(limit);
+    }
+
+    public synchronized Relationship relationshipWith(UUID other) {
+        return socialModel.relationshipWith(other);
+    }
+
+    /** Predicts the result of an action in a context previously experienced by this subject. */
+    public synchronized PACCausalModel.Prediction predictActionOutcome(String action, String context) {
+        return causalModel.predict(action, context);
+    }
+
+    /**
+     * Learns from a result observed after the subject itself issued an action.
+     * This is a small empirical intervention model, not proof of general causal discovery.
+     */
+    public synchronized double observeActionOutcome(String action, String context,
+                                                     double predictedEffect, double observedEffect,
+                                                     long occurredAt) {
+        if (!alive) return 0.0D;
+        double predictionError = causalModel.observe(
+                action, context, predictedEffect, observedEffect, occurredAt);
+        experience(new Experience(
+                occurredAt,
+                Experience.Kind.ACTION_OUTCOME,
+                "intervention:" + action + ":" + context,
+                null,
+                Map.of(
+                        "predicted_effect", clamp(predictedEffect, -1.0D, 1.0D),
+                        "observed_effect", clamp(observedEffect, -1.0D, 1.0D),
+                        "absolute_prediction_error", predictionError,
+                        "model_confidence", causalModel.predict(action, context).confidence()
+                )
+        ));
+        return predictionError;
+    }
+
+    public synchronized int learnedActionContexts() {
+        return causalModel.size();
     }
 
     public synchronized void experience(Experience experience) {
@@ -71,26 +114,26 @@ public final class PACMind {
 
         if (experience.kind() == Experience.Kind.SOCIAL_INTERACTION
                 && experience.relatedSubject() != null) {
-            double warmth = experience.evidence("warmth", 0.5);
-            double reliability = experience.evidence("reliability", 0.5);
+            double warmth = experience.evidence("warmth", 0.5D);
+            double reliability = experience.evidence("reliability", 0.5D);
             socialModel.observeInteraction(experience.relatedSubject(), warmth, reliability,
                     experience.occurredAt());
-            affect = affect.afterSupportiveContact((warmth + reliability) / 2.0);
+            affect = affect.afterSupportiveContact((warmth + reliability) / 2.0D);
         } else if (experience.kind() == Experience.Kind.SOCIAL_OBSERVATION
                 && experience.relatedSubject() != null) {
-            double familiarity = experience.evidence("familiarity", 0.25);
+            double familiarity = experience.evidence("familiarity", 0.25D);
             socialModel.observePresence(experience.relatedSubject(), familiarity, experience.occurredAt());
             affect = affect.afterSocialPresence(familiarity);
         } else if (experience.kind() == Experience.Kind.SOCIAL_LOSS
                 && experience.relatedSubject() != null) {
             UUID lostSubject = experience.relatedSubject();
             Relationship relationship = socialModel.relationshipWith(lostSubject);
-            double history = Math.min(1.0, memory.countRelated(lostSubject) / 20.0);
+            double history = Math.min(1.0D, memory.countRelated(lostSubject) / 20.0D);
             socialModel.markDeceased(lostSubject);
             affect = affect.afterSocialLoss(relationship.bond(), relationship.familiarity(), history);
         } else if (experience.kind() == Experience.Kind.MEMORY_CUE
                 && experience.relatedSubject() != null) {
-            affect = affect.afterReminder(experience.evidence("relevance", 0.5));
+            affect = affect.afterReminder(experience.evidence("relevance", 0.5D));
         }
 
         workspace.admit(experience.concept(), experience.kind(),
@@ -98,16 +141,16 @@ public final class PACMind {
     }
 
     public synchronized void advance(double elapsedSeconds) {
-        if (!alive || elapsedSeconds <= 0.0) return;
+        if (!alive || elapsedSeconds <= 0.0D) return;
         affect = affect.advance(elapsedSeconds);
         workspace.advance(elapsedSeconds);
-        cognitiveClockMillis += Math.round(elapsedSeconds * 1000.0);
+        cognitiveClockMillis += Math.round(elapsedSeconds * 1000.0D);
 
         // This is an internal relevance signal, not a command or a goal object.
-        double socialPressure = 1.0 - affect.socialBelonging();
-        if (socialPressure > 0.45) {
+        double socialPressure = 1.0D - affect.socialBelonging();
+        if (socialPressure > 0.45D) {
             workspace.admit("social_connection_tension", Experience.Kind.SOCIAL_OBSERVATION,
-                    clamp((socialPressure - 0.35) * 0.55), cognitiveClockMillis);
+                    clamp((socialPressure - 0.35D) * 0.55D, 0.0D, 1.0D), cognitiveClockMillis);
         }
     }
 
@@ -174,6 +217,7 @@ public final class PACMind {
             workspaceList.add(item);
         }
         root.put("workspace", workspaceList);
+        root.put("causal_model", causalModel.save());
         return root;
     }
 
@@ -183,6 +227,7 @@ public final class PACMind {
         PACMemory memory = new PACMemory();
         SocialModel social = new SocialModel();
         GlobalWorkspace workspace = new GlobalWorkspace();
+        PACCausalModel causalModel = PACCausalModel.load(root.getCompound("causal_model"));
 
         CompoundTag affectTag = root.getCompound("affect");
         AffectState affect = new AffectState(
@@ -222,20 +267,21 @@ public final class PACMind {
                     item.getLong("lastUpdated")));
         }
 
-        PACMind restored = new PACMind(id, memory, social, workspace, affect);
+        PACMind restored = new PACMind(id, memory, social, workspace, causalModel, affect);
         restored.alive = !root.contains("alive") || root.getBoolean("alive");
         restored.cognitiveClockMillis = root.getLong("cognitiveClockMillis");
         return restored;
     }
 
     private double salience(Experience experience) {
-        double novelty = experience.evidence("novelty", 0.0);
-        double urgency = experience.evidence("urgency", 0.0);
-        double personalRelevance = experience.evidence("personal_relevance", 0.25);
-        double affectiveWeight = Math.abs(affect.valence()) * 0.15
-                + affect.arousal() * 0.10 + affect.griefLoad() * 0.10
-                + (1.0 - affect.socialBelonging()) * 0.10;
-        return clamp(0.25 * personalRelevance + 0.35 * novelty + 0.30 * urgency + affectiveWeight);
+        double novelty = experience.evidence("novelty", 0.0D);
+        double urgency = experience.evidence("urgency", 0.0D);
+        double personalRelevance = experience.evidence("personal_relevance", 0.25D);
+        double affectiveWeight = Math.abs(affect.valence()) * 0.15D
+                + affect.arousal() * 0.10D + affect.griefLoad() * 0.10D
+                + (1.0D - affect.socialBelonging()) * 0.10D;
+        return clamp(0.25D * personalRelevance + 0.35D * novelty + 0.30D * urgency
+                + affectiveWeight, 0.0D, 1.0D);
     }
 
     private static Experience.Kind parseKind(String name) {
@@ -246,8 +292,8 @@ public final class PACMind {
         }
     }
 
-    private static double clamp(double value) {
-        return Math.max(0.0, Math.min(1.0, value));
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     public record MindSnapshot(UUID subjectId, boolean alive, AffectState affect,

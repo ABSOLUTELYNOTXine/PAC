@@ -14,13 +14,15 @@ import net.minecraft.world.phys.AABB;
 
 import java.util.Map;
 
-/** Local voice transport. Each listener receives a private NBT inbox. */
+/** Local voice transport and single-speaker conversation arbitration. */
 public final class PACSpeechNetwork {
     public static final double RANGE = 50.0D;
     public static final int MAX_PENDING_MESSAGES = 32;
+    private static final long RESPONSE_COOLDOWN_TICKS = 50L;
     private static final String SUBJECT_KEY = "pac_subject";
     private static final String TERMINAL_KEY = "pac_terminal_death";
     private static final String INBOX_KEY = "pac_speech_inbox";
+    private static final String LAST_REPLY_TICK_KEY = "pac_last_reply_tick";
 
     private PACSpeechNetwork() {
     }
@@ -37,7 +39,7 @@ public final class PACSpeechNetwork {
                 Experience.Kind.COMMUNICATION,
                 "SPOKE " + message.act().name() + ": " + message.content(),
                 null,
-                Map.of("personal_relevance", 0.7, "novelty", 0.1)
+                Map.of("personal_relevance", 0.7D, "novelty", 0.1D)
         ));
         return speak(level, speaker, message);
     }
@@ -52,10 +54,8 @@ public final class PACSpeechNetwork {
         AABB searchArea = speaker.getBoundingBox().inflate(RANGE);
         for (LivingEntity listener : level.getEntitiesOfClass(
                 LivingEntity.class, searchArea, PACSpeechNetwork::isActiveSubject)) {
-            if (listener == speaker) {
-                continue;
-            }
-            if (listener.position().distanceToSqr(speaker.position()) > RANGE * RANGE) {
+            if (listener == speaker
+                    || listener.position().distanceToSqr(speaker.position()) > RANGE * RANGE) {
                 continue;
             }
             enqueue(listener, message);
@@ -78,9 +78,7 @@ public final class PACSpeechNetwork {
             return 0;
         }
         boolean limbo = level.dimension().equals(PACDimensions.LIMBO);
-        if (!limbo && !level.canSeeSky(player.blockPosition())) {
-            return 0;
-        }
+        if (!limbo && !level.canSeeSky(player.blockPosition())) return 0;
 
         String content = rawText.strip();
         if (content.length() > SpeechMessage.MAX_CONTENT_LENGTH) {
@@ -100,20 +98,16 @@ public final class PACSpeechNetwork {
         AABB searchArea = player.getBoundingBox().inflate(RANGE);
         for (LivingEntity listener : level.getEntitiesOfClass(
                 LivingEntity.class, searchArea, PACSpeechNetwork::isActiveSubject)) {
-            if (listener.position().distanceToSqr(player.position()) > RANGE * RANGE) {
-                continue;
-            }
-            // Open-air speech requires the listener to be outside enclosed underground spaces too.
-            if (!limbo && !level.canSeeSky(listener.blockPosition())) {
-                continue;
-            }
+            if (listener.position().distanceToSqr(player.position()) > RANGE * RANGE) continue;
+            if (!limbo && !level.canSeeSky(listener.blockPosition())) continue;
             enqueue(listener, message);
             reached++;
         }
         return reached;
     }
 
-    public static int drainInbox(LivingEntity subject, PACMind mind) {
+    /** Consumes private messages and lets only the nearest subject answer a player utterance. */
+    public static int drainInbox(PACSubjectEntity subject, PACMind mind) {
         if (subject == null || mind == null || !isActiveSubject(subject)
                 || !subject.getUUID().equals(mind.subjectId())) {
             return 0;
@@ -121,17 +115,61 @@ public final class PACSpeechNetwork {
 
         CompoundTag data = subject.getPersistentData();
         ListTag inbox = data.getList(INBOX_KEY, Tag.TAG_COMPOUND);
-        if (inbox.isEmpty()) {
-            return 0;
-        }
+        if (inbox.isEmpty()) return 0;
 
         data.remove(INBOX_KEY);
         int consumed = 0;
-        for (int i = 0; i < inbox.size(); i++) {
-            mind.hear(SpeechMessage.load(inbox.getCompound(i)));
+        for (int index = 0; index < inbox.size(); index++) {
+            SpeechMessage heard = SpeechMessage.load(inbox.getCompound(index));
+            if (!heard.isAddressedTo(subject.getUUID())) continue;
+            mind.hear(heard);
             consumed++;
+
+            if (!(subject.level() instanceof ServerLevel level)
+                    || heard.speakerId().equals(subject.getUUID())
+                    || !isNearestRespondent(subject, heard, level)) {
+                continue;
+            }
+
+            long now = level.getGameTime();
+            long lastReply = data.getLong(LAST_REPLY_TICK_KEY);
+            if (data.contains(LAST_REPLY_TICK_KEY) && now - lastReply < RESPONSE_COOLDOWN_TICKS) continue;
+
+            PACDialogueEngine.Reply reply = PACDialogueEngine.respond(subject, heard);
+            if (reply == null || reply.content().isBlank()) continue;
+
+            data.putLong(LAST_REPLY_TICK_KEY, now);
+            SpeechMessage response = SpeechMessage.create(
+                    subject.getUUID(),
+                    subject.getDisplayName().getString(),
+                    null,
+                    reply.act(),
+                    reply.content(),
+                    now
+            );
+            speak(level, subject, mind, response);
         }
         return consumed;
+    }
+
+    private static boolean isNearestRespondent(PACSubjectEntity subject,
+                                               SpeechMessage heard,
+                                               ServerLevel level) {
+        ServerPlayer speaker = level.getServer().getPlayerList().getPlayer(heard.speakerId());
+        if (speaker == null || speaker.isSpectator()) return false;
+
+        AABB area = speaker.getBoundingBox().inflate(RANGE);
+        PACSubjectEntity nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (PACSubjectEntity candidate : level.getEntitiesOfClass(
+                PACSubjectEntity.class, area, PACSpeechNetwork::isActiveSubject)) {
+            double distance = candidate.distanceToSqr(speaker);
+            if (distance <= RANGE * RANGE && distance < nearestDistance) {
+                nearest = candidate;
+                nearestDistance = distance;
+            }
+        }
+        return nearest == subject;
     }
 
     private static boolean isActiveSubject(LivingEntity entity) {
@@ -146,9 +184,7 @@ public final class PACSpeechNetwork {
     private static void enqueue(LivingEntity listener, SpeechMessage message) {
         CompoundTag data = listener.getPersistentData();
         ListTag inbox = data.getList(INBOX_KEY, Tag.TAG_COMPOUND);
-        while (inbox.size() >= MAX_PENDING_MESSAGES) {
-            inbox.remove(0);
-        }
+        while (inbox.size() >= MAX_PENDING_MESSAGES) inbox.remove(0);
         inbox.add(message.save());
         data.put(INBOX_KEY, inbox);
     }

@@ -13,9 +13,12 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -26,10 +29,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * First in-game PAC subject: persistent identity, private autobiographical
- * state, local speech reception and strictly filtered visual contact.
- *
- * This is an integration demonstrator, not yet a learned autonomous policy.
+ * Persistent embodied PAC subject. Its first navigation policy is exploratory
+ * and its movement outcomes update a private action-conditioned model.
  */
 public final class PACSubjectEntity extends PathfinderMob {
     private static final double PERCEPTION_RANGE = 32.0D;
@@ -53,9 +54,12 @@ public final class PACSubjectEntity extends PathfinderMob {
                 .add(Attributes.FOLLOW_RANGE, PERCEPTION_RANGE);
     }
 
-    /** No hard-coded goal tree is installed in the first perception demo. */
     @Override
     protected void registerGoals() {
+        goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(5, new PACExploreGoal(this));
+        goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 12.0F, 0.02F, false));
+        goalSelector.addGoal(7, new RandomLookAroundGoal(this));
     }
 
     @Override
@@ -81,11 +85,20 @@ public final class PACSubjectEntity extends PathfinderMob {
     private void updateVisualPerception(ServerLevel serverLevel) {
         long now = serverLevel.getGameTime();
         AABB searchArea = getBoundingBox().inflate(PERCEPTION_RANGE);
+        ServerPlayer nearestVisible = null;
+        double nearestDistance = Double.MAX_VALUE;
+
         for (ServerPlayer player : serverLevel.getEntitiesOfClass(
                 ServerPlayer.class, searchArea,
                 candidate -> candidate.isAlive() && !candidate.isSpectator())) {
             if (!PACPerspective.canPerceiveEntity(this, player, PERCEPTION_RANGE)) {
                 continue;
+            }
+
+            double distance = distanceToSqr(player);
+            if (distance < nearestDistance) {
+                nearestVisible = player;
+                nearestDistance = distance;
             }
 
             Long previous = lastPerceivedAt.get(player.getUUID());
@@ -104,8 +117,10 @@ public final class PACSubjectEntity extends PathfinderMob {
                 ));
                 rememberContactTime(player.getUUID(), now);
             }
+        }
 
-            getLookControl().setLookAt(player, 20.0F, 20.0F);
+        if (nearestVisible != null) {
+            getLookControl().setLookAt(nearestVisible, 7.0F, 4.0F);
         }
     }
 
@@ -116,24 +131,21 @@ public final class PACSubjectEntity extends PathfinderMob {
                     .min(Map.Entry.comparingByValue())
                     .map(Map.Entry::getKey)
                     .orElse(null);
-            if (oldest != null) {
-                lastPerceivedAt.remove(oldest);
-            }
+            if (oldest != null) lastPerceivedAt.remove(oldest);
         }
         lastPerceivedAt.put(playerId, gameTime);
     }
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (level().isClientSide) {
-            return InteractionResult.SUCCESS;
-        }
+        if (level().isClientSide) return InteractionResult.SUCCESS;
         if (player instanceof ServerPlayer serverPlayer) {
             PACMind.MindSnapshot state = mind.snapshot();
             serverPlayer.displayClientMessage(Component.literal(
-                    "PAC | memories: " + state.autobiographicalEpisodeCount()
+                    getDisplayName().getString()
+                            + " | memories: " + state.autobiographicalEpisodeCount()
                             + " | known contacts: " + state.knownRelationships()
-                            + " | living contacts: " + state.livingKnownRelationships()
+                            + " | learned action contexts: " + mind.learnedActionContexts()
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
                             state.affect().uncertainty())
             ), false);
