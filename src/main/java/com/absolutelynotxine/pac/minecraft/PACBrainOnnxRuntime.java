@@ -266,6 +266,16 @@ public final class PACBrainOnnxRuntime {
 
 
     private static void validateModelContract(OrtSession candidateSession) throws OrtException {
+        Map<String, String> metadata = candidateSession.getMetadata().getCustomMetadata();
+        requireMetadata(metadata, "pac.model_family", "PACBrain");
+        requireMetadata(metadata, "pac.inference_contract_version", "1");
+        requireMetadata(metadata, "pac.observation_schema_version",
+                Integer.toString(PACBrainStateData.OBSERVATION_SCHEMA_VERSION));
+        requireMetadata(metadata, "pac.observation_size", Integer.toString(OBSERVATION_SIZE));
+        requireMetadata(metadata, "pac.action_size", Integer.toString(ACTION_SIZE));
+        requireMetadata(metadata, "pac.hidden_size", Integer.toString(PACBrainStateData.HIDDEN_SIZE));
+        requireMetadata(metadata, "pac.memory_slots", Integer.toString(PACBrainStateData.MEMORY_SLOTS));
+
         Map<String, NodeInfo> inputs = candidateSession.getInputInfo();
         Map<String, NodeInfo> outputs = candidateSession.getOutputInfo();
 
@@ -301,6 +311,19 @@ public final class PACBrainOnnxRuntime {
         requireTensor(outputs, "next_memory_valid", OnnxJavaType.BOOL, 1,
                 PACBrainStateData.MEMORY_SLOTS);
         requireTensor(outputs, "next_memory_cursor", OnnxJavaType.INT64, 1);
+    }
+
+    private static void requireMetadata(
+            Map<String, String> metadata,
+            String key,
+            String expected
+    ) {
+        String actual = metadata.get(key);
+        if (!expected.equals(actual)) {
+            throw new IllegalStateException(
+                    "ONNX metadata " + key + " must be '" + expected
+                            + "', found '" + (actual == null ? "<missing>" : actual) + "'");
+        }
     }
 
     private static void requireTensor(

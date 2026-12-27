@@ -207,6 +207,24 @@ def export_brain_checkpoint(
     )
 
     graph = onnx.load(str(output_path))
+    contract_metadata = {
+        "pac.model_family": "PACBrain",
+        "pac.inference_contract_version": "1",
+        "pac.observation_schema_version": str(DATASET_SCHEMA_VERSION),
+        "pac.observation_size": str(brain.config.observation_size),
+        "pac.action_size": str(brain.config.action_size),
+        "pac.hidden_size": str(brain.config.hidden_size),
+        "pac.memory_slots": str(brain.config.memory_slots),
+    }
+    existing_metadata = {item.key: item for item in graph.metadata_props}
+    for key, value in contract_metadata.items():
+        if key in existing_metadata:
+            existing_metadata[key].value = value
+        else:
+            item = graph.metadata_props.add()
+            item.key = key
+            item.value = value
+    onnx.save(graph, str(output_path))
     onnx.checker.check_model(graph)
     _verify_runtime_parity(wrapper, example_inputs, output_path)
 

@@ -48,7 +48,7 @@ PYTHONPATH=src python -m pac_rpcm.export_onnx \
   --manifest artifacts/pac_brain_step.json
 ```
 
-The exporter validates the ONNX graph and compares ONNX Runtime with PyTorch over sequential inference steps, including recurrent state and associative-memory updates. The JSON manifest records schema version, tensor names, data types and shapes.
+The exporter embeds model-family, inference-contract, observation/action dimensions, hidden size and memory capacity as ONNX custom metadata. The Forge loader checks those values before checking tensor names, types and exact shapes. It also compares ONNX Runtime with PyTorch over sequential inference steps, including recurrent state and associative-memory updates. The JSON manifest records schema version, tensor names, data types and shapes.
 
 The Forge entity has a versioned `PACBrainStateData` NBT container for each subject. It persists the three recurrent vectors, memory key/value arrays, valid mask and write cursor. NBT stores the float tensors losslessly as raw IEEE-754 bits in integer arrays; malformed, non-finite or mismatched state is discarded as a whole.
 
@@ -60,6 +60,7 @@ Copy the exported file `pac_brain_step.onnx` to `config/pac/pac_brain_step.onnx`
 - `/pac brain status`
 - `/pac brain load`
 - `/pac brain test`
+- `/pac brain probe <subject>`
 - `/pac brain unload`
 
 The Forge state container and loader currently support the exported default dimensions only: hidden size 128 and 32 associative-memory slots. The standard training workflow is fixed to this configuration.

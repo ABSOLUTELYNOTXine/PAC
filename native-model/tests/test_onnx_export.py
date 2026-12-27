@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
+import onnx
 import torch
 from pac_rpcm.brain import PACBrain, PACBrainConfig
 from pac_rpcm.brain_training import BRAIN_CHECKPOINT_VERSION, DATASET_SCHEMA_VERSION
@@ -39,6 +40,15 @@ class PACBrainOnnxExportTests(unittest.TestCase):
             report = export_brain_checkpoint(checkpoint, model_path, manifest_path)
             self.assertTrue(model_path.is_file())
             self.assertGreater(model_path.stat().st_size, 0)
+            graph = onnx.load(str(model_path))
+            onnx_metadata = {item.key: item.value for item in graph.metadata_props}
+            self.assertEqual(onnx_metadata["pac.model_family"], "PACBrain")
+            self.assertEqual(onnx_metadata["pac.inference_contract_version"], "1")
+            self.assertEqual(onnx_metadata["pac.observation_schema_version"], "2")
+            self.assertEqual(onnx_metadata["pac.observation_size"], "128")
+            self.assertEqual(onnx_metadata["pac.action_size"], "12")
+            self.assertEqual(onnx_metadata["pac.hidden_size"], "32")
+            self.assertEqual(onnx_metadata["pac.memory_slots"], "8")
             self.assertEqual(report["schema_version"], DATASET_SCHEMA_VERSION)
             self.assertEqual(report["input_count"], 9)
             self.assertEqual(report["output_count"], 12)

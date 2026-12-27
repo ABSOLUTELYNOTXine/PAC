@@ -58,7 +58,7 @@ The exporter validates the ONNX graph and compares ONNX Runtime outputs with PyT
 
 ## Load the model in Forge
 
-The Forge build bundles the ONNX Runtime CPU Java dependency and native libraries. The ONNX file remains separate from the JAR. Copy `pac_brain_step.onnx` from the `pac-brain-checkpoint` artifact into:
+The Forge build bundles the ONNX Runtime CPU Java dependency and native libraries. The ONNX file remains separate from the JAR. Its embedded custom metadata identifies PACBrain, inference-contract v1, schema v2, 128 observations, 12 actions, hidden size 128 and 32 memory slots. The Java loader rejects models whose metadata or tensor shapes do not match. Copy `pac_brain_step.onnx` from the `pac-brain-checkpoint` artifact into:
 
 ```text
 config/pac/pac_brain_step.onnx
@@ -70,12 +70,13 @@ In a world, run:
 /pac brain status
 /pac brain load
 /pac brain test
+/pac brain probe @e[type=pac:subject,limit=1]
 /pac brain unload
 ```
 
 Model loading is asynchronous on one bounded CPU worker. The runtime checks all schema-v2 input/output node names, tensor types and exact shapes. The Forge state container currently supports the default hidden size 128 and memory capacity 32. One subject cannot have two pending inference steps at once; the lock is released only after the result is committed to the same live subject UUID on the server thread or discarded as stale.
 
-The `/pac brain test` command runs one zero-valued diagnostic inference on a temporary UUID and discards its output. It checks native session execution and output decoding without modifying a subject. It is a runtime smoke test, not evidence that the model understands Minecraft or controls the NPCs.
+The `/pac brain test` command runs one zero-valued diagnostic inference on a temporary UUID and discards its output. The `/pac brain probe <subject>` command instead captures the selected subject's actual visual/body observation and previous executed action, runs one ONNX step, and commits the returned recurrent state only to that same live subject. It reports salience and workspace allocation. This is a manual one-step live inference probe; the Java behavior controller still controls movement and interaction.
 
 **Loading the model is not the same as running it as the NPC brain.** The current runtime has a callable asynchronous step API, but the Forge 128-feature sensory adapter, 12-feature action encoder and validated action-selection bridge are not yet connected to entity ticks. The existing Java cognitive scaffold remains responsible for movement and dialogue.
 

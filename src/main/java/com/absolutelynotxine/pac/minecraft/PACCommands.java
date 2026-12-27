@@ -2,10 +2,13 @@ package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.PACMod;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -15,6 +18,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 
+import java.util.Locale;
 import java.util.UUID;
 
 /** Test command for creating the first persistent group of five subjects. */
@@ -103,6 +107,82 @@ public final class PACCommands {
                 }
             });
         });
+        return 1;
+    }
+
+    private static int brainProbe(CommandContext<CommandSourceStack> context)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        PACBrainOnnxRuntime runtime = PACBrainOnnxRuntime.getInstance();
+        if (!runtime.isLoaded()) {
+            source.sendFailure(Component.literal(
+                    "Load a PACBrain model first with /pac brain load."));
+            return 0;
+        }
+
+        Entity selected = EntityArgument.getEntity(context, "subject");
+        if (!(selected instanceof PACSubjectEntity subject)
+                || !(subject.level() instanceof ServerLevel level)
+                || level.getServer() != server) {
+            source.sendFailure(Component.literal(
+                    "The selected entity must be a PAC subject in this server."));
+            return 0;
+        }
+
+        final float[] observation;
+        final float[] action;
+        try {
+            observation = PACMinecraftObservationAdapter.capture(subject, level);
+            action = PACMinecraftObservationAdapter.captureAction(subject);
+        } catch (RuntimeException exception) {
+            source.sendFailure(Component.literal(
+                    "Could not capture the subject's current sensory packet: " + rootMessage(exception)));
+            return 0;
+        }
+
+        source.sendSuccess(
+                () -> Component.literal("Live PACBrain step queued for "
+                        + subject.getDisplayName().getString() + ". Java movement remains in control."),
+                false
+        );
+
+        runtime.runStepAsync(
+                subject.getUUID(), observation, action, subject.brainState().snapshot()
+        ).whenComplete((result, failure) -> server.execute(() -> {
+            if (failure != null) {
+                source.sendFailure(Component.literal(
+                        "Live PACBrain step failed: " + rootMessage(failure)));
+                return;
+            }
+            if (result == null) {
+                source.sendFailure(Component.literal("Live PACBrain step returned no result."));
+                return;
+            }
+
+            try {
+                float[] salienceValues = result.attentionSalience();
+                float[] workspace = result.workspaceWeights();
+                float salience = salienceValues.length == 0 ? 0.0F : salienceValues[0];
+                String workspaceText = workspace.length == 4
+                        ? String.format(Locale.ROOT, "[%.2f, %.2f, %.2f, %.2f]",
+                                workspace[0], workspace[1], workspace[2], workspace[3])
+                        : "unavailable";
+                result.commitTo(subject);
+                source.sendSuccess(
+                        () -> Component.literal("Live PACBrain step committed to "
+                                + subject.getDisplayName().getString()
+                                + " | salience=" + String.format(Locale.ROOT, "%.3f", salience)
+                                + " | workspace[self, vision, reticle, feedback]=" + workspaceText
+                                + " | no action control was applied."),
+                        false
+                );
+            } catch (RuntimeException exception) {
+                result.discard();
+                source.sendFailure(Component.literal(
+                        "The PACBrain result became stale and was discarded: " + rootMessage(exception)));
+            }
+        }));
         return 1;
     }
 
