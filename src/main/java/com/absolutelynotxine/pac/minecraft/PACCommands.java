@@ -16,9 +16,8 @@ import net.minecraftforge.fml.common.Mod;
 /** Test command for creating the first persistent group of five subjects. */
 @Mod.EventBusSubscriber(modid = PACMod.MOD_ID)
 public final class PACCommands {
-    private static final int TRIBE_SIZE = 5;
+    private static final int TRIBE_SIZE = PACTribeData.INITIAL_TRIBE_SIZE;
     private static final double SPAWN_RADIUS = 4.0D;
-    private static final double EXISTING_SEARCH_RADIUS = 256.0D;
 
     private PACCommands() {
     }
