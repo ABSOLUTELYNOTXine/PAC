@@ -34,12 +34,12 @@ public final class PACBehaviorController {
     private static final double[] SAMPLE_DISTANCES = {4.0D, 7.5D, 11.0D};
     private static final double VISUAL_RANGE = 12.0D;
     private static final int MAX_VISIBLE_TARGETS = 10;
-    private static final int DECISION_INTERVAL_TICKS = 20;
-    private static final int CONTROL_TRIAL_ONE_IN = 8;
+    private static final int DECISION_INTERVAL_TICKS = 10;
+    private static final int CONTROL_TRIAL_ONE_IN = 16;
     private static final int CONTROL_TRIAL_TICKS = 40;
     private static final int MAX_EXPLORE_TICKS = 220;
     private static final int MAX_SOCIAL_TICKS = 160;
-    private static final int STUCK_TICKS = 80;
+    private static final int STUCK_TICKS = 60;
     private static final double ITEM_PERCEPTION_RANGE = 10.0D;
     private static final double ITEM_PICKUP_DISTANCE_SQUARED = 2.25D;
     private static final int MAX_ITEM_APPROACH_TICKS = 140;
@@ -191,7 +191,11 @@ public final class PACBehaviorController {
                             || !subject.level().getFluidState(feet).isEmpty()
                             || !subject.level().getFluidState(feet.above()).isEmpty()
                             || !subject.level().getBlockState(feet).isAir()
-                            || !subject.level().getBlockState(feet.above()).isAir()) {
+                            || !subject.level().getBlockState(feet.above()).isAir()
+                            || !subject.level().noCollision(subject, subject.getBoundingBox().move(
+                                    targetPoint.x - subject.getX(),
+                                    feet.getY() - subject.getY(),
+                                    targetPoint.z - subject.getZ()))) {
                         continue;
                     }
 
