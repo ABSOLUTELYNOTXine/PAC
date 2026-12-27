@@ -117,6 +117,18 @@ public final class PACDialogueEngine {
         String normalized = normalize(source);
         if (normalized.isBlank()) return Intent.STATEMENT;
 
+        // Safety-relevant and transactional intent takes precedence over a
+        // greeting token elsewhere in the same sentence.
+        if (act == SpeechAct.WARNING || containsAny(normalized,
+                "сейчас я тебя убью", "я тебя убью", "я убью тебя",
+                "нападу на тебя", "сейчас я на тебя нападу", "я на тебя нападу",
+                "kill you", "attack you", "i will attack")) {
+            return Intent.WARNING;
+        }
+        if (act == SpeechAct.OFFER || containsAny(normalized,
+                "держи", "на держи", "вот держи", "take this", "here you go")) {
+            return Intent.OFFER;
+        }
         if (containsAny(normalized, "привет", "здравств", "доброе утро",
                 "добрый день", "добрый вечер", "hello", "hi", "hey")) {
             return Intent.GREETING;
@@ -129,16 +141,6 @@ public final class PACDialogueEngine {
                 "куда идёшь", "куда направляешься", "where are you going",
                 "where are you heading")) {
             return Intent.CURRENT_DESTINATION;
-        }
-        if (act == SpeechAct.WARNING || containsAny(normalized,
-                "сейчас я тебя убью", "я тебя убью", "я убью тебя",
-                "нападу на тебя", "сейчас я на тебя нападу", "я на тебя нападу",
-                "kill you", "attack you", "i will attack")) {
-            return Intent.WARNING;
-        }
-        if (act == SpeechAct.OFFER || containsAny(normalized,
-                "держи", "на держи", "вот держи", "take this", "here you go")) {
-            return Intent.OFFER;
         }
         if (containsAny(normalized, "как тебя зовут", "твое имя", "твоё имя",
                 "what is your name", "what's your name", "your name")) {
