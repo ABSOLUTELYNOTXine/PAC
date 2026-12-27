@@ -4,7 +4,7 @@
 
 The Forge mod now has an observation adapter that emits the 128-value PAC Lab schema v2 layout from a live PAC subject. It uses the subject's own body, its 36-slot inventory and fifteen local block rays. The adapter is not yet scheduled from the entity tick and is not yet submitted to the ONNX service automatically.
 
-The 12-value motor/action encoder is still incomplete. Until it exists, PACBrain remains a diagnostic inference service and does not control movement or interactions.
+The first 12-value motor/action adapter is now present for the movement commands that the Java controller actually issues: forward/backward, strafe and sprint. Turn/look, jump, mine, place, use and hotbar actions remain zero because the current body does not yet issue those commands. The live inference cadence and action-selection bridge are still disconnected, so PACBrain remains a diagnostic inference service and does not control movement or interactions.
 
 ## Sensory packet layout
 
@@ -60,12 +60,21 @@ The sandbox also has a hunger variable and selected inventory slot. The current 
 
 Mining, placing and item-use feedback remain zero because those actions are not implemented by the current PACSubjectEntity body. Collision/ground/motion features are populated from the actual entity. Do not treat placeholder action channels as observed successes.
 
+## Motor packet
+
+The initial `PACMinecraftActionAdapter` records the real directional target passed to `MoveControl`:
+- channel 0: forward/backward projection;
+- channel 1: left/right strafe projection;
+- channel 11: sprint request.
+
+The directional projections are calculated against the subject's current head-yaw basis and normalized to [-1, 1]. Stopping the motor clears the packet. Channels 2–10 remain zero until the matching turn/look, jump, mining, placement, use and hotbar commands exist. This is deliberately a partial encoder, not full player motor parity.
+
 ## Remaining integration work
 
-1. Implement and test the matching 12-value motor/action encoder from commands the subject actually issues.
-2. Add real mining, placement, jump, use and hotbar state before assigning those motor channels.
-3. Replace the hunger placeholder with a real individual survival-resource state, or retrain the model on a schema that intentionally removes it.
-4. Schedule observation capture at a defined cadence, submit it with the previous action and that subject's private NBT recurrent state to the asynchronous ONNX worker.
+1. Add real turn/look, jump, mine, place, use and hotbar commands before assigning those motor channels.
+2. Replace the hunger/selected-slot placeholders with real individual body state, or retrain the model on a revised schema.
+3. Define an observation/action cadence so each model step receives the observation that follows the action it is paired with.
+4. Submit observation, last executed motor action and that subject's private NBT recurrent state to the asynchronous ONNX worker.
 5. Return to the server thread, reject stale results, commit only to the originating live subject UUID, and validate any proposed action against current perception, collision, reach and inventory.
 6. Collect live Minecraft trajectories and evaluate calibration/transfer before allowing PACBrain outputs to influence the Java intention controller.
 
