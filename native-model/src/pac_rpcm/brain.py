@@ -100,6 +100,11 @@ class PACBrain(nn.Module):
             nn.init.xavier_uniform_(recurrent.weight_ih)
             nn.init.zeros_(recurrent.bias_hh)
             nn.init.zeros_(recurrent.bias_ih)
+        # Residual prediction starts at the persistence baseline, then learns
+        # only the change supported by action-conditioned experience.
+        prediction_output = self.prediction_head[-2]
+        nn.init.zeros_(prediction_output.weight)
+        nn.init.zeros_(prediction_output.bias)
 
     def initial_state(self, batch_size: int, device=None,
                       dtype: torch.dtype = torch.float32) -> PACBrainState:
@@ -216,7 +221,8 @@ class PACBrain(nn.Module):
             recurrent_state = self.global_recurrent(integrated, state.recurrent_state)
             prediction_context = torch.cat((recurrent_state, memory_context), dim=-1)
 
-            predictions.append(self.prediction_head(prediction_context))
+            predicted_delta = self.prediction_head(prediction_context)
+            predictions.append(torch.clamp(observation + predicted_delta, -1.0, 1.0))
             variances.append(self.uncertainty_head(prediction_context).clamp(-6.0, 3.0))
             saliences.append(torch.sigmoid(self.salience_head(prediction_context)))
             workspace_history.append(workspace_weights)

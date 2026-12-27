@@ -8,7 +8,7 @@ PACBrain contains separate learned encoders and recurrent states for self/body, 
 
 Four streams compete for a limited global workspace. A bounded differentiable associative memory stores and retrieves latent episodes. Separate recurrent processes maintain self, world and integrated state. Prediction, uncertainty and surprise/salience heads learn from next-observation outcomes. Counterfactual prediction can compare several candidate motor actions without committing the subject's memory state.
 
-The model supports export/restore of an individual subject's recurrent state and associative memory. Every subject receives a separate state object. Weights may be shared as a starting architecture, but autobiographical state and personal experience remain private.
+The prediction head is residual: it starts at the persistence baseline and learns changes from action-conditioned evidence, rather than having to reconstruct every unchanged feature from scratch. The model supports export/restore of an individual subject's recurrent state and associative memory. Every subject receives a separate state object. Weights may be shared as a starting architecture, but autobiographical state and personal experience remain private.
 
 This is a research prototype of integrated cognitive mechanisms. It does not prove subjective consciousness and does not yet have a language model or autonomous high-level intentions.
 

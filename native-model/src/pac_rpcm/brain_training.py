@@ -9,7 +9,7 @@ from torch.nn import functional as F
 from .brain import PACBrain, PACBrainConfig
 
 DATASET_SCHEMA_VERSION = 1
-BRAIN_CHECKPOINT_VERSION = 1
+BRAIN_CHECKPOINT_VERSION = 2
 
 
 def _modality_error(error: Tensor) -> Tensor:
@@ -27,9 +27,9 @@ def cognitive_objective(output, target: Tensor) -> tuple[Tensor, dict[str, float
     salience_loss = F.smooth_l1_loss(output.attention_salience, surprise_target)
     modality_target = torch.softmax(_modality_error(error) / 0.05, dim=-1)
     modality_prediction = output.modality_surprise.clamp_min(1.0e-7)
-    modality_loss = F.kl_div(modality_prediction.log(), modality_target, reduction="batchmean")
+    modality_loss = F.kl_div(modality_prediction.log(), modality_target, reduction="none").sum(dim=-1).mean()
     workspace_prediction = output.workspace_weights.clamp_min(1.0e-7)
-    workspace_loss = F.kl_div(workspace_prediction.log(), modality_target, reduction="batchmean")
+    workspace_loss = F.kl_div(workspace_prediction.log(), modality_target, reduction="none").sum(dim=-1).mean()
     total = prediction_loss + 0.10 * salience_loss + 0.05 * modality_loss + 0.05 * workspace_loss
     metrics = {
         "loss": float(total.detach().cpu()), "prediction_loss": float(prediction_loss.detach().cpu()),

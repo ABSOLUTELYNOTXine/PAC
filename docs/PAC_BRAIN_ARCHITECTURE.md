@@ -50,7 +50,7 @@ A third recurrent process combines workspace, self representation, world represe
 
 ### Prediction and uncertainty
 
-The model predicts the next 128-feature sensory observation. A learned variance head estimates predictive uncertainty. A salience head estimates total prediction surprise. A modality head estimates which sensory stream is likely to be surprising.
+The model predicts a residual change from the current 128-feature observation. Its output layer starts at zero, so initial predictions equal the persistence baseline; training must learn changes supported by action-conditioned experience. A learned variance head estimates predictive uncertainty. A salience head estimates total prediction surprise. A modality head estimates which sensory stream is likely to be surprising.
 
 ### Counterfactual action prediction
 

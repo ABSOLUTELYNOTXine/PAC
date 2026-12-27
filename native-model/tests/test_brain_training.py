@@ -45,7 +45,7 @@ class PACBrainTrainingTests(unittest.TestCase):
             np.savez_compressed(data, observations=np.zeros((2, 4, 128), dtype=np.float32),
                                 actions=np.zeros((2, 3, 12), dtype=np.float32), schema_version=np.array([1]))
             bad = root / "bad.pt"
-            torch.save({"brain_checkpoint_version": 1, "observation_schema_version": 1,
+            torch.save({"brain_checkpoint_version": 2, "observation_schema_version": 1,
                         "config": {"hidden_size": 64}, "state_dict": {},
                         "optimizer_state_dict": {}}, bad)
             with self.assertRaises(ValueError):

@@ -37,13 +37,24 @@ class PACBrainTests(unittest.TestCase):
         self.assertTrue(torch.allclose(full.predicted_observations, torch.stack(streamed, 1), atol=1e-6))
         self.assertTrue(torch.allclose(full.final_state.recurrent_state, state.recurrent_state, atol=1e-6))
 
+    def test_initial_predictor_equals_persistence_baseline(self):
+        model = PACBrain(PACBrainConfig(hidden_size=32, memory_slots=8)).eval()
+        observation = torch.rand(2, 128) * 2 - 1
+        action = torch.rand(2, 12) * 2 - 1
+        output = model.step(observation, action)
+        self.assertTrue(torch.allclose(output.predicted_observations[:, 0], observation, atol=1e-7))
+
     def test_counterfactual_predictions_are_action_conditioned(self):
         model = PACBrain(PACBrainConfig(hidden_size=32, memory_slots=8)).eval()
         obs, candidates = torch.zeros(2, 128), torch.zeros(2, 3, 12)
         candidates[:, 1, 0], candidates[:, 2, 2] = 1.0, -1.0
-        predictions = model.predict_candidates(obs, candidates)
+        state = model.initial_state(2)
+        predictions = model.predict_candidates(obs, candidates, state)
         self.assertEqual(predictions.shape, (2, 3, 128))
-        self.assertFalse(torch.allclose(predictions[:, 0], predictions[:, 1]))
+        self.assertTrue(torch.equal(state.memory_cursor, torch.zeros(2, dtype=torch.long)))
+        wait_state = model.step(obs, candidates[:, 0]).final_state
+        move_state = model.step(obs, candidates[:, 1]).final_state
+        self.assertFalse(torch.allclose(wait_state.world_state, move_state.world_state))
 
     def test_memory_retrieval_and_state_round_trip(self):
         model = PACBrain(PACBrainConfig(hidden_size=32, memory_slots=8)).eval()

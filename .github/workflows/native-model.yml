@@ -25,7 +25,7 @@ on:
       epochs:
         description: "Training epochs"
         required: true
-        default: "6"
+        default: "12"
         type: string
       hidden_size:
         description: "Recurrent representation width"
@@ -103,7 +103,7 @@ jobs:
       - name: Train or resume PACBrain
         working-directory: native-model
         env:
-          EPOCHS: ${{ inputs.epochs || '6' }}
+          EPOCHS: ${{ inputs.epochs || '12' }}
           HIDDEN_SIZE: ${{ inputs.hidden_size || '128' }}
           MEMORY_SLOTS: ${{ inputs.memory_slots || '32' }}
         run: |
