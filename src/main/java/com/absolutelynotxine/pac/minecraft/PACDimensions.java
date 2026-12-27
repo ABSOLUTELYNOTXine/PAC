@@ -8,6 +8,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.portal.PortalInfo;
+import net.minecraftforge.common.util.ITeleporter;
 
 public final class PACDimensions {
     public static final ResourceKey<Level> LIMBO = ResourceKey.create(
@@ -33,7 +35,23 @@ public final class PACDimensions {
         subject.setSilent(false);
         subject.setDeltaMovement(Vec3.ZERO);
 
-        Entity transferred = subject.changeDimension(limbo);
+        ITeleporter teleporter = new ITeleporter() {
+            @Override
+            public PortalInfo getPortalInfo(
+                    Entity entity,
+                    ServerLevel destination,
+                    java.util.function.Function<ServerLevel, PortalInfo> defaultPortalInfo
+            ) {
+                return new PortalInfo(
+                        new Vec3(0.5D, 2.0D, 0.5D),
+                        Vec3.ZERO,
+                        entity.getYRot(),
+                        entity.getXRot()
+                );
+            }
+        };
+
+        Entity transferred = subject.changeDimension(limbo, teleporter);
         if (transferred == null) {
             subject.getPersistentData().remove("pac_terminal_death");
             subject.getPersistentData().remove("pac_limbo_resident");
