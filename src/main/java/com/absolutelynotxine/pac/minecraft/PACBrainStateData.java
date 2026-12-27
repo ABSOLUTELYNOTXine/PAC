@@ -124,6 +124,10 @@ public final class PACBrainStateData {
         memoryValid = nextMemoryValid.clone();
         memoryCursor = nextMemoryCursor;
         initialized = true;
+        // A plain state replacement has no matching output diagnostics.
+        attentionSalience = 0.0F;
+        workspaceWeights = new float[4];
+        diagnosticsAvailable = false;
     }
 
     /**
