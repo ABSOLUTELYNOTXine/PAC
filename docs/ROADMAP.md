@@ -33,7 +33,7 @@
 - [x] Counterfactual candidate-action prediction interface
 - [x] Per-subject recurrent/memory state export and restore
 - [x] Train PACBrain against PAC Lab and compare with persistence baseline (48 × 64 actions, 12 epochs; held-out MSE 0.029475 vs persistence 0.034804)
-- [ ] Evaluate generalisation to unseen maps and action sequences (pipeline separates maze/open from divider/cross/rooms training)
+- [x] First map-family generalisation evaluation (same simplified simulator; broader worlds and action sequences still pending)
 - [ ] Build safe learned action selection from counterfactual predictions
 
 ## 0.4 — Player-equivalent subject body
