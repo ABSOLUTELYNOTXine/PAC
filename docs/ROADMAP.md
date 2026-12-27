@@ -43,7 +43,8 @@
 - [x] Add versioned per-subject recurrent/associative state storage to entity NBT
 - [x] Add optional asynchronous ONNX Runtime loading, strict tensor-contract validation and per-subject inference gating
 - [x] Implement the first server-side Minecraft 128-feature observation adapter from own-body state, 15 visual rays and central reticle
-- [ ] Implement and verify the matching 12-feature motor/action encoder
+- [x] Encode real MoveControl forward/strafe targets and sprint into motor channels 0, 1 and 11
+- [ ] Implement remaining turn/look, jump, mine, place, use and hotbar motor channels
 - [ ] Replace fixed hunger and selected-slot placeholders with real body state or a revised training schema
 - [ ] Integrate persistent per-subject PACBrain state into live decisions
 - [ ] Build goal-conditioned action selection from predicted outcomes
