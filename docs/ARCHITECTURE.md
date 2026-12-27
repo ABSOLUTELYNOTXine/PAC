@@ -19,7 +19,7 @@ There are no Goal1/Goal2, profession or task-tree classes in the cognitive core.
 
 ## Processing timescales
 
-Minecraft's game tick is not the same thing as cognition. Physical observation and action must obey the server tick, while memory consolidation, attention decay and slower affective changes use elapsed simulation time. Deep reflection should be event-triggered or scheduled at a slower rate, not needlessly run every tick.
+The first live prototype uses Minecraft game ticks as its shared event-time coordinate for experiences, relationships, workspace entries and action outcomes. Affect and workspace activation still decay according to elapsed simulation seconds. The mind synchronizes its clock against the authoritative world game time, and legacy millisecond clocks are migrated to ticks on load. Deep reflection should be event-triggered or scheduled at a slower rate, not needlessly run every tick.
 
 ## Prototype limitations
 
