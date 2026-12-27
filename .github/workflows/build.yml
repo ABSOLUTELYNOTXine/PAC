@@ -32,7 +32,7 @@ jobs:
             throw "No PAC runtime JAR was produced."
           }
           $entries = & jar tf $jar.FullName
-          $bundledRuntime = $entries | Where-Object { $_ -match "^META-INF/jarjar/onnxruntime-[^/]+\\.jar$" }
+          $bundledRuntime = $entries | Where-Object { $_ -like "META-INF/jarjar/onnxruntime-*.jar" }
           if ($null -eq $bundledRuntime) {
             throw "The built PAC JAR does not contain the ONNX Runtime Jar-in-Jar dependency."
           }
