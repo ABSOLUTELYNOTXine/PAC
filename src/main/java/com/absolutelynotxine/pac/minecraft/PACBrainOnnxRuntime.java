@@ -17,7 +17,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -159,11 +158,8 @@ public final class PACBrainOnnxRuntime {
         final float[] observationCopy = copyFinite(
                 "observation", observation, OBSERVATION_SIZE);
         final float[] actionCopy = copyFinite("action", action, ACTION_SIZE);
-        final PACBrainStateData.Snapshot stateCopy = new PACBrainStateData.Snapshot(
-                state.selfState(), state.worldState(), state.recurrentState(),
-                state.memoryKeys(), state.memoryValues(), state.memoryValid(),
-                state.memoryCursor(), state.initialized()
-        );
+        // Snapshot is immutable and already owns defensive copies of every tensor.
+        final PACBrainStateData.Snapshot stateCopy = state;
 
         if (!subjectsInFlight.add(subjectId)) {
             return CompletableFuture.failedFuture(
@@ -193,9 +189,18 @@ public final class PACBrainOnnxRuntime {
      * not ordinary world changes.
      */
     public void shutdown() {
+        if (closed) return;
         closed = true;
-        worker.execute(() -> closeLoadedSession());
-        worker.shutdown();
+        try {
+            worker.execute(() -> {
+                closeLoadedSession();
+                worker.shutdown();
+            });
+        } catch (RejectedExecutionException rejected) {
+            // The bounded queue is already full; interrupt queued work and stop
+            // at process shutdown rather than leaking new requests indefinitely.
+            worker.shutdownNow();
+        }
     }
 
     private String loadBlocking(Path modelPath) throws Exception {
@@ -319,10 +324,6 @@ public final class PACBrainOnnxRuntime {
                 );
             }
         }
-    }
-
-    private String loadErrorMessage() {
-        return lastFailure == null ? "unknown error" : lastFailure;
     }
 
     private static float[] readFloatOutput(
