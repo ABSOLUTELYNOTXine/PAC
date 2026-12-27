@@ -24,7 +24,7 @@
 - [x] Procedural multi-family maps and disjoint-family evaluation pipeline
 - [x] Schema v1 OOD evaluation completed historically on divider/cross/rooms vs maze/open (MSE 0.024044 vs persistence 0.027477; old ray encoding, not comparable with v2)
 - [x] Schema v2 fixes independent material/distance ray channels and rejects v1 datasets/checkpoints
-- [ ] Retrain and repeat held-out/OOD evaluation using schema v2 before claiming a current PACBrain benchmark
+- [x] Retrain and repeat held-out/OOD evaluation using schema v2 (OOD MSE 0.025681 vs persistence 0.029058, about 11.6% lower; simplified PAC Lab only)
 
 ## 0.3 — PACBrain predictive architecture
 

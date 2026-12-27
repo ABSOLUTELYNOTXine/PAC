@@ -72,7 +72,7 @@ The modality/workspace target is computed from which sensory groups had the larg
 
 The training pipeline holds out complete episodes when multiple episodes are available. It reports a persistence baseline that predicts the next observation will equal the current one. This prevents interpreting any falling training loss as meaningful progress without checking a simple baseline.
 
-The standard PAC Lab workflow additionally trains on three geometry families (divider, cross and rooms) and evaluates on two excluded families (maze and open). Dataset metadata carries each family identity, and the trainer rejects overlap when both datasets declare it. This measures out-of-family layout transfer within the same simplified simulator. It does not establish transfer to arbitrary worlds, new physics or Minecraft.
+The standard PAC Lab workflow additionally trains on three geometry families (divider, cross and rooms) and evaluates on two excluded families (maze and open). Dataset metadata carries each family identity, and the trainer rejects overlap when both datasets declare it. After correcting the schema v1 ORE/distance channel collision and moving to schema v2, a fresh 12-epoch run reported OOD MSE 0.025681 against the persistence baseline 0.029058 on maze/open. This measures out-of-family layout transfer within the same simplified simulator. It does not establish transfer to arbitrary worlds, new physics or Minecraft.
 
 ## Individual identity and persistence
 
