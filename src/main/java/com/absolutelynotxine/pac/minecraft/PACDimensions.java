@@ -25,14 +25,7 @@ public final class PACDimensions {
      * at Y=70, so entity feet must be at Y=71 rather than intersecting the block.
      */
     public static Vec3 limboArrivalPosition(UUID entityId) {
-        int hash = entityId == null ? 0 : entityId.hashCode();
-        int x = Math.floorMod(hash, 11) - 5;
-        int z = Math.floorMod(Integer.rotateLeft(hash, 13), 11) - 5;
-        if (!PACLimboArchitecture.isArrivalPad(x, z)) {
-            x = 0;
-            z = 0;
-        }
-        return new Vec3(x + 0.5D, PACLimboArchitecture.FLOOR_Y + 1.0D, z + 0.5D);
+        return PACLimboArrival.position(entityId);
     }
 
     /**

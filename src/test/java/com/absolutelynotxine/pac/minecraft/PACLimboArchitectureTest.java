@@ -70,8 +70,8 @@ class PACLimboArchitectureTest {
     void everyEntityReceivesAStableClearArrivalPositionAboveTheY70Floor() {
         for (int index = 0; index < 100; index++) {
             UUID id = UUID.randomUUID();
-            Vec3 first = PACDimensions.limboArrivalPosition(id);
-            Vec3 restored = PACDimensions.limboArrivalPosition(id);
+            Vec3 first = PACLimboArrival.position(id);
+            Vec3 restored = PACLimboArrival.position(id);
 
             assertEquals(first.x, restored.x, 1.0e-9);
             assertEquals(first.y, restored.y, 1.0e-9);
