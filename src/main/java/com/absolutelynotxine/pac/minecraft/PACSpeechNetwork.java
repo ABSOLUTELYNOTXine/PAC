@@ -27,6 +27,7 @@ public final class PACSpeechNetwork {
     public static final double RANGE = 50.0D;
     public static final double PLAYER_PERCEPTION_RANGE = 24.0D;
     public static final int MAX_PENDING_MESSAGES = 32;
+    public static final long MAX_PENDING_MESSAGE_AGE_TICKS = 1200L;
     private static final long RESPONSE_COOLDOWN_TICKS = 50L;
     private static final String SUBJECT_KEY = "pac_subject";
     private static final String TERMINAL_KEY = "pac_terminal_death";
@@ -225,6 +226,7 @@ public final class PACSpeechNetwork {
                 continue;
             }
             if (!(subject.level() instanceof ServerLevel level)) continue;
+            if (isMessageExpired(level.getGameTime(), heard.createdAt())) continue;
 
             if (!canRespondTo(subject, heard, level)) {
                 ServerPlayer player = level.getServer().getPlayerList().getPlayer(heard.speakerId());
@@ -345,6 +347,11 @@ public final class PACSpeechNetwork {
         }
         if (normalized.endsWith("?")) return SpeechAct.QUESTION;
         return SpeechAct.STATEMENT;
+    }
+
+    static boolean isMessageExpired(long nowTicks, long createdAtTicks) {
+        return nowTicks >= createdAtTicks
+                && nowTicks - createdAtTicks > MAX_PENDING_MESSAGE_AGE_TICKS;
     }
 
     private static boolean canRespondTo(

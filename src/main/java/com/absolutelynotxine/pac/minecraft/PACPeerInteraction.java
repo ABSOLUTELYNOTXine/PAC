@@ -35,10 +35,20 @@ public final class PACPeerInteraction {
         }
 
         PACSubjectEntity peer = nearestVisiblePeer(subject, level);
-        if (peer == null) {
-            tickPlayerInitiative(subject, level);
+        ServerPlayer player = currentlyVisiblePlayer(subject, level);
+        double peerDistance = peer == null ? Double.MAX_VALUE : subject.distanceToSqr(peer);
+        double playerDistance = player == null ? Double.MAX_VALUE : subject.distanceToSqr(player);
+
+        // The nearest face-to-face contact gets attention. A nearby player is
+        // not ignored merely because another PAC subject also happens to exist.
+        if (player != null && playerDistance <= peerDistance) {
+            subject.getLookControl().setLookAt(player, 7.0F, 4.0F);
+            if (hasMutualContact(subject, player)) {
+                tickPlayerInitiative(subject, level, player);
+            }
             return;
         }
+        if (peer == null) return;
 
         // Establish visual attention first. Speech is a later action, not a
         // broadcast emitted while the participants are facing away.
@@ -86,15 +96,28 @@ public final class PACPeerInteraction {
         );
     }
 
-    private static void tickPlayerInitiative(PACSubjectEntity subject, ServerLevel level) {
+    private static ServerPlayer currentlyVisiblePlayer(
+            PACSubjectEntity subject,
+            ServerLevel level
+    ) {
         UUID playerId = subject.visiblePlayerId();
-        if (playerId == null) return;
+        if (playerId == null) return null;
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(playerId);
-        if (player == null || player.level() != level || !player.isAlive() || player.isSpectator()
-                || player.isCreative()
+        return player != null && player.level() == level && player.isAlive() && !player.isSpectator()
+                ? player : null;
+    }
+
+    private static void tickPlayerInitiative(
+            PACSubjectEntity subject,
+            ServerLevel level,
+            ServerPlayer player
+    ) {
+        if (player == null || player.level() != level || !player.isAlive()
+                || player.isSpectator() || player.isCreative()
                 || !PACSpeechNetwork.hasMutualContact(subject, player)) {
             return;
         }
+        UUID playerId = player.getUUID();
 
         long now = level.getGameTime();
         if (!cooldownElapsed(now, subject.lastPeerConversationAt(playerId))
