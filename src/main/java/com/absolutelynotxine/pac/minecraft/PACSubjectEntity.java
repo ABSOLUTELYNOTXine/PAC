@@ -103,6 +103,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         }
         behaviorController.tick(this, serverLevel);
         PACPeerInteraction.tick(this, serverLevel);
+        PACBrainInferenceCoordinator.tick(this, serverLevel);
     }
 
     private void updateVisualPerception(ServerLevel serverLevel) {

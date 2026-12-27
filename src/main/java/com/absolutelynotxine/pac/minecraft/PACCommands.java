@@ -132,6 +132,11 @@ public final class PACCommands {
                     "The selected entity must be a PAC subject in this server."));
             return 0;
         }
+        if (runtime.isSubjectInFlight(subject.getUUID())) {
+            source.sendFailure(Component.literal(
+                    "This subject already has a PACBrain step in flight."));
+            return 0;
+        }
 
         final float[] observation;
         final float[] action;

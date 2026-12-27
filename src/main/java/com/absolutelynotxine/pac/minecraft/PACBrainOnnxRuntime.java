@@ -26,6 +26,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -63,6 +64,8 @@ public final class PACBrainOnnxRuntime {
 
     private final ThreadPoolExecutor worker;
     private final AtomicBoolean loadPending = new AtomicBoolean(false);
+    private final AtomicLong completedInferenceSteps = new AtomicLong();
+    private final AtomicLong lastInferenceNanos = new AtomicLong();
     private final Set<UUID> subjectsInFlight = ConcurrentHashMap.newKeySet();
 
     private volatile OrtEnvironment environment;
@@ -100,7 +103,9 @@ public final class PACBrainOnnxRuntime {
         if (loadPending.get()) return "PACBrain runtime is loading a model.";
         if (session != null) {
             return "PACBrain ONNX ready: " + loadedModelPath
-                    + " | CPU | schema v2 | inference is not yet connected to entity decisions.";
+                    + " | CPU | schema v2 | completed steps: " + completedInferenceSteps.get()
+                    + " | last step: " + (lastInferenceNanos.get() / 1_000_000.0D) + " ms"
+                    + " | automatic per-subject inference active; Java still controls movement.";
         }
         if (lastFailure != null) return "PACBrain runtime unavailable: " + lastFailure;
         return "PACBrain model not loaded. Expected: " + defaultModelPath()
@@ -109,6 +114,10 @@ public final class PACBrainOnnxRuntime {
 
     public boolean isLoaded() {
         return session != null && !closed;
+    }
+
+    public boolean isSubjectInFlight(UUID subjectId) {
+        return subjectId != null && subjectsInFlight.contains(subjectId);
     }
 
     public CompletableFuture<String> loadConfiguredModelAsync() {
@@ -250,6 +259,8 @@ public final class PACBrainOnnxRuntime {
             sessionOptions = candidateOptions;
             loadedModelPath = absolutePath;
             lastFailure = null;
+            completedInferenceSteps.set(0L);
+            lastInferenceNanos.set(0L);
             committed = true;
 
             closeQuietly(previousSession);
@@ -364,6 +375,7 @@ public final class PACBrainOnnxRuntime {
         byte[] valid = state.memoryValid();
         validateStateTensors(self, world, recurrent, keys, values, valid, state.memoryCursor());
 
+        long inferenceStartedAt = System.nanoTime();
         try (
                 OnnxTensor observationTensor = OnnxTensor.createTensor(env, new float[][]{observation});
                 OnnxTensor actionTensor = OnnxTensor.createTensor(env, new float[][]{action});
@@ -408,6 +420,8 @@ public final class PACBrainOnnxRuntime {
                 byte[] nextValid = readBooleanOutput(outputs, "next_memory_valid");
                 int nextCursor = readCursorOutput(outputs);
 
+                lastInferenceNanos.set(System.nanoTime() - inferenceStartedAt);
+                completedInferenceSteps.incrementAndGet();
                 return new StepResult(
                         this, subjectId,
                         predictedObservation, predictedLogVariance, salience, workspace, modality,
