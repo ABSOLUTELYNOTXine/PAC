@@ -271,8 +271,8 @@ public final class PACMind {
     private void advanceAtTick(double elapsedSeconds, long simulationTick) {
         affect = affect.advance(elapsedSeconds);
         workspace.advance(elapsedSeconds);
-        reasoningCore.advance(cognitiveClockTicks);
         cognitiveClockTicks = Math.max(cognitiveClockTicks, simulationTick);
+        reasoningCore.advance(cognitiveClockTicks);
 
         // This is an internal relevance signal, not a command or a goal object.
         double socialPressure = 1.0D - affect.socialBelonging();
@@ -291,6 +291,7 @@ public final class PACMind {
             String subject, String predicate, String object, boolean positive,
             double confidence, String provenance, long occurredAt) {
         if (!alive) return null;
+        cognitiveClockTicks = Math.max(cognitiveClockTicks, occurredAt);
         return reasoningCore.recordWorldRelation(
                 subject, predicate, object, positive, confidence, provenance, occurredAt);
     }
