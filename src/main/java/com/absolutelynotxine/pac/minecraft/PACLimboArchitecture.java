@@ -10,18 +10,18 @@ import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
- * Deterministic compact Limbo architecture.
- * It decorates newly generated chunks only. Existing chunks are never
- * regenerated on reload, preserving later changes to the world.
+ * Deterministic organic Limbo formation. The open surface stays white concrete;
+ * irregular earth-like strands rise from it as curved, branching cave forms.
+ * Existing chunks containing the former quartz/glass ceilings are migrated once.
  */
 public final class PACLimboArchitecture {
     private static final int MIN_BLOCK = -64;
     private static final int MAX_BLOCK = 63;
-    private static final int MAX_BUILD_HEIGHT = 13;
+    private static final int MAX_BUILD_HEIGHT = 16;
 
     @SubscribeEvent
     public void onChunkLoad(ChunkEvent.Load event) {
-        if (!event.isNewChunk() || !(event.getLevel() instanceof ServerLevel level)
+        if (!(event.getLevel() instanceof ServerLevel level)
                 || !level.dimension().equals(PACDimensions.LIMBO)) {
             return;
         }
@@ -30,9 +30,13 @@ public final class PACLimboArchitecture {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
-
         if (minX > MAX_BLOCK || minX + 15 < MIN_BLOCK
                 || minZ > MAX_BLOCK || minZ + 15 < MIN_BLOCK) {
+            return;
+        }
+
+        boolean migration = !event.isNewChunk() && containsLegacyCeiling(chunk, minX, minZ);
+        if (!event.isNewChunk() && !migration) {
             return;
         }
 
@@ -44,9 +48,12 @@ public final class PACLimboArchitecture {
                 int z = minZ + localZ;
                 if (z < MIN_BLOCK || z > MAX_BLOCK) continue;
                 for (int y = 1; y <= MAX_BUILD_HEIGHT; y++) {
+                    mutable.set(x, y, z);
+                    if (migration && isLegacyArchitectureBlock(chunk.getBlockState(mutable))) {
+                        chunk.setBlockState(mutable, Blocks.AIR.defaultBlockState(), false);
+                    }
                     BlockState state = blockAt(x, y, z);
                     if (state != null) {
-                        mutable.set(x, y, z);
                         chunk.setBlockState(mutable, state, false);
                     }
                 }
@@ -55,44 +62,73 @@ public final class PACLimboArchitecture {
         chunk.setUnsaved(true);
     }
 
+    private static boolean containsLegacyCeiling(ChunkAccess chunk, int minX, int minZ) {
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
+        for (int localX = 0; localX < 16; localX++) {
+            int x = minX + localX;
+            if (x < MIN_BLOCK || x > MAX_BLOCK) continue;
+            for (int localZ = 0; localZ < 16; localZ++) {
+                int z = minZ + localZ;
+                if (z < MIN_BLOCK || z > MAX_BLOCK) continue;
+                for (int y = 8; y <= 13; y++) {
+                    mutable.set(x, y, z);
+                    BlockState state = chunk.getBlockState(mutable);
+                    if (state.is(Blocks.SMOOTH_QUARTZ) || state.is(Blocks.SEA_LANTERN)
+                            || state.is(Blocks.LIGHT_GRAY_STAINED_GLASS)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLegacyArchitectureBlock(BlockState state) {
+        return state.is(Blocks.BARRIER)
+                || state.is(Blocks.LIGHT_GRAY_CONCRETE)
+                || state.is(Blocks.GRAY_CONCRETE)
+                || state.is(Blocks.LIGHT_GRAY_STAINED_GLASS)
+                || state.is(Blocks.SMOOTH_QUARTZ)
+                || state.is(Blocks.SEA_LANTERN);
+    }
+
     public enum BlockKind {
         UNCHANGED,
         BARRIER,
         WHITE_CONCRETE,
-        LIGHT_GRAY_CONCRETE,
-        GRAY_CONCRETE,
-        LIGHT_GRAY_STAINED_GLASS,
-        SMOOTH_QUARTZ,
-        SEA_LANTERN
+        ROOTED_DIRT,
+        DIRT,
+        COARSE_DIRT,
+        GRAVEL,
+        STONE
     }
 
     /**
-     * Pure deterministic layout query. This method does not touch Minecraft's
-     * global block registry and can be tested without bootstrapping a game.
+     * Pure deterministic layout query. It can be tested without bootstrapping
+     * Minecraft's block registry or loading a dimension.
      */
     public static BlockKind blockKindAt(int x, int y, int z) {
         if (x < MIN_BLOCK || x > MAX_BLOCK || z < MIN_BLOCK || z > MAX_BLOCK) {
             return BlockKind.UNCHANGED;
         }
-
-        if (y == 1) {
-            BlockKind accent = floorAccentKind(x, z);
-            return accent == null ? BlockKind.UNCHANGED : accent;
-        }
-        if (y < 2 || y > MAX_BUILD_HEIGHT) {
-            return BlockKind.UNCHANGED;
-        }
-
         if (isOuterBarrier(x, z)) return BlockKind.BARRIER;
-        if (isOuterVisibleWall(x, z)) return wallMaterialKind(y);
+        if (y == 1) return BlockKind.WHITE_CONCRETE;
+        if (y < 2 || y > MAX_BUILD_HEIGHT) return BlockKind.UNCHANGED;
 
-        int ceilingY = ceilingHeightAt(x, z);
-        if (ceilingY < 0) return BlockKind.UNCHANGED;
-        if (isRoomWall(x, z)) return wallMaterialKind(y);
-        if (y == ceilingY) {
-            return isLightPosition(x, z) ? BlockKind.SEA_LANTERN : BlockKind.SMOOTH_QUARTZ;
-        }
-        return BlockKind.UNCHANGED;
+        double score = Math.min(
+                Math.min(distanceAlongX(x, y, z), distanceAlongZ(x, y, z)),
+                Math.min(distanceBranchAlongX(x, y, z), distanceBranchAlongZ(x, y, z))
+        );
+        double roughness = 0.09D * Math.sin(x * 0.31D + z * 0.27D + y * 0.43D)
+                + 0.055D * Math.sin(x * 0.13D - z * 0.17D + y * 0.19D);
+        double surface = 1.0D + roughness;
+        if (score > surface) return BlockKind.UNCHANGED;
+
+        int texture = Math.floorMod(x * 31 + y * 17 + z * 13, 29);
+        if (score < 0.24D) return texture == 0 ? BlockKind.STONE : BlockKind.ROOTED_DIRT;
+        if (score < 0.52D) return texture < 3 ? BlockKind.ROOTED_DIRT : BlockKind.DIRT;
+        if (score < 0.80D) return texture < 5 ? BlockKind.STONE : BlockKind.COARSE_DIRT;
+        return texture < 9 ? BlockKind.GRAVEL : BlockKind.DIRT;
     }
 
     /** Maps the pure layout result to actual registered Minecraft block states. */
@@ -101,11 +137,11 @@ public final class PACLimboArchitecture {
             case UNCHANGED -> null;
             case BARRIER -> Blocks.BARRIER.defaultBlockState();
             case WHITE_CONCRETE -> Blocks.WHITE_CONCRETE.defaultBlockState();
-            case LIGHT_GRAY_CONCRETE -> Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState();
-            case GRAY_CONCRETE -> Blocks.GRAY_CONCRETE.defaultBlockState();
-            case LIGHT_GRAY_STAINED_GLASS -> Blocks.LIGHT_GRAY_STAINED_GLASS.defaultBlockState();
-            case SMOOTH_QUARTZ -> Blocks.SMOOTH_QUARTZ.defaultBlockState();
-            case SEA_LANTERN -> Blocks.SEA_LANTERN.defaultBlockState();
+            case ROOTED_DIRT -> Blocks.ROOTED_DIRT.defaultBlockState();
+            case DIRT -> Blocks.DIRT.defaultBlockState();
+            case COARSE_DIRT -> Blocks.COARSE_DIRT.defaultBlockState();
+            case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+            case STONE -> Blocks.STONE.defaultBlockState();
         };
     }
 
@@ -113,112 +149,55 @@ public final class PACLimboArchitecture {
         return x >= MIN_BLOCK && x <= MAX_BLOCK && z >= MIN_BLOCK && z <= MAX_BLOCK;
     }
 
-    private static BlockKind floorAccentKind(int x, int z) {
-        boolean mainCorridor = Math.abs(x) <= 2 || Math.abs(z) <= 2;
-        if (mainCorridor && Math.floorMod(x + z, 9) == 0) {
-            return BlockKind.LIGHT_GRAY_CONCRETE;
-        }
-        if (isCentralHall(x, z) && Math.floorMod(x - z, 13) == 0) {
-            return BlockKind.GRAY_CONCRETE;
-        }
-        return null;
-    }
-
     private static boolean isOuterBarrier(int x, int z) {
         return x == MIN_BLOCK || x == MAX_BLOCK || z == MIN_BLOCK || z == MAX_BLOCK;
     }
 
-    private static boolean isOuterVisibleWall(int x, int z) {
-        return x == MIN_BLOCK + 1 || x == MAX_BLOCK - 1
-                || z == MIN_BLOCK + 1 || z == MAX_BLOCK - 1;
+    /** A long, rising and falling strand running roughly east-west. */
+    private static double distanceAlongX(double x, double y, double z) {
+        double progress = (x + 64.0D) / 128.0D;
+        double centreZ = 11.0D * Math.sin(x * 0.067D)
+                + 3.1D * Math.sin(x * 0.19D + 0.55D);
+        double centreY = 2.45D + 5.0D * Math.sin(Math.PI * progress)
+                + 0.55D * Math.sin(x * 0.16D);
+        double radiusZ = 1.55D + 0.24D * Math.sin(x * 0.11D);
+        double radiusY = 1.42D + 0.20D * Math.cos(x * 0.14D);
+        return square((z - centreZ) / radiusZ) + square((y - centreY) / radiusY);
     }
 
-    private static int ceilingHeightAt(int x, int z) {
-        if (isCentralHall(x, z)) return 13;
-        if (isNorthRoom(x, z) || isEastRoom(x, z)
-                || isSouthRoom(x, z) || isWestRoom(x, z)) return 9;
-        if (isMainCorridor(x, z) || isLoopCorridor(x, z)) return 8;
-        return -1;
+    /** A crossing strand with a separate vertical profile and phase. */
+    private static double distanceAlongZ(double x, double y, double z) {
+        double progress = (z + 64.0D) / 128.0D;
+        double centreX = -9.0D + 12.0D * Math.sin(z * 0.061D + 1.15D)
+                + 2.4D * Math.sin(z * 0.18D + 0.7D);
+        double centreY = 2.55D + 4.25D * Math.sin(Math.PI * progress)
+                + 0.48D * Math.cos(z * 0.15D);
+        double radiusX = 1.58D + 0.22D * Math.cos(z * 0.13D);
+        double radiusY = 1.38D + 0.22D * Math.sin(z * 0.12D);
+        return square((x - centreX) / radiusX) + square((y - centreY) / radiusY);
     }
 
-    private static boolean isCentralHall(int x, int z) {
-        return Math.abs(x) <= 13 && Math.abs(z) <= 13;
+    /** Shorter branch that joins the main structure from its northern side. */
+    private static double distanceBranchAlongX(double x, double y, double z) {
+        if (x < -43.0D || x > 43.0D) return Double.POSITIVE_INFINITY;
+        double progress = (x + 43.0D) / 86.0D;
+        double centreZ = -25.0D + 5.0D * Math.sin(x * 0.083D + 0.3D);
+        double centreY = 2.25D + 2.8D * Math.sin(Math.PI * progress)
+                + 0.28D * Math.sin(x * 0.20D);
+        return square((z - centreZ) / 1.42D) + square((y - centreY) / 1.32D);
     }
 
-    private static boolean isNorthRoom(int x, int z) {
-        return x >= -12 && x <= 12 && z >= -42 && z <= -20;
+    /** Shorter branch that joins the main structure from its eastern side. */
+    private static double distanceBranchAlongZ(double x, double y, double z) {
+        if (z < -41.0D || z > 42.0D) return Double.POSITIVE_INFINITY;
+        double progress = (z + 41.0D) / 83.0D;
+        double centreX = 27.0D + 4.7D * Math.sin(z * 0.079D + 0.45D);
+        double centreY = 2.20D + 3.2D * Math.sin(Math.PI * progress)
+                + 0.30D * Math.cos(z * 0.18D);
+        return square((x - centreX) / 1.48D) + square((y - centreY) / 1.34D);
     }
 
-    private static boolean isEastRoom(int x, int z) {
-        return x >= 20 && x <= 42 && z >= -12 && z <= 12;
-    }
-
-    private static boolean isSouthRoom(int x, int z) {
-        return x >= -12 && x <= 12 && z >= 20 && z <= 42;
-    }
-
-    private static boolean isWestRoom(int x, int z) {
-        return x >= -42 && x <= -20 && z >= -12 && z <= 12;
-    }
-
-    private static boolean isMainCorridor(int x, int z) {
-        return Math.abs(x) <= 2 || Math.abs(z) <= 2;
-    }
-
-    private static boolean isLoopCorridor(int x, int z) {
-        boolean verticalLeg = Math.abs(Math.abs(x) - 49) <= 1 && Math.abs(z) <= 49;
-        boolean horizontalLeg = Math.abs(Math.abs(z) - 49) <= 1 && Math.abs(x) <= 49;
-        boolean northConnector = x >= 4 && x <= 6 && z >= -49 && z <= -42;
-        boolean eastConnector = z >= 4 && z <= 6 && x >= 42 && x <= 49;
-        boolean southConnector = x >= -6 && x <= -4 && z >= 42 && z <= 49;
-        boolean westConnector = z >= -6 && z <= -4 && x >= -49 && x <= -42;
-        return verticalLeg || horizontalLeg || northConnector
-                || eastConnector || southConnector || westConnector;
-    }
-
-    private static boolean isRoomWall(int x, int z) {
-        if (isCentralHall(x, z)) {
-            return (Math.abs(z) == 13 && Math.abs(x) > 2)
-                    || (Math.abs(x) == 13 && Math.abs(z) > 2);
-        }
-        if (isNorthRoom(x, z)) return northRoomWall(x, z);
-        if (isEastRoom(x, z)) return eastRoomWall(x, z);
-        if (isSouthRoom(x, z)) return southRoomWall(x, z);
-        if (isWestRoom(x, z)) return westRoomWall(x, z);
-        return false;
-    }
-
-    private static boolean northRoomWall(int x, int z) {
-        if (x == -12 || x == 12) return true;
-        if (z == -20) return Math.abs(x) > 2;
-        return z == -42 && !(x >= 4 && x <= 6);
-    }
-
-    private static boolean eastRoomWall(int x, int z) {
-        if (z == -12 || z == 12) return true;
-        if (x == 20) return Math.abs(z) > 2;
-        return x == 42 && !(z >= 4 && z <= 6);
-    }
-
-    private static boolean southRoomWall(int x, int z) {
-        if (x == -12 || x == 12) return true;
-        if (z == 20) return Math.abs(x) > 2;
-        return z == 42 && !(x >= -6 && x <= -4);
-    }
-
-    private static boolean westRoomWall(int x, int z) {
-        if (z == -12 || z == 12) return true;
-        if (x == -20) return Math.abs(z) > 2;
-        return x == -42 && !(z >= -6 && z <= -4);
-    }
-
-    private static BlockKind wallMaterialKind(int y) {
-        if (y == 6) return BlockKind.LIGHT_GRAY_STAINED_GLASS;
-        if (y <= 4) return BlockKind.WHITE_CONCRETE;
-        return BlockKind.LIGHT_GRAY_CONCRETE;
-    }
-
-    private static boolean isLightPosition(int x, int z) {
-        return Math.floorMod(x + 2 * z, 19) == 0;
+    private static double square(double value) {
+        return value * value;
     }
 }
