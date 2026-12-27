@@ -162,6 +162,8 @@ public final class PACMind {
                                                      double predictedEffect, double observedEffect,
                                                      long occurredAt) {
         if (!alive) return 0.0D;
+        double controlBaseline = causalModel.predictControlEffect(context);
+        double observedNetEffect = clamp(observedEffect - controlBaseline, -1.0D, 1.0D);
         double predictionError = causalModel.observe(
                 action, context, predictedEffect, observedEffect, occurredAt);
         experience(new Experience(
@@ -171,7 +173,9 @@ public final class PACMind {
                 null,
                 Map.of(
                         "predicted_effect", clamp(predictedEffect, -1.0D, 1.0D),
-                        "observed_effect", clamp(observedEffect, -1.0D, 1.0D),
+                        "observed_effect", observedNetEffect,
+                        "raw_observed_effect", clamp(observedEffect, -1.0D, 1.0D),
+                        "control_baseline", controlBaseline,
                         "absolute_prediction_error", predictionError,
                         "model_confidence", causalModel.predict(action, context).confidence()
                 )
