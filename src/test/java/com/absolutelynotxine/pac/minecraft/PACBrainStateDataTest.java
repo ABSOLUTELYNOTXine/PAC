@@ -68,7 +68,7 @@ class PACBrainStateDataTest {
         assertEquals(0, restored.memoryCursor());
 
         CompoundTag brokenArray = state.save();
-        brokenArray.putFloatArray("memory_values", new float[12]);
+        brokenArray.putIntArray("memory_values", new int[12]);
         assertFalse(restored.load(brokenArray));
         assertFalse(restored.isInitialized());
     }
