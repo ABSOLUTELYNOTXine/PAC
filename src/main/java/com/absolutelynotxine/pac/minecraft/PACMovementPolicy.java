@@ -9,6 +9,9 @@ package com.absolutelynotxine.pac.minecraft;
  */
 public final class PACMovementPolicy {
     public static final double PLAYER_WALK_MOVE_MODIFIER = 1.0D;
+    // PathfinderMob's MoveControl needs a higher attribute value than Player's
+    // input-speed attribute to produce the same world-space walking pace.
+    public static final double PLAYER_EQUIVALENT_MOVEMENT_SPEED = 0.23D;
 
     private static final double SOCIAL_SPRINT_DISTANCE = 10.0D;
     private static final double SOCIAL_TARGET_RADIAL_SPEED = 0.035D;

@@ -46,6 +46,9 @@ public final class PACBehaviorController {
     private static final double SOCIAL_DRIVE_THRESHOLD = 0.54D;
     private static final double SOCIAL_STOP_DISTANCE_SQUARED = 9.0D;
     private static final double EXPLORE_STOP_DISTANCE_SQUARED = 3.0D;
+    private static final double TRIBE_FOLLOW_START_DISTANCE_SQUARED = 100.0D;
+    private static final double TRIBE_FOLLOW_STOP_DISTANCE_SQUARED = 6.25D;
+    private static final double TRIBE_FORMATION_RADIUS = 2.4D;
 
     private Intent intent = Intent.NONE;
     private BlockPos destination;
@@ -56,6 +59,7 @@ public final class PACBehaviorController {
     private UUID pendingSocialTargetId;
     private UUID itemTargetId;
     private boolean controlTrial;
+    private boolean followingTribeLeader;
     private int actionStartedAt;
     private int nextDecisionTick;
     private int nextLookChangeTick;
@@ -76,29 +80,37 @@ public final class PACBehaviorController {
             ServerPlayer pendingTarget = level.getServer().getPlayerList().getPlayer(pendingSocialTargetId);
             if (pendingTarget == null || pendingTarget.level() != level
                     || !pendingTarget.isAlive() || pendingTarget.isSpectator()
-                    || subject.distanceToSqr(pendingTarget) > 24.0D * 24.0D) {
+                    || subject.distanceToSqr(pendingTarget) > 48.0D * 48.0D) {
                 pendingSocialTargetId = null;
             } else {
                 subject.getLookControl().setLookAt(pendingTarget, 10.0F, 8.0F);
-                if (!PACPerspective.canPerceiveEntity(subject, pendingTarget, 24.0D)) {
+                if (!PACPerspective.canPerceiveEntity(subject, pendingTarget, 48.0D)) {
+                    if (intent != Intent.APPROACH_VISIBLE_PLAYER
+                            || !pendingTarget.getUUID().equals(socialTargetId)) {
+                        interruptCurrentIntent(subject);
+                    }
                     stopMotor(subject);
                     return;
                 }
                 if (subject.distanceToSqr(pendingTarget) <= SOCIAL_STOP_DISTANCE_SQUARED) {
-                    stopMotor(subject);
+                    if (intent == Intent.APPROACH_VISIBLE_PLAYER
+                            && pendingTarget.getUUID().equals(socialTargetId)) {
+                        finishSocialApproach(subject);
+                    } else {
+                        interruptCurrentIntent(subject);
+                        stopMotor(subject);
+                    }
                     return;
                 }
                 if (intent != Intent.APPROACH_VISIBLE_PLAYER
                         || !pendingTarget.getUUID().equals(socialTargetId)) {
-                    if (intent == Intent.EXPLORE_VISIBLE_SURFACE) {
-                        finishExploration(subject, false);
-                    } else if (intent != Intent.NONE) {
-                        stopMotor(subject);
-                        clearIntent();
-                    }
+                    interruptCurrentIntent(subject);
                     beginSocialApproach(subject, pendingTarget);
                 }
             }
+        }
+        if (tickTribeCohesion(subject, level)) {
+            return;
         }
         if (intent != Intent.NONE) {
             executeCurrentIntent(subject, level);
@@ -133,16 +145,15 @@ public final class PACBehaviorController {
     public void requestSocialContact(PACSubjectEntity subject, ServerPlayer target) {
         if (subject == null || target == null || !subject.isAlive()
                 || target.level() != subject.level() || !target.isAlive() || target.isSpectator()
-                || subject.distanceToSqr(target) > 24.0D * 24.0D) {
+                || subject.distanceToSqr(target) > 48.0D * 48.0D) {
             return;
         }
         pendingSocialTargetId = target.getUUID();
+        followingTribeLeader = false;
         subject.getLookControl().setLookAt(target, 10.0F, 8.0F);
-        if (intent == Intent.EXPLORE_VISIBLE_SURFACE) {
-            finishExploration(subject, false);
-        } else if (intent == Intent.APPROACH_VISIBLE_PLAYER
-                && !target.getUUID().equals(socialTargetId)) {
-            finishSocialApproach(subject);
+        if (intent != Intent.APPROACH_VISIBLE_PLAYER
+                || !target.getUUID().equals(socialTargetId)) {
+            interruptCurrentIntent(subject);
         }
     }
 
@@ -150,6 +161,10 @@ public final class PACBehaviorController {
         if (speakerId != null && speakerId.equals(pendingSocialTargetId)) {
             pendingSocialTargetId = null;
         }
+    }
+
+    public boolean hasPendingSocialContact() {
+        return pendingSocialTargetId != null;
     }
 
     private boolean beginSocialApproach(PACSubjectEntity subject, ServerPlayer target) {
@@ -275,6 +290,75 @@ public final class PACBehaviorController {
         return candidates;
     }
 
+    private boolean tickTribeCohesion(PACSubjectEntity subject, ServerLevel level) {
+        if (pendingSocialTargetId != null || intent == Intent.APPROACH_VISIBLE_PLAYER) return false;
+        PACTribeData tribe = PACTribeData.get(level.getServer());
+        UUID leaderId = tribe.leaderId();
+        if (leaderId == null || leaderId.equals(subject.getUUID())) {
+            if (followingTribeLeader) {
+                subject.stopPlayerMovement();
+                followingTribeLeader = false;
+            }
+            return false;
+        }
+        PACSubjectEntity leader = level.getEntitiesOfClass(
+                PACSubjectEntity.class, subject.getBoundingBox().inflate(40.0D),
+                candidate -> candidate.isAlive() && !candidate.isRemoved()
+                        && leaderId.equals(candidate.getUUID())
+        ).stream().findFirst().orElse(null);
+        if (leader == null) {
+            if (followingTribeLeader) {
+                subject.stopPlayerMovement();
+                followingTribeLeader = false;
+                return true;
+            }
+            return false;
+        }
+        double leaderDistanceSquared = subject.distanceToSqr(leader);
+        if (!followingTribeLeader && leaderDistanceSquared <= TRIBE_FOLLOW_START_DISTANCE_SQUARED) {
+            return false;
+        }
+        if (!followingTribeLeader) {
+            interruptCurrentIntent(subject);
+            followingTribeLeader = true;
+        }
+        subject.getLookControl().setLookAt(leader, 9.0F, 7.0F);
+        if (!PACPerspective.canPerceiveEntity(subject, leader, 40.0D)) {
+            subject.stopPlayerMovement();
+            return true;
+        }
+        int memberIndex = Math.max(1, tribe.memberIndex(subject.getUUID()));
+        double angle = (memberIndex * Math.PI * 2.0D) / PACTribeData.INITIAL_TRIBE_SIZE;
+        double targetX = leader.getX() + Math.cos(angle) * TRIBE_FORMATION_RADIUS;
+        double targetZ = leader.getZ() + Math.sin(angle) * TRIBE_FORMATION_RADIUS;
+        double targetDistanceSquared = subject.distanceToSqr(targetX, leader.getY(), targetZ);
+        if (targetDistanceSquared <= TRIBE_FOLLOW_STOP_DISTANCE_SQUARED) {
+            subject.stopPlayerMovement();
+            followingTribeLeader = false;
+            return true;
+        }
+        Vec3 target = new Vec3(targetX, leader.getY(), targetZ);
+        boolean sprint = Math.sqrt(leaderDistanceSquared) >= 12.0D && subject.onGround();
+        subject.tryJumpForVisibleObstacle(target);
+        subject.moveWithPlayerPace(targetX, leader.getY(), targetZ, sprint);
+        return true;
+    }
+
+    private void interruptCurrentIntent(PACSubjectEntity subject) {
+        if (intent == Intent.EXPLORE_VISIBLE_SURFACE) {
+            finishExploration(subject, false);
+        } else if (intent == Intent.COLLECT_VISIBLE_ITEM) {
+            finishItemCollection(subject);
+        } else if (intent == Intent.APPROACH_VISIBLE_PLAYER) {
+            finishSocialApproach(subject);
+        } else if (intent != Intent.NONE) {
+            stopMotor(subject);
+            clearIntent();
+        } else {
+            stopMotor(subject);
+        }
+    }
+
     private void executeCurrentIntent(PACSubjectEntity subject, ServerLevel level) {
         if (intent == Intent.APPROACH_VISIBLE_PLAYER) {
             executeSocialApproach(subject, level);
@@ -288,9 +372,12 @@ public final class PACBehaviorController {
     private void executeSocialApproach(PACSubjectEntity subject, ServerLevel level) {
         ServerPlayer target = socialTargetId == null ? null
                 : level.getServer().getPlayerList().getPlayer(socialTargetId);
+        boolean explicitlyAddressed = target != null
+                && target.getUUID().equals(pendingSocialTargetId);
         if (target == null || target.level() != level || !target.isAlive() || target.isSpectator()
-                || !PACPerspective.canPerceiveEntity(subject, target, 24.0D)
-                || subject.mind().motivationSnapshot().socialApproach() < SOCIAL_DRIVE_THRESHOLD - 0.08D) {
+                || !PACPerspective.canPerceiveEntity(subject, target, 48.0D)
+                || (!explicitlyAddressed
+                && subject.mind().motivationSnapshot().socialApproach() < SOCIAL_DRIVE_THRESHOLD - 0.08D)) {
             finishSocialApproach(subject);
             return;
         }
@@ -513,7 +600,7 @@ public final class PACBehaviorController {
         if (playerId == null) return null;
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(playerId);
         if (player == null || player.level() != level
-                || !PACPerspective.canPerceiveEntity(subject, player, 24.0D)) {
+                || !PACPerspective.canPerceiveEntity(subject, player, 48.0D)) {
             return null;
         }
         return player;

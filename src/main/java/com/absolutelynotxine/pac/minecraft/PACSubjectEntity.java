@@ -47,7 +47,7 @@ import java.util.UUID;
  * and its movement outcomes update a private action-conditioned model.
  */
 public final class PACSubjectEntity extends PathfinderMob {
-    private static final double PERCEPTION_RANGE = 32.0D;
+    private static final double PERCEPTION_RANGE = 48.0D;
     private static final long MEMORY_REPEAT_TICKS = 100L;
     private static final int MAX_TRACKED_CONTACTS = 128;
     private static final int MAX_TRACKED_VISIBLE_SURFACES = 128;
@@ -76,7 +76,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.10D)
+                .add(Attributes.MOVEMENT_SPEED, PACMovementPolicy.PLAYER_EQUIVALENT_MOVEMENT_SPEED)
                 .add(Attributes.FOLLOW_RANGE, PERCEPTION_RANGE);
     }
 
@@ -253,6 +253,10 @@ public final class PACSubjectEntity extends PathfinderMob {
     public void confirmConversationContact(UUID speakerId) {
         if (level().isClientSide) return;
         behaviorController.confirmSocialContact(speakerId);
+    }
+
+    public boolean hasPendingConversationContact() {
+        return behaviorController.hasPendingSocialContact();
     }
 
     /**
@@ -457,7 +461,6 @@ public final class PACSubjectEntity extends PathfinderMob {
         if (!(player instanceof ServerPlayer serverPlayer) || hand != InteractionHand.MAIN_HAND) {
             return InteractionResult.CONSUME;
         }
-
         if (serverPlayer.isShiftKeyDown()) {
             PACMind.MindSnapshot state = mind.snapshot();
             String brainDiagnostics = brainState.hasDiagnostics()
@@ -473,25 +476,16 @@ public final class PACSubjectEntity extends PathfinderMob {
                             + " | known contacts: " + state.knownRelationships()
                             + " | learned action contexts: " + mind.learnedActionContexts()
                             + " | control contexts: " + mind.learnedControlContexts()
-                            + " | inventory: " + inventoryOccupiedSlots() + "/41 slots, hotbar=" + (selectedHotbarSlot() + 1) + ", "
-                            + inventoryItemCount() + " items"
-                            + " | carrying: " + inventory.describeContents()
+                            + " | internal inventory: " + inventoryOccupiedSlots() + "/41 slots, hotbar="
+                            + (selectedHotbarSlot() + 1) + ", " + inventoryItemCount() + " items"
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
                             state.affect().uncertainty())
                             + brainDiagnostics
             ), false);
             return InteractionResult.CONSUME;
         }
-
-        NetworkHooks.openScreen(
-                serverPlayer,
-                new SimpleMenuProvider(
-                        (containerId, playerInventory, menuPlayer) ->
-                                new PACCraftingMenu(containerId, playerInventory, this),
-                        Component.literal(getDisplayName().getString() + "'s Workbench")
-                ),
-                buffer -> buffer.writeVarInt(getId())
-        );
+        // A click signals social attention. Inventory and equipment are private state.
+        requestConversationContact(serverPlayer);
         return InteractionResult.CONSUME;
     }
 
