@@ -49,6 +49,10 @@ class PACBrainOnnxExportTests(unittest.TestCase):
             self.assertEqual(manifest["inputs"][7]["dtype"], "bool")
             self.assertEqual(manifest["inputs"][8]["dtype"], "int64")
             self.assertIn("next_memory_cursor", manifest["outputs"])
+            output_specs = {item["name"]: item for item in manifest["output_specs"]}
+            self.assertEqual(output_specs["predicted_log_variance"]["shape"], [1, 1])
+            self.assertEqual(output_specs["attention_salience"]["shape"], [1, 1])
+            self.assertEqual(output_specs["next_memory_valid"]["dtype"], "bool")
             self.assertIn("Forge emits the same", manifest["runtime_note"])
 
 
