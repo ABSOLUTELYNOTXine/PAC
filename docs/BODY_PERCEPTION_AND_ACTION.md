@@ -37,7 +37,7 @@ PAC has a player-equivalent centre reticle. It is not enough for a target to be 
 
 Peripheral vision can notice a target, but the subject must turn and centre its aim before directly interacting with it. This applies to mining, container interaction, workstation use, and direct entity interaction.
 
-The current PACPerspective utility implements 80-degree cone geometry, central block/entity targeting primitives, and the adjacent placement-cell calculation. These are tested targeting primitives, not yet wired into a registered subject body or a complete inventory/placement pipeline.
+The current PACPerspective utility implements 80-degree cone geometry, central block/entity targeting primitives, and the adjacent placement-cell calculation. The first registered `PACSubjectEntity` now uses the 80-degree cone and line-of-sight check to decide whether a player enters its social memory. Central-reticle block/entity actions, Minecraft's 128-feature cognitive sensory adapter, and complete inventory/placement handling remain unwired.
 
 ## Human-paced action
 
