@@ -168,7 +168,7 @@ public final class PACBehaviorController {
     }
 
     private boolean beginSocialApproach(PACSubjectEntity subject, ServerPlayer target) {
-        if (!PACPerspective.canPerceiveEntity(subject, target, 24.0D)) return false;
+        if (!PACPerspective.canPerceiveEntity(subject, target, 48.0D)) return false;
         intent = Intent.APPROACH_VISIBLE_PLAYER;
         socialTargetId = target.getUUID();
         actionStartedAt = subject.tickCount;
