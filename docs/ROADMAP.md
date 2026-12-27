@@ -42,6 +42,8 @@
 - [x] Export a versioned ONNX inference package with manifest and PyTorch/ONNX Runtime parity checks
 - [x] Add versioned per-subject recurrent/associative state storage to entity NBT
 - [x] Add optional asynchronous ONNX Runtime loading, strict tensor-contract validation and per-subject inference gating
+- [x] Embed and validate ONNX metadata for PACBrain family, inference contract, sensory/action schema and recurrent dimensions
+- [x] Add a manually invoked live probe that runs one real observation/action step and commits state only to the same subject UUID
 - [x] Implement the first server-side Minecraft 128-feature observation adapter from own-body state, 15 visual rays and central reticle
 - [x] Encode real MoveControl forward/strafe targets and sprint into motor channels 0, 1 and 11
 - [x] Encode measured head yaw and pitch deltas into motor channels 2 and 3
