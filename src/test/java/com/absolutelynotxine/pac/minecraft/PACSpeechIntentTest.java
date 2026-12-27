@@ -14,6 +14,8 @@ class PACSpeechIntentTest {
                 PACSpeechNetwork.classifyPlayerUtterance("сейчас я на тебя нападу"));
         assertEquals(SpeechAct.WARNING,
                 PACSpeechNetwork.classifyPlayerUtterance("I will attack you"));
+        assertEquals(SpeechAct.WARNING,
+                PACSpeechNetwork.classifyPlayerUtterance("I am going to attack you"));
     }
 
     @Test
