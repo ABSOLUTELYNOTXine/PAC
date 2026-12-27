@@ -223,33 +223,54 @@ def _verify_runtime_parity(
         str(model_path),
         providers=["CPUExecutionProvider"],
     )
-    feed = {
-        name: tensor.detach().cpu().numpy()
-        for name, tensor in zip(INPUT_NAMES, example_inputs)
-    }
-    with torch.no_grad():
-        expected = wrapper(*example_inputs)
-    actual = session.run(list(OUTPUT_NAMES), feed)
+    state = wrapper.brain.initial_state(1, device="cpu")
+    generator = torch.Generator(device="cpu").manual_seed(731)
+    for step_index in range(4):
+        observation = torch.rand(
+            (1, wrapper.brain.config.observation_size), generator=generator
+        ) * 2.0 - 1.0
+        action = torch.rand(
+            (1, wrapper.brain.config.action_size), generator=generator
+        ) * 2.0 - 1.0
+        step_inputs = (
+            observation,
+            action,
+            state.self_state,
+            state.world_state,
+            state.recurrent_state,
+            state.memory_keys,
+            state.memory_values,
+            state.memory_valid,
+            state.memory_cursor,
+        )
+        feed = {
+            name: tensor.detach().cpu().numpy()
+            for name, tensor in zip(INPUT_NAMES, step_inputs)
+        }
+        with torch.no_grad():
+            expected = wrapper(*step_inputs)
+        actual = session.run(list(OUTPUT_NAMES), feed)
 
-    if len(actual) != len(expected):
-        raise RuntimeError("ONNX runtime returned an unexpected output count")
-    for name, reference, candidate in zip(OUTPUT_NAMES, expected, actual):
-        reference_array = reference.detach().cpu().numpy()
-        if reference_array.shape != candidate.shape:
-            raise RuntimeError(
-                f"ONNX output {name} has shape {candidate.shape}; "
-                f"expected {reference_array.shape}"
-            )
-        if reference_array.dtype == np.bool_ or reference_array.dtype == np.int64:
-            matches = np.array_equal(reference_array, candidate)
-        else:
-            matches = np.allclose(reference_array, candidate, rtol=1.0e-4, atol=1.0e-5)
-        if not matches:
-            difference = float(np.max(np.abs(reference_array.astype(np.float64)
-                                             - candidate.astype(np.float64))))
-            raise RuntimeError(
-                f"ONNX output {name} does not match PyTorch; max absolute error={difference}"
-            )
+        if len(actual) != len(expected):
+            raise RuntimeError("ONNX runtime returned an unexpected output count")
+        for name, reference, candidate in zip(OUTPUT_NAMES, expected, actual):
+            reference_array = reference.detach().cpu().numpy()
+            if reference_array.shape != candidate.shape:
+                raise RuntimeError(
+                    f"ONNX output {name} has shape {candidate.shape}; "
+                    f"expected {reference_array.shape}"
+                )
+            if reference_array.dtype == np.bool_ or reference_array.dtype == np.int64:
+                matches = np.array_equal(reference_array, candidate)
+            else:
+                matches = np.allclose(reference_array, candidate, rtol=1.0e-4, atol=1.0e-5)
+            if not matches:
+                difference = float(np.max(np.abs(reference_array.astype(np.float64)
+                                                 - candidate.astype(np.float64))))
+                raise RuntimeError(
+                    f"ONNX output {name} does not match PyTorch; max absolute error={difference}"
+                )
+        state = type(state)(*(torch.from_numpy(value.copy()) for value in actual[5:12]))
 
 
 def main(argv: Iterable[str] | None = None) -> int:
