@@ -40,6 +40,9 @@ public final class PACCommands {
                         .then(Commands.literal("status").executes(PACCommands::brainStatus))
                         .then(Commands.literal("load").executes(PACCommands::brainLoad))
                         .then(Commands.literal("test").executes(PACCommands::brainTest))
+                        .then(Commands.literal("probe")
+                                .then(Commands.argument("subject", EntityArgument.entity())
+                                        .executes(PACCommands::brainProbe)))
                         .then(Commands.literal("unload").executes(PACCommands::brainUnload))));
     }
 
