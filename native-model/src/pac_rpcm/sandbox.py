@@ -11,6 +11,7 @@ import numpy as np
 OBSERVATION_SIZE = 128
 ACTION_SIZE = 12
 SCHEMA_VERSION = 1
+LAYOUT_FAMILIES = ("divider", "cross", "rooms", "maze", "open")
 VISION_HORIZONTAL_DEGREES = (-40.0, -20.0, 0.0, 20.0, 40.0)
 VISION_VERTICAL_DEGREES = (-10.0, 0.0, 10.0)
 VISION_RANGE = 10.0
@@ -52,11 +53,17 @@ class VoxelSandbox:
     never exposes unseen cells or hidden entities.
     """
 
-    def __init__(self, seed: int = 1, width: int = 24, height: int = 10, depth: int = 24):
+    def __init__(
+        self, seed: int = 1, width: int = 24, height: int = 10, depth: int = 24,
+        layout_family: str = "divider",
+    ):
         if min(width, height, depth) < 8:
             raise ValueError("sandbox dimensions must be at least 8 blocks")
+        if layout_family not in LAYOUT_FAMILIES:
+            raise ValueError(f"unknown layout family {layout_family!r}; expected one of {LAYOUT_FAMILIES}")
         self.seed = int(seed)
         self.width, self.height, self.depth = int(width), int(height), int(depth)
+        self.layout_family = layout_family
         self.rng = np.random.default_rng(self.seed)
         self.world = np.zeros((self.width, self.height, self.depth), dtype=np.uint8)
         self._generate_world()
@@ -85,9 +92,38 @@ class VoxelSandbox:
         self.world[:, 1:, 0] = STONE
         self.world[:, 1:, -1] = STONE
 
-        # A visible divider with a doorway creates an actual occlusion task.
-        self.world[8, 1:4, 3:20] = STONE
-        self.world[8, 1:4, 10:13] = AIR
+        # Each family changes map topology, not just the resource random seed.
+        if self.layout_family == "divider":
+            self.world[8, 1:4, 3:min(20, self.depth - 1)] = STONE
+            self.world[8, 1:4, 10:13] = AIR
+        elif self.layout_family == "cross":
+            x_mid, z_mid = self.width // 2, self.depth // 2
+            self.world[x_mid, 1:4, 2:self.depth - 2] = STONE
+            self.world[x_mid, 1:4, z_mid - 1:z_mid + 2] = AIR
+            self.world[2:self.width - 2, 1:4, z_mid] = STONE
+            self.world[x_mid - 1:x_mid + 2, 1:4, z_mid] = AIR
+        elif self.layout_family == "rooms":
+            for x in (self.width // 3, (2 * self.width) // 3):
+                self.world[x, 1:4, 2:self.depth - 2] = STONE
+                gap = int(self.rng.integers(3, self.depth - 4))
+                self.world[x, 1:4, gap:gap + 2] = AIR
+            for z in (self.depth // 3, (2 * self.depth) // 3):
+                self.world[2:self.width - 2, 1:4, z] = STONE
+                gap = int(self.rng.integers(3, self.width - 4))
+                self.world[gap:gap + 2, 1:4, z] = AIR
+        elif self.layout_family == "maze":
+            # Alternating openings form a connected, winding corridor system.
+            for index, x in enumerate(range(5, self.width - 3, 4)):
+                self.world[x, 1:4, 2:self.depth - 2] = STONE
+                gap = 3 + ((index * 7 + self.seed) % max(2, self.depth - 7))
+                self.world[x, 1:4, gap:min(gap + 2, self.depth - 2)] = AIR
+            for index, z in enumerate(range(7, self.depth - 3, 6)):
+                x_start = 3 if index % 2 == 0 else self.width // 2
+                x_end = self.width // 2 if index % 2 == 0 else self.width - 2
+                self.world[x_start:x_end, 1:4, z] = STONE
+                opening = max(x_start + 1, x_end - 3) if index % 2 == 0 else x_start + 1
+                self.world[opening:opening + 2, 1:4, z] = AIR
+        # "open" deliberately has only boundary walls and resource patches.
 
         # Structured but seed-varied resource/material patches.
         for _ in range(10):
@@ -420,16 +456,24 @@ def generate_dataset(
     episodes: int = 48,
     steps: int = 64,
     seed: int = 23,
+    layout_families: tuple[str, ...] = ("divider",),
 ) -> dict[str, int | str]:
-    """Generate perspective-limited action/observation trajectories."""
+    """Generate perspective-limited trajectories across explicit map families."""
     if episodes < 2 or steps < 2:
         raise ValueError("dataset generation needs at least 2 episodes and 2 steps")
+    if not layout_families or any(family not in LAYOUT_FAMILIES for family in layout_families):
+        raise ValueError(f"layout_families must contain known families from {LAYOUT_FAMILIES}")
 
     observations = np.zeros((episodes, steps + 1, OBSERVATION_SIZE), dtype=np.float32)
     actions = np.zeros((episodes, steps, ACTION_SIZE), dtype=np.float32)
+    episode_layouts = np.asarray(
+        [layout_families[index % len(layout_families)] for index in range(episodes)],
+        dtype="U16",
+    )
+    np.random.default_rng(seed ^ 0x5A17).shuffle(episode_layouts)
 
     for episode in range(episodes):
-        world = VoxelSandbox(seed=seed + episode)
+        world = VoxelSandbox(seed=seed + episode, layout_family=str(episode_layouts[episode]))
         current = world.observe()
         observations[episode, 0] = current
         policy_rng = np.random.default_rng(seed * 1009 + episode)
@@ -446,6 +490,7 @@ def generate_dataset(
         observations=observations,
         actions=actions,
         schema_version=np.array([SCHEMA_VERSION], dtype=np.int32),
+        layout_families=episode_layouts,
     )
     return {
         "episodes": episodes,
@@ -463,8 +508,9 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--episodes", type=int, default=48)
     parser.add_argument("--steps", type=int, default=64)
     parser.add_argument("--seed", type=int, default=23)
+    parser.add_argument("--layouts", nargs="+", choices=LAYOUT_FAMILIES, default=["divider"])
     args = parser.parse_args(argv)
-    summary = generate_dataset(args.output, args.episodes, args.steps, args.seed)
+    summary = generate_dataset(args.output, args.episodes, args.steps, args.seed, tuple(args.layouts))
     for key, value in summary.items():
         print(f"{key}: {value}")
     return 0
