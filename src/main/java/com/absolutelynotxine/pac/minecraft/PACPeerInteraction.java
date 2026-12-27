@@ -40,8 +40,8 @@ public final class PACPeerInteraction {
 
         Relationship relationship = subject.mind().relationshipWith(peer.getUUID());
         String content = relationship.familiarity() >= 0.35D
-                ? "Снова встретились. Я помню, что мы уже общались."
-                : "Привет. Я заметил тебя рядом и решил поздороваться.";
+                ? "We have met before. I remember you."
+                : "Hello. I noticed you nearby and wanted to say hello.";
 
         SpeechMessage greeting = SpeechMessage.create(
                 subject.getUUID(),
