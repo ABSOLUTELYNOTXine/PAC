@@ -660,9 +660,10 @@ public final class PACBrainOnnxRuntime {
                     throw new IllegalStateException(
                             "PACBrain result is stale or is not being committed to its owning server subject");
                 }
-                subject.brainState().replace(
+                subject.brainState().commitInference(
                         nextSelfState, nextWorldState, nextRecurrentState,
-                        nextMemoryKeys, nextMemoryValues, nextMemoryValid, nextMemoryCursor
+                        nextMemoryKeys, nextMemoryValues, nextMemoryValid, nextMemoryCursor,
+                        attentionSalience[0], workspaceWeights
                 );
             } finally {
                 releaseSubjectGate();
