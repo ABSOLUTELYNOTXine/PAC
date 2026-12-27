@@ -39,5 +39,23 @@ class PACTribeDataTest {
     void unregisteredSubjectsDoNotReceiveAnotherMembersName() {
         PACTribeData tribe = new PACTribeData();
         assertNull(tribe.displayName(UUID.randomUUID()));
+        assertNull(tribe.leaderId());
+        assertEquals(-1, tribe.memberIndex(UUID.randomUUID()));
+    }
+
+    @Test
+    void firstRegisteredMemberRemainsLeaderAndFormationSlotsPersist() {
+        PACTribeData tribe = new PACTribeData();
+        UUID ash = UUID.randomUUID();
+        UUID flint = UUID.randomUUID();
+        assertTrue(tribe.addMember(ash));
+        assertTrue(tribe.addMember(flint));
+        assertEquals(ash, tribe.leaderId());
+        assertEquals(0, tribe.memberIndex(ash));
+        assertEquals(1, tribe.memberIndex(flint));
+
+        PACTribeData restored = PACTribeData.load(tribe.save(new CompoundTag()));
+        assertEquals(ash, restored.leaderId());
+        assertEquals(1, restored.memberIndex(flint));
     }
 }

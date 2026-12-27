@@ -22,6 +22,9 @@ class PACSpeechIntentTest {
     void offeredItemsAndGreetingsHaveTheirOwnSpeechActs() {
         assertEquals(SpeechAct.OFFER, PACSpeechNetwork.classifyPlayerUtterance("держи"));
         assertEquals(SpeechAct.OFFER, PACSpeechNetwork.classifyPlayerUtterance("take this"));
+        assertEquals(SpeechAct.OFFER, PACSpeechNetwork.classifyPlayerUtterance("this is for you"));
+        assertEquals(SpeechAct.REQUEST, PACSpeechNetwork.classifyPlayerUtterance("come here ash"));
+        assertEquals(SpeechAct.REQUEST, PACSpeechNetwork.classifyPlayerUtterance("подойди"));
         assertEquals(SpeechAct.GREETING, PACSpeechNetwork.classifyPlayerUtterance("привет"));
         assertEquals(SpeechAct.GREETING, PACSpeechNetwork.classifyPlayerUtterance("hi"));
         assertEquals(SpeechAct.QUESTION, PACSpeechNetwork.classifyPlayerUtterance("куда ты идёшь?"));

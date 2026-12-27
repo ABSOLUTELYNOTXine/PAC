@@ -8,6 +8,7 @@ class PACMovementPolicyTest {
     @Test
     void walkingUsesThePlayerBaselineWithoutAHiddenPerIntentMultiplier() {
         assertEquals(1.0D, PACMovementPolicy.PLAYER_WALK_MOVE_MODIFIER, 1.0e-9);
+        assertEquals(0.23D, PACMovementPolicy.PLAYER_EQUIVALENT_MOVEMENT_SPEED, 1.0e-9);
     }
 
     @Test
