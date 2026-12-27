@@ -4,9 +4,11 @@ import com.absolutelynotxine.pac.PACMod;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraft.commands.CommandSourceStack;
@@ -27,7 +29,74 @@ public final class PACCommands {
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("pac")
-                .then(Commands.literal("spawn").executes(PACCommands::spawnTribe)));
+                .then(Commands.literal("spawn").executes(PACCommands::spawnTribe))
+                .then(Commands.literal("brain")
+                        .then(Commands.literal("status").executes(PACCommands::brainStatus))
+                        .then(Commands.literal("load").executes(PACCommands::brainLoad))
+                        .then(Commands.literal("unload").executes(PACCommands::brainUnload))));
+    }
+
+    private static int brainStatus(CommandContext<CommandSourceStack> context) {
+        context.getSource().sendSuccess(
+                () -> Component.literal(PACBrainOnnxRuntime.getInstance().statusLine()),
+                false
+        );
+        return 1;
+    }
+
+    private static int brainLoad(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        source.sendSuccess(
+                () -> Component.literal("PACBrain model loading queued: "
+                        + PACBrainOnnxRuntime.defaultModelPath()),
+                false
+        );
+
+        PACBrainOnnxRuntime.getInstance().loadConfiguredModelAsync()
+                .whenComplete((message, failure) -> server.execute(() -> {
+                    if (failure != null) {
+                        source.sendFailure(Component.literal(
+                                "PACBrain model load failed: " + rootMessage(failure)));
+                    } else {
+                        source.sendSuccess(() -> Component.literal(message), false);
+                    }
+                }));
+        return 1;
+    }
+
+    private static int brainUnload(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        source.sendSuccess(
+                () -> Component.literal("PACBrain model unload queued."),
+                false
+        );
+        PACBrainOnnxRuntime.getInstance().unloadAsync()
+                .whenComplete((message, failure) -> server.execute(() -> {
+                    if (failure != null) {
+                        source.sendFailure(Component.literal(
+                                "PACBrain unload failed: " + rootMessage(failure)));
+                    } else {
+                        source.sendSuccess(() -> Component.literal(message), false);
+                    }
+                }));
+        return 1;
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        return message == null || message.isBlank()
+                ? current.getClass().getSimpleName() : message;
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        PACBrainOnnxRuntime.getInstance().unloadAsync();
     }
 
     private static int spawnTribe(CommandContext<CommandSourceStack> context) {
