@@ -69,10 +69,13 @@ In a world, run:
 ```text
 /pac brain status
 /pac brain load
+/pac brain test
 /pac brain unload
 ```
 
-Model loading is asynchronous on one bounded CPU worker. The runtime checks schema-v2 input/output node names and keeps per-subject recurrent state separate. One subject cannot have two pending inference steps at once; the lock is released only after the result is committed to that subject's NBT state or discarded as stale.
+Model loading is asynchronous on one bounded CPU worker. The runtime checks all schema-v2 input/output node names, tensor types and exact shapes. The Forge state container currently supports the default hidden size 128 and memory capacity 32. One subject cannot have two pending inference steps at once; the lock is released only after the result is committed to the same live subject UUID on the server thread or discarded as stale.
+
+The `/pac brain test` command runs one zero-valued diagnostic inference on a temporary UUID and discards its output. It checks native session execution and output decoding without modifying a subject. It is a runtime smoke test, not evidence that the model understands Minecraft or controls the NPCs.
 
 **Loading the model is not the same as running it as the NPC brain.** The current runtime has a callable asynchronous step API, but the Forge 128-feature sensory adapter, 12-feature action encoder and validated action-selection bridge are not yet connected to entity ticks. The existing Java cognitive scaffold remains responsible for movement and dialogue.
 
