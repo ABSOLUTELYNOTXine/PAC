@@ -40,6 +40,7 @@
 - [x] Training against PAC Lab and comparison with persistence baseline
 - [x] First map-family generalisation evaluation
 - [ ] Export a versioned inference package for the Forge runtime
+- [x] Add versioned per-subject recurrent/associative state storage to entity NBT
 - [ ] Implement and verify a matching Minecraft sensory/action adapter
 - [ ] Integrate persistent per-subject PACBrain state into live decisions
 - [ ] Build goal-conditioned action selection from predicted outcomes
