@@ -27,12 +27,22 @@ public final class PACMinecraftActionAdapter {
             clear();
             return;
         }
-        float[] encoded = encodeMoveTarget(
+        recordMoveTarget(
                 targetX - subject.getX(),
                 targetZ - subject.getZ(),
                 subject.getYHeadRot(),
                 sprint
         );
+    }
+
+    /** Records a world-space movement vector relative to a supplied head yaw. */
+    public synchronized void recordMoveTarget(
+            double deltaX,
+            double deltaZ,
+            float headYawDegrees,
+            boolean sprint
+    ) {
+        float[] encoded = encodeMoveTarget(deltaX, deltaZ, headYawDegrees, sprint);
         System.arraycopy(encoded, 0, currentAction, 0, ACTION_SIZE);
     }
 
