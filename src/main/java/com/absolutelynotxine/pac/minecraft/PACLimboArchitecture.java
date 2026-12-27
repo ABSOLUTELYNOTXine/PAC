@@ -44,15 +44,16 @@ public final class PACLimboArchitecture {
             for (int localZ = 0; localZ < 16; localZ++) {
                 int z = minZ + localZ;
 
-                // Rebase legacy chunks and explicitly enforce the new vertical contract.
-                for (int y = 0; y < FLOOR_Y; y++) {
-                    mutable.set(x, y, z);
-                    chunk.setBlockState(mutable, Blocks.BEDROCK.defaultBlockState(), false);
-                }
-                mutable.set(x, FLOOR_Y, z);
-                chunk.setBlockState(mutable, Blocks.WHITE_CONCRETE.defaultBlockState(), false);
-
                 if (legacyChunk) {
+                    // Old saved chunks have their foundation at Y=0..1.
+                    // New chunks already received these two layers from the flat generator.
+                    for (int y = 0; y < FLOOR_Y; y++) {
+                        mutable.set(x, y, z);
+                        chunk.setBlockState(mutable, Blocks.BEDROCK.defaultBlockState(), false);
+                    }
+                    mutable.set(x, FLOOR_Y, z);
+                    chunk.setBlockState(mutable, Blocks.WHITE_CONCRETE.defaultBlockState(), false);
+
                     // Remove old low-altitude dirt strands, walls and obsolete decorations.
                     for (int y = FLOOR_Y + 1; y <= LEGACY_CLEAR_TOP_Y; y++) {
                         mutable.set(x, y, z);
