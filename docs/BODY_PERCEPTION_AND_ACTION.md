@@ -10,14 +10,22 @@
 
 PAC subjects use a custom server-side humanoid living entity with player-equivalent presentation and gameplay constraints. They are not literal ServerPlayer instances: ServerPlayer is bound to an actual network player connection and is not an appropriate base for autonomous world entities.
 
-The custom body must reproduce the relevant player contract rather than merely wearing a player-shaped model:
-
+The intended complete body contract includes:
 - Player-like humanoid proportions, head orientation, arm/leg movement, and first-layer/outer-layer skin rendering.
 - Nine-slot hotbar, 27-slot main inventory, four armour slots and offhand.
 - Health, food, saturation, armour, damage, item durability, equipment and item-use rules.
 - Vanilla crafting recipes and inventory transfer rules, but no instantaneous recipe execution.
 - No direct item or block creation from recipe identifiers. Required ingredients and a known procedure must be present.
 - The same world reach and interaction constraints as a player. No remote inventory manipulation of blocks or containers.
+
+The current implementation is partial:
+- A persistent 36-slot main inventory is stored in entity NBT.
+- Right-click opens a vanilla 9x4 inventory menu showing the PAC inventory and the player's own inventory. The player can move items between those inventories.
+- The menu is tied to the owning subject and is only valid while that subject remains alive, present and within eight blocks.
+- Shift-right-click opens a diagnostic summary including inventory contents and cognitive counters.
+- Subjects can collect visible dropped items by physically approaching them.
+
+The menu is direct storage access, not a simulated physical exchange. The 36-slot main inventory is not yet a complete player inventory: hotbar selection, armour, offhand, item-use actions and a crafting grid are still outstanding. The menu and pickup code still need live-session verification.
 
 The entity remains an autonomous subject with its own cognition; the body is not a fake player account.
 
@@ -37,7 +45,7 @@ PAC has a player-equivalent centre reticle. It is not enough for a target to be 
 
 Peripheral vision can notice a target, but the subject must turn and centre its aim before directly interacting with it. This applies to mining, container interaction, workstation use, and direct entity interaction.
 
-The current PACPerspective utility implements 80-degree cone geometry, central block/entity targeting primitives, and the adjacent placement-cell calculation. The first registered `PACSubjectEntity` now uses the 80-degree cone and line-of-sight check to decide whether a player enters its social memory. Central-reticle block/entity actions, Minecraft's 128-feature cognitive sensory adapter, and complete inventory/placement handling remain unwired.
+The current PACPerspective utility implements 80-degree cone geometry, central block/entity targeting primitives, and the adjacent placement-cell calculation. The first registered PACSubjectEntity now uses the 80-degree cone and line-of-sight check to decide whether a player or peer enters its social memory. Central-reticle block/entity actions, Minecraft's 128-feature cognitive sensory adapter, and complete inventory/placement handling remain unwired.
 
 ## Human-paced action
 
