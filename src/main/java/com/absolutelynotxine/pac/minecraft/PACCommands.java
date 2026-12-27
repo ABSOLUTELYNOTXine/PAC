@@ -69,6 +69,15 @@ public final class PACCommands {
                 continue;
             }
 
+            String displayName = tribe.nextDisplayName();
+            if (displayName == null) {
+                subject.discard();
+                membershipFailures++;
+                break;
+            }
+            subject.setCustomName(Component.literal(displayName));
+            subject.setCustomNameVisible(true);
+
             double baseAngle = (Math.PI * 2.0D * index) / TRIBE_SIZE;
             float yaw = (float) (Math.toDegrees(baseAngle + Math.PI) - 90.0D);
             if (!placeAtSafeSurface(level, player, subject, index, yaw)) {

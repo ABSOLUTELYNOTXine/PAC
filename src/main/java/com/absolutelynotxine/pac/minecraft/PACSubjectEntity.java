@@ -183,6 +183,13 @@ public final class PACSubjectEntity extends PathfinderMob {
             }
         }
         getPersistentData().putBoolean("pac_subject", true);
+        if (getCustomName() == null && level() instanceof ServerLevel serverLevel) {
+            String restoredName = PACTribeData.get(serverLevel.getServer()).displayName(getUUID());
+            if (restoredName != null) {
+                setCustomName(Component.literal(restoredName));
+                setCustomNameVisible(true);
+            }
+        }
     }
 
     @Override

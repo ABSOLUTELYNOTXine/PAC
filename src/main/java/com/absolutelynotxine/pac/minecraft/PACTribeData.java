@@ -14,6 +14,9 @@ import java.util.UUID;
 public final class PACTribeData extends SavedData {
     public static final int INITIAL_TRIBE_SIZE = 5;
     private static final String DATA_KEY = "pac_initial_tribe_v1";
+    private static final List<String> DISPLAY_NAMES = List.of(
+            "Бублик", "Кирпич", "Пиксель", "Шнурок", "Пончик"
+    );
 
     private final List<UUID> members = new ArrayList<>();
 
@@ -47,6 +50,18 @@ public final class PACTribeData extends SavedData {
         members.add(memberId);
         setDirty();
         return true;
+    }
+
+    /** Stable, distinct display name allocated by the persisted tribe slot. */
+    public synchronized String displayName(UUID memberId) {
+        int index = members.indexOf(memberId);
+        return index >= 0 ? DISPLAY_NAMES.get(index) : null;
+    }
+
+    /** Name reserved for the next not-yet-registered initial tribe member. */
+    public synchronized String nextDisplayName() {
+        return members.size() < DISPLAY_NAMES.size()
+                ? DISPLAY_NAMES.get(members.size()) : null;
     }
 
     public synchronized int memberCount() {
