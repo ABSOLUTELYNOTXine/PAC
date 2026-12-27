@@ -62,8 +62,10 @@ public final class PACExploreGoal extends Goal {
         nextEvaluationTick = subject.tickCount + EVALUATION_INTERVAL_TICKS;
 
         Candidate best = null;
-        for (BlockPos visibleGround : visibleGroundCandidates()) {
-            Candidate candidate = evaluateCandidate(visibleGround);
+        List<BlockPos> visibleGround = visibleGroundCandidates();
+        int candidateLimit = Math.min(visibleGround.size(), MAX_PATH_CANDIDATES);
+        for (int index = 0; index < candidateLimit; index++) {
+            Candidate candidate = evaluateCandidate(visibleGround.get(index));
             if (candidate != null && (best == null || candidate.score > best.score)) {
                 best = candidate;
             }
@@ -152,8 +154,9 @@ public final class PACExploreGoal extends Goal {
         var path = navigation.createPath(feet, 0);
         if (path == null || !path.canReach() || path.getNodeCount() < 2) return null;
 
-        String candidateContext = groundContext(supportState)
-                + "|path_" + Math.min(4, path.getNodeCount() / 4);
+        // The pathfinder only answers whether the body can reach this already
+        // visible point. Its hidden route details are not written to the mind.
+        String candidateContext = groundContext(supportState);
         PACCausalModel.Prediction candidatePrediction =
                 subject.mind().predictActionOutcome("walk_to", candidateContext);
         double distance = Math.sqrt(subject.distanceToSqr(
@@ -161,10 +164,9 @@ public final class PACExploreGoal extends Goal {
         ));
         double distancePreference = Math.min(1.0D, distance / VISUAL_RANGE);
         double uncertaintyBonus = (1.0D - candidatePrediction.confidence()) * 0.12D;
-        double pathPenalty = Math.min(0.20D, path.getNodeCount() * 0.006D);
         double score = candidatePrediction.expectedEffect() * 0.65D
                 + uncertaintyBonus + distancePreference * 0.10D
-                - pathPenalty + subject.getRandom().nextDouble() * 0.06D;
+                + subject.getRandom().nextDouble() * 0.06D;
         return new Candidate(feet, candidateContext, candidatePrediction, score);
     }
 
