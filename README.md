@@ -14,17 +14,36 @@
 
 The repository contains the original RPCM predictive model and the newer integrated PACBrain architecture. PACBrain separates self/body, visible-world, reticle and action-feedback streams; uses a competitive global workspace and bounded associative memory; maintains separate recurrent self, world and integrated states; predicts future observations and uncertainty; and can compare counterfactual action outcomes.
 
-Individual recurrent and memory state can be exported/restored independently. Model weights are trained in a separate reproducible pipeline, not during Gradle compilation.
+The Python training pipeline produces a versioned PACBrain checkpoint and a stateful ONNX inference step. The Forge mod now includes the ONNX Runtime CPU dependency, a bounded asynchronous inference service, explicit load/status/unload commands, and independent NBT storage for each subject's recurrent and associative state.
+
+This infrastructure does not yet mean PACBrain controls the living subjects. The service can load and execute a supplied model step when given a matching 128/12 sensory-action packet, but the live Minecraft sensory/action adapter and validated action-selection bridge have not been connected. The current in-game controller remains the Java cognitive scaffold.
 
 ## First in-game demo
 
-Use /pac spawn in a Forge 1.20.1 world to create the initial group of five persistent subjects. Each subject keeps its own PACMind, 36-slot main inventory, relationship state and reserved versioned PACBrain recurrent-state container in entity NBT. The ONNX state container is persisted but is not yet connected to live inference. It records players and other subjects only inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local chat through distance-and-occlusion based speech transport.
+Use /pac spawn in a Forge 1.20.1 world to create the initial group of five persistent subjects. Each subject keeps its own PACMind, 36-slot main inventory, relationship state and versioned PACBrain recurrent-state container in entity NBT. It records players and other subjects only inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local chat through distance-and-occlusion based speech transport.
 
 The current embodied controller can explore visible walkable surfaces, approach a currently perceived player when its individual social drive is high, and approach visible dropped items for collection. Right-click a subject to open its 36-slot inventory alongside the player's own inventory. This lets the player move items into and out of the subject's saved storage. Shift-right-click opens a diagnostic summary of memories, relationships, learned action contexts and carried items. The inventory window closes when the player leaves the subject's eight-block interaction range.
 
 PAC-generated names, UI labels and dialogue are English-only. The first dialogue faculty recognises a limited set of English and Russian input phrases, but it is still a small lexical response policy rather than an open-domain language model.
 
-This is not yet full player parity. General pathfinding, mining, block placement, crafting, armour/offhand equipment, and human-paced physical item handover remain future work. The inventory menu is direct storage access, not a simulated physical exchange. PACBrain is not yet the live in-game decision system; the Java cognitive scaffold currently drives the first movement and conversation experiments.
+This is not yet full player parity. General pathfinding, mining, block placement, crafting, armour/offhand equipment, and human-paced physical item handover remain future work. The inventory menu is direct storage access, not a simulated physical exchange.
+
+## Optional PACBrain ONNX runtime
+
+The trained ONNX model is kept outside the mod JAR. Put the exported `pac_brain_step.onnx` file at:
+
+```text
+config/pac/pac_brain_step.onnx
+```
+
+Then use:
+- `/pac brain status` to inspect whether the model is loaded;
+- `/pac brain load` to load it asynchronously on the CPU worker;
+- `/pac brain unload` to release the native session.
+
+The Forge JAR includes the ONNX Runtime CPU dependency and native runtime libraries. No separate Java or Python installation is required for the in-game loader. The ONNX model itself must be copied from the `pac-brain-checkpoint` GitHub Actions artifact produced by the `PAC Brain Training` workflow.
+
+Loading the model is a runtime smoke test only. It does not start automatic inference for every subject and does not replace the current movement/dialogue controller. The step API is asynchronous and per-subject, but the exact Minecraft 128-feature observation adapter, 12-feature action encoder and action validation are still future work.
 
 ## Limbo
 
@@ -34,7 +53,7 @@ The transfer policy and Limbo geometry have automated tests. A live session is s
 
 ## PAC Lab
 
-The headless voxel sandbox supplies perspective-limited experience: player-like movement and collision, 80-degree ray vision, central-reticle mining and placement, and versioned observation/action trajectories. GitHub Actions trains and evaluates checkpoints and stores artifacts.
+The headless voxel sandbox supplies perspective-limited experience: player-like movement and collision, 80-degree ray vision, central-reticle mining and placement, and versioned observation/action trajectories. GitHub Actions trains and evaluates checkpoints, exports ONNX inference, checks it against PyTorch/ONNX Runtime and stores artifacts.
 
 The sandbox is not a full Minecraft emulator. The full 128-feature Minecraft sensory/action adapter and player-equivalent body are still future work.
 
