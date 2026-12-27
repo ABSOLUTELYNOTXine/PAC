@@ -1,0 +1,43 @@
+package com.absolutelynotxine.pac.minecraft;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class PACLanguageTurnTest {
+    @Test
+    void separatesNaturalReplyFromFollowInstruction() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"I can come with you.\",\"action\":\"FOLLOW_SPEAKER\"}");
+
+        assertEquals("I can come with you.", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+    }
+
+    @Test
+    void acceptsOnlyKnownBoundedActions() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"I will wait here.\",\"action\":\"wait_forever\"}");
+
+        assertEquals("I will wait here.", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+    }
+
+    @Test
+    void keepsPlainConversationalOutputWhenModelDoesNotReturnJson() {
+        PACLanguageRuntime.LanguageTurn turn =
+                PACLanguageRuntime.parseLanguageTurn("I am looking around the area.");
+
+        assertEquals("I am looking around the area.", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+    }
+
+    @Test
+    void parsesVisibleItemCollectionAsAProposalRatherThanAnUnverifiedPickup() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"I will pick up the item I can see.\",\"action\":\"COLLECT_VISIBLE_ITEM\"}");
+
+        assertEquals("I will pick up the item I can see.", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.COLLECT_VISIBLE_ITEM, turn.action());
+    }
+}
