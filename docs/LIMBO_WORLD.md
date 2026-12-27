@@ -13,10 +13,12 @@ Limbo is an unbounded X/Z world. There are no perimeter walls, barrier rings or 
 The foundation is deliberately simple:
 - Bedrock fills Y=0 through Y=69.
 - White concrete forms the continuous walking surface at Y=70.
-- Three thin, wavy white-concrete strands float above the walking corridor.
-- Strand paths are calculated from absolute block coordinates, so adjacent chunks join continuously and new chunks extend the design indefinitely.
+- A dense field of 42 braided, curved 3D strands fills the space above the walking corridor, roughly Y=80 through Y=132.
+- The strands use white concrete, calcite, smooth quartz, quartz blocks, white and light-blue stained glass, with occasional sea-lantern accents.
+- Each curve is calculated from absolute X/Z coordinates, so it continues across chunk boundaries without seams and extends indefinitely.
+- Chunk generation evaluates each X/Z column and writes only the intersecting strand blocks, avoiding a full-volume 3D search for every block.
 
-The strands are kept above the main walking corridor. They must not obstruct a subject's body while it leaves the arrival area.
+The entire Y=71..79 band remains free of strands, and the radius-eight central arrival pad remains clear through the full suspended field. The geometry is automated-test-covered; final visual density and navigation still require a live client check.
 
 The generator runs when a Limbo chunk is first loaded/generated. Existing saved chunks are not blindly rewritten, so later terrain changes do not erase player edits. Legacy chunks with the former low floor are migrated to the Y=70 foundation.
 
