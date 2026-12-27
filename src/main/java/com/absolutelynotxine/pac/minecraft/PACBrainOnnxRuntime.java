@@ -1,0 +1,575 @@
+package com.absolutelynotxine.pac.minecraft;
+
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OnnxValue;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtException;
+import ai.onnxruntime.OrtSession;
+import net.minecraftforge.fml.loading.FMLPaths;
+
+import java.nio.FloatBuffer;
+import java.nio.LongBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Optional, shared ONNX Runtime service for PACBrain.
+ *
+ * The service is deliberately not called from an entity tick. Callers submit
+ * immutable sensory/action arrays and one subject's private recurrent state.
+ * Inference runs on a single bounded worker and returns plain Java arrays.
+ * The caller must return to the Minecraft server thread, re-check the subject
+ * UUID/liveness, and only then commit the returned state.
+ *
+ * This class does not create observations, select actions or claim live AI
+ * integration. The Forge 128/12 sensory/action adapter is still a separate task.
+ */
+public final class PACBrainOnnxRuntime {
+    public static final int OBSERVATION_SIZE = 128;
+    public static final int ACTION_SIZE = 12;
+    private static final int MAX_PENDING_SUBJECTS = 32;
+
+    private static final Set<String> REQUIRED_INPUTS = Set.of(
+            "observation", "action", "self_state", "world_state",
+            "recurrent_state", "memory_keys", "memory_values",
+            "memory_valid", "memory_cursor"
+    );
+    private static final Set<String> REQUIRED_OUTPUTS = Set.of(
+            "predicted_observation", "predicted_log_variance", "attention_salience",
+            "workspace_weights", "modality_surprise", "next_self_state",
+            "next_world_state", "next_recurrent_state", "next_memory_keys",
+            "next_memory_values", "next_memory_valid", "next_memory_cursor"
+    );
+
+    private static final class Holder {
+        private static final PACBrainOnnxRuntime INSTANCE = new PACBrainOnnxRuntime();
+    }
+
+    private final ThreadPoolExecutor worker;
+    private final AtomicBoolean loadPending = new AtomicBoolean(false);
+    private final Set<UUID> subjectsInFlight = ConcurrentHashMap.newKeySet();
+
+    private volatile OrtEnvironment environment;
+    private volatile OrtSession session;
+    private volatile OrtSession.SessionOptions sessionOptions;
+    private volatile Path loadedModelPath;
+    private volatile String lastFailure;
+    private volatile boolean closed;
+
+    private PACBrainOnnxRuntime() {
+        ThreadFactory factory = task -> {
+            Thread thread = new Thread(task, "PACBrain-ONNX");
+            thread.setDaemon(true);
+            return thread;
+        };
+        worker = new ThreadPoolExecutor(
+                1, 1, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(MAX_PENDING_SUBJECTS),
+                factory,
+                new ThreadPoolExecutor.AbortPolicy()
+        );
+    }
+
+    public static PACBrainOnnxRuntime getInstance() {
+        return Holder.INSTANCE;
+    }
+
+    /** Default external model path; the model itself is not embedded in the mod jar. */
+    public static Path defaultModelPath() {
+        return FMLPaths.CONFIGDIR.get().resolve("pac").resolve("pac_brain_step.onnx");
+    }
+
+    public String statusLine() {
+        if (closed) return "PACBrain runtime is shut down.";
+        if (loadPending.get()) return "PACBrain runtime is loading a model.";
+        if (session != null) {
+            return "PACBrain ONNX ready: " + loadedModelPath
+                    + " | CPU | schema v2 | inference is not yet connected to entity decisions.";
+        }
+        if (lastFailure != null) return "PACBrain runtime unavailable: " + lastFailure;
+        return "PACBrain model not loaded. Expected: " + defaultModelPath()
+                + " | inference is not yet connected to entity decisions.";
+    }
+
+    public boolean isLoaded() {
+        return session != null && !closed;
+    }
+
+    public CompletableFuture<String> loadConfiguredModelAsync() {
+        return loadAsync(defaultModelPath());
+    }
+
+    public CompletableFuture<String> loadAsync(Path modelPath) {
+        if (modelPath == null) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("model path must not be null"));
+        }
+        if (closed) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("PACBrain runtime is shut down"));
+        }
+        if (!loadPending.compareAndSet(false, true)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("a PACBrain model load is already pending"));
+        }
+
+        CompletableFuture<String> future = enqueue(() -> loadBlocking(modelPath));
+        future.whenComplete((ignored, failure) -> {
+            loadPending.set(false);
+            if (failure != null) {
+                lastFailure = rootMessage(failure);
+            }
+        });
+        return future;
+    }
+
+    /**
+     * Queues one recurrent inference step for a subject. At most one request per
+     * UUID may be queued/running, preventing two outputs from racing to replace
+     * the same private memory state.
+     */
+    public CompletableFuture<StepResult> runStepAsync(
+            UUID subjectId,
+            float[] observation,
+            float[] action,
+            PACBrainStateData.Snapshot state
+    ) {
+        if (subjectId == null || state == null) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("subject UUID and brain state are required"));
+        }
+        if (!isLoaded()) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("PACBrain ONNX model is not loaded"));
+        }
+
+        final float[] observationCopy = copyFinite(
+                "observation", observation, OBSERVATION_SIZE);
+        final float[] actionCopy = copyFinite("action", action, ACTION_SIZE);
+        final PACBrainStateData.Snapshot stateCopy = new PACBrainStateData.Snapshot(
+                state.selfState(), state.worldState(), state.recurrentState(),
+                state.memoryKeys(), state.memoryValues(), state.memoryValid(),
+                state.memoryCursor(), state.initialized()
+        );
+
+        if (!subjectsInFlight.add(subjectId)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("a PACBrain inference step is already pending for " + subjectId));
+        }
+
+        CompletableFuture<StepResult> future = enqueue(
+                () -> runStepBlocking(observationCopy, actionCopy, stateCopy));
+        future.whenComplete((ignored, failure) -> subjectsInFlight.remove(subjectId));
+        return future;
+    }
+
+    /** Unloads the current native session while keeping the worker reusable. */
+    public CompletableFuture<String> unloadAsync() {
+        if (closed) {
+            return CompletableFuture.completedFuture("PACBrain runtime is shut down.");
+        }
+        return enqueue(() -> {
+            closeLoadedSession();
+            lastFailure = null;
+            return "PACBrain ONNX model unloaded.";
+        });
+    }
+
+    /**
+     * Stops the worker and closes native resources. Intended for process shutdown,
+     * not ordinary world changes.
+     */
+    public void shutdown() {
+        closed = true;
+        worker.execute(() -> closeLoadedSession());
+        worker.shutdown();
+    }
+
+    private String loadBlocking(Path modelPath) throws Exception {
+        Path absolutePath = modelPath.toAbsolutePath().normalize();
+        if (!Files.isRegularFile(absolutePath)) {
+            throw new IllegalStateException("ONNX model file does not exist: " + absolutePath);
+        }
+
+        OrtEnvironment env = environment;
+        if (env == null) {
+            env = OrtEnvironment.getEnvironment();
+            environment = env;
+        }
+
+        OrtSession.SessionOptions candidateOptions = new OrtSession.SessionOptions();
+        OrtSession candidateSession = null;
+        boolean committed = false;
+        try {
+            // Keep ORT from creating a large native thread pool on the Minecraft client.
+            candidateOptions.setIntraOpNumThreads(1);
+            candidateOptions.setInterOpNumThreads(1);
+            candidateOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.EXTENDED_OPT);
+            candidateSession = env.createSession(absolutePath.toString(), candidateOptions);
+
+            if (!candidateSession.getInputNames().containsAll(REQUIRED_INPUTS)) {
+                throw new IllegalStateException(
+                        "ONNX inputs do not match PACBrain schema v2: " + candidateSession.getInputNames());
+            }
+            if (!candidateSession.getOutputNames().containsAll(REQUIRED_OUTPUTS)) {
+                throw new IllegalStateException(
+                        "ONNX outputs do not match the PACBrain step contract: "
+                                + candidateSession.getOutputNames());
+            }
+
+            OrtSession previousSession = session;
+            OrtSession.SessionOptions previousOptions = sessionOptions;
+            session = candidateSession;
+            sessionOptions = candidateOptions;
+            loadedModelPath = absolutePath;
+            lastFailure = null;
+            committed = true;
+
+            closeQuietly(previousSession);
+            closeQuietly(previousOptions);
+            return "PACBrain ONNX model loaded: " + absolutePath
+                    + " | inference remains diagnostic until the Forge sensory/action adapter is connected.";
+        } finally {
+            if (!committed) {
+                closeQuietly(candidateSession);
+                closeQuietly(candidateOptions);
+            }
+        }
+    }
+
+    private StepResult runStepBlocking(
+            float[] observation,
+            float[] action,
+            PACBrainStateData.Snapshot state
+    ) throws Exception {
+        OrtSession currentSession = session;
+        OrtEnvironment env = environment;
+        if (currentSession == null || env == null) {
+            throw new IllegalStateException("PACBrain session became unavailable before inference");
+        }
+
+        float[] self = state.selfState();
+        float[] world = state.worldState();
+        float[] recurrent = state.recurrentState();
+        float[] keys = state.memoryKeys();
+        float[] values = state.memoryValues();
+        byte[] valid = state.memoryValid();
+        validateStateTensors(self, world, recurrent, keys, values, valid, state.memoryCursor());
+
+        try (
+                OnnxTensor observationTensor = OnnxTensor.createTensor(env, new float[][]{observation});
+                OnnxTensor actionTensor = OnnxTensor.createTensor(env, new float[][]{action});
+                OnnxTensor selfTensor = OnnxTensor.createTensor(env, new float[][]{self});
+                OnnxTensor worldTensor = OnnxTensor.createTensor(env, new float[][]{world});
+                OnnxTensor recurrentTensor = OnnxTensor.createTensor(env, new float[][]{recurrent});
+                OnnxTensor keysTensor = OnnxTensor.createTensor(env, new float[][][]{toMatrix(keys)});
+                OnnxTensor valuesTensor = OnnxTensor.createTensor(env, new float[][][]{toMatrix(values)});
+                OnnxTensor validTensor = OnnxTensor.createTensor(env, new boolean[][]{toBooleanMask(valid)});
+                OnnxTensor cursorTensor = OnnxTensor.createTensor(env, new long[]{state.memoryCursor()});
+        ) {
+            Map<String, OnnxTensor> inputs = new LinkedHashMap<>();
+            inputs.put("observation", observationTensor);
+            inputs.put("action", actionTensor);
+            inputs.put("self_state", selfTensor);
+            inputs.put("world_state", worldTensor);
+            inputs.put("recurrent_state", recurrentTensor);
+            inputs.put("memory_keys", keysTensor);
+            inputs.put("memory_values", valuesTensor);
+            inputs.put("memory_valid", validTensor);
+            inputs.put("memory_cursor", cursorTensor);
+
+            try (OrtSession.Result outputs = currentSession.run(inputs)) {
+                float[] predictedObservation = readFloatOutput(
+                        outputs, "predicted_observation", OBSERVATION_SIZE);
+                float[] predictedLogVariance = readFloatOutput(
+                        outputs, "predicted_log_variance", OBSERVATION_SIZE);
+                float[] salience = readFloatOutput(outputs, "attention_salience", 1);
+                float[] workspace = readFloatOutput(outputs, "workspace_weights", 4);
+                float[] modality = readFloatOutput(outputs, "modality_surprise", 4);
+
+                float[] nextSelf = readFloatOutput(outputs, "next_self_state", PACBrainStateData.HIDDEN_SIZE);
+                float[] nextWorld = readFloatOutput(outputs, "next_world_state", PACBrainStateData.HIDDEN_SIZE);
+                float[] nextRecurrent = readFloatOutput(
+                        outputs, "next_recurrent_state", PACBrainStateData.HIDDEN_SIZE);
+                float[] nextKeys = readFloatOutput(
+                        outputs, "next_memory_keys",
+                        PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE);
+                float[] nextValues = readFloatOutput(
+                        outputs, "next_memory_values",
+                        PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE);
+                byte[] nextValid = readBooleanOutput(outputs, "next_memory_valid");
+                int nextCursor = readCursorOutput(outputs);
+
+                return new StepResult(
+                        predictedObservation, predictedLogVariance, salience, workspace, modality,
+                        nextSelf, nextWorld, nextRecurrent, nextKeys, nextValues, nextValid, nextCursor
+                );
+            }
+        }
+    }
+
+    private String loadErrorMessage() {
+        return lastFailure == null ? "unknown error" : lastFailure;
+    }
+
+    private static float[] readFloatOutput(
+            OrtSession.Result outputs,
+            String name,
+            int expectedLength
+    ) throws OrtException {
+        OnnxValue value = outputs.get(name).orElseThrow(
+                () -> new IllegalStateException("ONNX output is missing: " + name));
+        if (!(value instanceof OnnxTensor tensor)) {
+            throw new IllegalStateException("ONNX output is not a tensor: " + name);
+        }
+        FloatBuffer buffer = tensor.getFloatBuffer();
+        if (buffer == null || buffer.remaining() != expectedLength) {
+            throw new IllegalStateException(
+                    "ONNX output " + name + " has an unexpected tensor size");
+        }
+        float[] result = new float[expectedLength];
+        buffer.get(result);
+        for (float number : result) {
+            if (!Float.isFinite(number)) {
+                throw new IllegalStateException("ONNX output " + name + " contains a non-finite value");
+            }
+        }
+        return result;
+    }
+
+    private static byte[] readBooleanOutput(OrtSession.Result outputs, String name) throws OrtException {
+        OnnxValue value = outputs.get(name).orElseThrow(
+                () -> new IllegalStateException("ONNX output is missing: " + name));
+        if (!(value instanceof OnnxTensor tensor)) {
+            throw new IllegalStateException("ONNX output is not a tensor: " + name);
+        }
+        Object raw = tensor.getValue();
+        if (!(raw instanceof boolean[][] rows)
+                || rows.length != 1
+                || rows[0].length != PACBrainStateData.MEMORY_SLOTS) {
+            throw new IllegalStateException("ONNX output " + name + " has an unexpected boolean shape");
+        }
+        byte[] result = new byte[rows[0].length];
+        for (int index = 0; index < rows[0].length; index++) {
+            result[index] = (byte) (rows[0][index] ? 1 : 0);
+        }
+        return result;
+    }
+
+    private static int readCursorOutput(OrtSession.Result outputs) throws OrtException {
+        OnnxValue value = outputs.get("next_memory_cursor").orElseThrow(
+                () -> new IllegalStateException("ONNX output next_memory_cursor is missing"));
+        if (!(value instanceof OnnxTensor tensor)) {
+            throw new IllegalStateException("ONNX cursor output is not a tensor");
+        }
+        LongBuffer buffer = tensor.getLongBuffer();
+        if (buffer == null || buffer.remaining() != 1) {
+            throw new IllegalStateException("ONNX cursor output has an unexpected shape");
+        }
+        long cursor = buffer.get();
+        if (cursor < 0 || cursor >= PACBrainStateData.MEMORY_SLOTS) {
+            throw new IllegalStateException("ONNX returned an invalid memory cursor");
+        }
+        return (int) cursor;
+    }
+
+    private static float[] copyFinite(String name, float[] values, int expectedLength) {
+        if (values == null || values.length != expectedLength) {
+            throw new IllegalArgumentException(name + " must contain exactly " + expectedLength + " floats");
+        }
+        float[] copy = values.clone();
+        for (float value : copy) {
+            if (!Float.isFinite(value)) {
+                throw new IllegalArgumentException(name + " contains a non-finite value");
+            }
+        }
+        return copy;
+    }
+
+    private static void validateStateTensors(
+            float[] self,
+            float[] world,
+            float[] recurrent,
+            float[] keys,
+            float[] values,
+            byte[] valid,
+            int cursor
+    ) {
+        copyFinite("self state", self, PACBrainStateData.HIDDEN_SIZE);
+        copyFinite("world state", world, PACBrainStateData.HIDDEN_SIZE);
+        copyFinite("recurrent state", recurrent, PACBrainStateData.HIDDEN_SIZE);
+        copyFinite("memory keys", keys,
+                PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE);
+        copyFinite("memory values", values,
+                PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE);
+        if (valid.length != PACBrainStateData.MEMORY_SLOTS
+                || cursor < 0 || cursor >= PACBrainStateData.MEMORY_SLOTS) {
+            throw new IllegalArgumentException("PACBrain memory state has invalid dimensions");
+        }
+        for (byte bit : valid) {
+            if (bit != 0 && bit != 1) {
+                throw new IllegalArgumentException("PACBrain memory-valid mask must contain zero or one");
+            }
+        }
+    }
+
+    private static float[][] toMatrix(float[] flat) {
+        int rows = PACBrainStateData.MEMORY_SLOTS;
+        int columns = PACBrainStateData.HIDDEN_SIZE;
+        float[][] matrix = new float[rows][columns];
+        for (int row = 0; row < rows; row++) {
+            System.arraycopy(flat, row * columns, matrix[row], 0, columns);
+        }
+        return matrix;
+    }
+
+    private static boolean[] toBooleanMask(byte[] flat) {
+        boolean[] mask = new boolean[flat.length];
+        for (int index = 0; index < flat.length; index++) {
+            mask[index] = flat[index] != 0;
+        }
+        return mask;
+    }
+
+    private <T> CompletableFuture<T> enqueue(ThrowingSupplier<T> supplier) {
+        CompletableFuture<T> future = new CompletableFuture<>();
+        if (closed) {
+            future.completeExceptionally(new IllegalStateException("PACBrain runtime is shut down"));
+            return future;
+        }
+        try {
+            worker.execute(() -> {
+                try {
+                    future.complete(supplier.get());
+                } catch (Throwable failure) {
+                    future.completeExceptionally(failure);
+                }
+            });
+        } catch (RejectedExecutionException rejected) {
+            future.completeExceptionally(rejected);
+        }
+        return future;
+    }
+
+    private void closeLoadedSession() {
+        OrtSession oldSession = session;
+        OrtSession.SessionOptions oldOptions = sessionOptions;
+        session = null;
+        sessionOptions = null;
+        loadedModelPath = null;
+        closeQuietly(oldSession);
+        closeQuietly(oldOptions);
+    }
+
+    private static void closeQuietly(AutoCloseable closeable) {
+        if (closeable == null) return;
+        try {
+            closeable.close();
+        } catch (Exception ignored) {
+            // Closing an abandoned or already-failed native resource is best effort.
+        }
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        return message == null || message.isBlank()
+                ? current.getClass().getSimpleName() : message;
+    }
+
+    @FunctionalInterface
+    private interface ThrowingSupplier<T> {
+        T get() throws Exception;
+    }
+
+    public static final class StepResult {
+        private final float[] predictedObservation;
+        private final float[] predictedLogVariance;
+        private final float[] attentionSalience;
+        private final float[] workspaceWeights;
+        private final float[] modalitySurprise;
+        private final float[] nextSelfState;
+        private final float[] nextWorldState;
+        private final float[] nextRecurrentState;
+        private final float[] nextMemoryKeys;
+        private final float[] nextMemoryValues;
+        private final byte[] nextMemoryValid;
+        private final int nextMemoryCursor;
+
+        private StepResult(
+                float[] predictedObservation,
+                float[] predictedLogVariance,
+                float[] attentionSalience,
+                float[] workspaceWeights,
+                float[] modalitySurprise,
+                float[] nextSelfState,
+                float[] nextWorldState,
+                float[] nextRecurrentState,
+                float[] nextMemoryKeys,
+                float[] nextMemoryValues,
+                byte[] nextMemoryValid,
+                int nextMemoryCursor
+        ) {
+            this.predictedObservation = predictedObservation.clone();
+            this.predictedLogVariance = predictedLogVariance.clone();
+            this.attentionSalience = attentionSalience.clone();
+            this.workspaceWeights = workspaceWeights.clone();
+            this.modalitySurprise = modalitySurprise.clone();
+            this.nextSelfState = nextSelfState.clone();
+            this.nextWorldState = nextWorldState.clone();
+            this.nextRecurrentState = nextRecurrentState.clone();
+            this.nextMemoryKeys = nextMemoryKeys.clone();
+            this.nextMemoryValues = nextMemoryValues.clone();
+            this.nextMemoryValid = nextMemoryValid.clone();
+            this.nextMemoryCursor = nextMemoryCursor;
+        }
+
+        public float[] predictedObservation() { return predictedObservation.clone(); }
+        public float[] predictedLogVariance() { return predictedLogVariance.clone(); }
+        public float[] attentionSalience() { return attentionSalience.clone(); }
+        public float[] workspaceWeights() { return workspaceWeights.clone(); }
+        public float[] modalitySurprise() { return modalitySurprise.clone(); }
+
+        /** Call on the Minecraft server thread after re-validating the subject UUID. */
+        public void commitTo(PACBrainStateData state) {
+            state.replace(
+                    nextSelfState, nextWorldState, nextRecurrentState,
+                    nextMemoryKeys, nextMemoryValues, nextMemoryValid, nextMemoryCursor
+            );
+        }
+    }
+
+    private static void closeQuietly(OrtSession.SessionOptions options) {
+        if (options == null) return;
+        try {
+            options.close();
+        } catch (OrtException ignored) {
+            // A closed session no longer references its options.
+        }
+    }
+
+    private static void closeQuietly(OrtSession session) {
+        if (session == null) return;
+        try {
+            session.close();
+        } catch (OrtException ignored) {
+            // Best-effort shutdown.
+        }
+    }
+}
