@@ -72,6 +72,8 @@ The modality/workspace target is computed from which sensory groups had the larg
 
 The training pipeline holds out complete episodes when multiple episodes are available. It reports a persistence baseline that predicts the next observation will equal the current one. This prevents interpreting any falling training loss as meaningful progress without checking a simple baseline.
 
+The standard PAC Lab workflow additionally trains on three geometry families (divider, cross and rooms) and evaluates on two excluded families (maze and open). Dataset metadata carries each family identity, and the trainer rejects overlap when both datasets declare it. This measures out-of-family layout transfer within the same simplified simulator. It does not establish transfer to arbitrary worlds, new physics or Minecraft.
+
 ## Individual identity and persistence
 
 The architecture weights define a common starting capability. Each subject must have a distinct PACBrainState containing self recurrent state, world recurrent state, integrated recurrent state, private associative memory keys and values, memory occupancy and a write cursor.
