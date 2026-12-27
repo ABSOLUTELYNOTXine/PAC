@@ -24,7 +24,7 @@ public final class PACMind {
     private final PACCausalModel causalModel;
     private AffectState affect;
     private boolean alive = true;
-    private long cognitiveClockMillis;
+    private long cognitiveClockTicks;
 
     public PACMind(UUID subjectId) {
         this(subjectId, new PACMemory(), new SocialModel(), new GlobalWorkspace(),
@@ -198,7 +198,7 @@ public final class PACMind {
 
     public synchronized void experience(Experience experience) {
         if (!alive) return;
-        cognitiveClockMillis = Math.max(cognitiveClockMillis, experience.occurredAt());
+        cognitiveClockTicks = Math.max(cognitiveClockTicks, experience.occurredAt());
         memory.remember(experience);
 
         if (experience.kind() == Experience.Kind.SOCIAL_INTERACTION
@@ -239,18 +239,37 @@ public final class PACMind {
                 salience(experience), experience.occurredAt());
     }
 
+    /**
+     * Advances affect and workspace decay while keeping all event timestamps
+     * on Minecraft's 20 Hz simulation-tick scale.
+     */
     public synchronized void advance(double elapsedSeconds) {
         if (!alive || elapsedSeconds <= 0.0D) return;
+        long elapsedTicks = Math.max(1L, Math.round(elapsedSeconds * 20.0D));
+        advanceAtTick(elapsedSeconds, cognitiveClockTicks + elapsedTicks);
+    }
+
+    /** Uses the authoritative world game-time tick to keep synthetic events aligned. */
+    public synchronized void advance(double elapsedSeconds, long simulationTick) {
+        if (!alive || elapsedSeconds <= 0.0D) return;
+        advanceAtTick(elapsedSeconds, Math.max(cognitiveClockTicks, simulationTick));
+    }
+
+    private void advanceAtTick(double elapsedSeconds, long simulationTick) {
         affect = affect.advance(elapsedSeconds);
         workspace.advance(elapsedSeconds);
-        cognitiveClockMillis += Math.round(elapsedSeconds * 1000.0D);
+        cognitiveClockTicks = Math.max(cognitiveClockTicks, simulationTick);
 
         // This is an internal relevance signal, not a command or a goal object.
         double socialPressure = 1.0D - affect.socialBelonging();
         if (socialPressure > 0.45D) {
             workspace.admit("social_connection_tension", Experience.Kind.SOCIAL_OBSERVATION,
-                    clamp((socialPressure - 0.35D) * 0.55D, 0.0D, 1.0D), cognitiveClockMillis);
+                    clamp((socialPressure - 0.35D) * 0.55D, 0.0D, 1.0D), cognitiveClockTicks);
         }
+    }
+
+    public synchronized long cognitiveClockTicks() {
+        return cognitiveClockTicks;
     }
 
     /**
@@ -293,7 +312,10 @@ public final class PACMind {
         CompoundTag root = new CompoundTag();
         root.putUUID("subjectId", subjectId);
         root.putBoolean("alive", alive);
-        root.putLong("cognitiveClockMillis", cognitiveClockMillis);
+        root.putInt("mindSchemaVersion", 2);
+        root.putLong("cognitiveClockTicks", cognitiveClockTicks);
+        // Derived legacy field allows older builds to read a compatible clock.
+        root.putLong("cognitiveClockMillis", cognitiveClockTicks * 50L);
 
         CompoundTag affectTag = new CompoundTag();
         affectTag.putDouble("valence", affect.valence());
@@ -393,7 +415,23 @@ public final class PACMind {
 
         PACMind restored = new PACMind(id, memory, social, workspace, causalModel, affect);
         restored.alive = !root.contains("alive") || root.getBoolean("alive");
-        restored.cognitiveClockMillis = root.getLong("cognitiveClockMillis");
+        long migratedClockTicks;
+        if (root.contains("cognitiveClockTicks")) {
+            migratedClockTicks = root.getLong("cognitiveClockTicks");
+        } else if (root.contains("cognitiveClockMillis")) {
+            migratedClockTicks = Math.max(0L, root.getLong("cognitiveClockMillis") / 50L);
+        } else {
+            migratedClockTicks = 0L;
+        }
+
+        long latestEpisodeTick = memory.snapshot().stream()
+                .mapToLong(Experience::occurredAt).max().orElse(0L);
+        long latestWorkspaceTick = workspace.snapshot().stream()
+                .mapToLong(WorkspaceEntry::lastUpdated).max().orElse(0L);
+        long latestRelationshipTick = social.snapshot().values().stream()
+                .mapToLong(Relationship::lastContactAt).max().orElse(0L);
+        restored.cognitiveClockTicks = Math.max(migratedClockTicks,
+                Math.max(latestEpisodeTick, Math.max(latestWorkspaceTick, latestRelationshipTick)));
         return restored;
     }
 

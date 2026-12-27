@@ -80,7 +80,7 @@ public final class PACSubjectEntity extends PathfinderMob {
             return;
         }
 
-        mind.advance(0.05D);
+        mind.advance(0.05D, serverLevel.getGameTime());
         PACSpeechNetwork.drainInbox(this, mind);
 
         if (tickCount % 10 == 0) {
