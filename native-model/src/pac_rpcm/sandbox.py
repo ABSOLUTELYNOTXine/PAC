@@ -390,6 +390,10 @@ class VoxelSandbox:
             candidate_y[1] += self.velocity[1]
             if self._collides(candidate_y):
                 if self.velocity[1] < 0.0:
+                    # Snap the player's feet to the top of the supporting block.
+                    # Without this, a grounded actor floats at the previous
+                    # sub-tick height (for example y=1.075) after collision.
+                    self.position[1] = float(np.floor(self.position[1] - 1.0e-4))
                     self.grounded = True
                 self.last_collision = 1.0
                 self.velocity[1] = 0.0
