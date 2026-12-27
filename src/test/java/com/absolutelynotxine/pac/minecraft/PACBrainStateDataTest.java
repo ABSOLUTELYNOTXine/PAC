@@ -74,6 +74,32 @@ class PACBrainStateDataTest {
     }
 
     @Test
+    void floatBitPatternsAndReturnedSnapshotsArePreservedExactly() {
+        PACBrainStateData state = new PACBrainStateData();
+        float[] self = vector(PACBrainStateData.HIDDEN_SIZE, 0.001F);
+        self[0] = -0.0F;
+        self[1] = Float.MIN_NORMAL;
+        float[] world = vector(PACBrainStateData.HIDDEN_SIZE, 0.002F);
+        float[] recurrent = vector(PACBrainStateData.HIDDEN_SIZE, 0.003F);
+        float[] keys = vector(PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE, 0.004F);
+        float[] values = vector(PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE, 0.005F);
+        byte[] valid = new byte[PACBrainStateData.MEMORY_SLOTS];
+
+        state.replace(self, world, recurrent, keys, values, valid, 0);
+        float[] exposed = state.selfState();
+        exposed[0] = 99.0F;
+        assertEquals(Float.floatToRawIntBits(-0.0F),
+                Float.floatToRawIntBits(state.selfState()[0]));
+
+        PACBrainStateData restored = new PACBrainStateData();
+        assertTrue(restored.load(state.save()));
+        assertEquals(Float.floatToRawIntBits(-0.0F),
+                Float.floatToRawIntBits(restored.selfState()[0]));
+        assertEquals(Float.floatToRawIntBits(Float.MIN_NORMAL),
+                Float.floatToRawIntBits(restored.selfState()[1]));
+    }
+
+    @Test
     void invalidStateCannotBeCommitted() {
         PACBrainStateData state = new PACBrainStateData();
         float[] vector = vector(PACBrainStateData.HIDDEN_SIZE, 0.1F);
