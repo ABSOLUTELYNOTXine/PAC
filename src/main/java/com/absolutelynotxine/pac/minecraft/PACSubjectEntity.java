@@ -13,12 +13,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.sounds.SoundEvents;
@@ -45,7 +48,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     private static final long SURFACE_REPEAT_TICKS = 600L;
 
     private PACMind mind;
-    private final PACInventory inventory = new PACInventory();
+    private final PACInventory inventory;
     private final PACBehaviorController behaviorController = new PACBehaviorController();
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
     private final Map<UUID, Long> lastPeerConversationAt = new HashMap<>();
@@ -56,6 +59,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     public PACSubjectEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
         this.mind = new PACMind(getUUID());
+        this.inventory = new PACInventory(this);
         getPersistentData().putBoolean("pac_subject", true);
         setPersistenceRequired();
     }
@@ -299,7 +303,11 @@ public final class PACSubjectEntity extends PathfinderMob {
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (level().isClientSide) return InteractionResult.SUCCESS;
-        if (player instanceof ServerPlayer serverPlayer) {
+        if (!(player instanceof ServerPlayer serverPlayer) || hand != InteractionHand.MAIN_HAND) {
+            return InteractionResult.CONSUME;
+        }
+
+        if (serverPlayer.isShiftKeyDown()) {
             PACMind.MindSnapshot state = mind.snapshot();
             serverPlayer.displayClientMessage(Component.literal(
                     getDisplayName().getString()
@@ -313,7 +321,15 @@ public final class PACSubjectEntity extends PathfinderMob {
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
                             state.affect().uncertainty())
             ), false);
+            return InteractionResult.CONSUME;
         }
+
+        serverPlayer.openMenu(new SimpleMenuProvider(
+                (containerId, playerInventory, menuPlayer) ->
+                        new ChestMenu(MenuType.GENERIC_9x4, containerId,
+                                playerInventory, inventory.container(), 4),
+                Component.literal(getDisplayName().getString() + "'s Inventory")
+        ));
         return InteractionResult.CONSUME;
     }
 
