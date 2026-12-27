@@ -45,7 +45,7 @@ Then use:
 
 The Forge JAR includes the ONNX Runtime CPU dependency and native runtime libraries. No separate Java or Python installation is required for the in-game loader. The ONNX model itself must be copied from the `pac-brain-checkpoint` GitHub Actions artifact produced by the `PAC Brain Training` workflow.
 
-Loading the model does not start automatic inference for every subject. `/pac brain probe <subject>` runs one real 128/12 step using that subject's own visual packet, previous motor action and private NBT state, then commits the returned recurrent state to the same live UUID. It reports workspace allocation and salience. It does not control movement or replace the current Java controller. The step API is asynchronous and per-subject, but the exact Minecraft 128-feature observation adapter, 12-feature action encoder and action validation are still future work.
+Loading the model does not start automatic inference for every subject. `/pac brain probe <subject>` runs one real 128/12 step using that subject's own visual packet, previous motor action and private NBT state, then commits the returned recurrent state to the same live UUID. It reports workspace allocation and salience. It does not control movement or replace the current Java controller. The first Minecraft 128-feature observation adapter and partial 12-feature action encoder are implemented. Continuous inference cadence, the remaining motor channels and validated model-driven action selection are still future work.
 
 ## Limbo
 
