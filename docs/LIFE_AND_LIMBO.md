@@ -2,14 +2,30 @@
 
 ## Rule
 
-PAC subjects do not respawn. A terminal death permanently ends that subject's active life. Identity and memory may be retained as records, but they are never attached to a newly spawned living copy.
+A subject's life in the ordinary Minecraft world ends irreversibly. It does not respawn into that world, and no replacement copy inherits its identity or memories.
 
-## Limbo
+## Limbo continuity
 
-The data pack defines pac:limbo as an empty void dimension. The current Forge death adapter only handles entities explicitly marked with persistent NBT boolean pac_subject=true. It cancels their ordinary death, disables their AI and physics, marks them terminal, and transfers the inert shell to Limbo.
+The intended Limbo is a continuing afterlife space, not a frozen archive. After transfer, the same subject keeps its identity, autobiographical memory and cognitive continuity. It can move, perceive, speak with other Limbo residents and continue its internal activity. It cannot return to the ordinary world.
 
-The shell is an archival presence, not a living respawn. No code path returns it to the overworld or restores its agency. A future subject entity must persist its lifecycle and mind archive alongside the terminal marker.
+This is a deliberate separation:
+- Living-world life has ended.
+- Limbo cognition remains active.
+- The subject is no longer a living member of its former tribe in the ordinary world.
+- There is no respawn, reset, duplicate or return route.
+
+Other living subjects do not receive a global omniscient "everyone died" notification. They learn about losses through direct observation, communication, or later evidence available to them.
+
+## Current implementation gap
+
+The current code is only an early placeholder and does not yet satisfy this intended behaviour. PACDimensions.transferTerminalShell currently disables mob AI, gravity and movement; the flat Limbo generator has no floor. This would leave a terminal statue, not a continuing Limbo resident.
+
+The next lifecycle revision must distinguish "cannot return to the living world" from "cannot think or act". The terminal flag must prevent return/respawn while allowing the Limbo subject's cognitive and physical runtime to continue.
+
+## Limbo geometry
+
+See BODY_PERCEPTION_AND_ACTION.md and LIMBO_WORLD.md for the player-equivalent body, floor, bounded-world and perception rules.
 
 ## Failure policy
 
-If the Limbo dimension is unavailable, the adapter logs an error and allows normal Minecraft death rather than silently creating an active duplicate or pretending that transfer succeeded. Transfer failure after cancellation leaves a terminal, inert entity and is logged for investigation.
+If the Limbo dimension is unavailable or transfer fails, PAC must not silently duplicate the subject or claim the transition succeeded. Failure must be logged and leave a recoverable terminal record for diagnosis.

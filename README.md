@@ -8,12 +8,12 @@ PAC is an experimental Minecraft-based environment for studying persistent, soci
 
 - Minecraft Forge 1.20.1
 - Java 17
-- Server-authoritative simulation
-- Individual, persistent subject state
-- Internal cognition separated from public language
+- Five-subject first tribe
+- Player-equivalent humanoid body and inventory
+- Strict 80-degree visual field and visible-target-only interaction
+- Individual persistent cognition and autobiographical memory
 - Local speech transport and private speech perception memory
-- Irreversible death and a separate Limbo destination
-- Grief represented as a persistent, history-dependent affective process, not a scripted mode switch
+- Irreversible end of living-world life with active continuity in a bounded Limbo dimension
 
 ## Scientific boundary
 
@@ -21,6 +21,6 @@ The project investigates mechanisms potentially relevant to consciousness: recur
 
 ## First prototype scope
 
-The first implementation focuses on a testable cognitive substrate and lifecycle/communication contracts. It does not yet claim a complete autonomous Minecraft society, a solved theory of consciousness, or finished technology discovery.
+The current code is only a cognitive substrate and initial communication/lifecycle contracts. Player-equivalent body, strict visual grounding, Limbo generation and autonomous language are specified but not yet implemented.
 
-See [docs/FOUNDATION.md](docs/FOUNDATION.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/GRIEF_AND_LOSS.md](docs/GRIEF_AND_LOSS.md), [docs/LIFE_AND_LIMBO.md](docs/LIFE_AND_LIMBO.md), [docs/LOCAL_SPEECH.md](docs/LOCAL_SPEECH.md), and [docs/COMMUNICATION.md](docs/COMMUNICATION.md).
+See [docs/FOUNDATION.md](docs/FOUNDATION.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BODY_PERCEPTION_AND_ACTION.md](docs/BODY_PERCEPTION_AND_ACTION.md), [docs/LIMBO_WORLD.md](docs/LIMBO_WORLD.md), [docs/GRIEF_AND_LOSS.md](docs/GRIEF_AND_LOSS.md), [docs/COMMUNICATION.md](docs/COMMUNICATION.md), and [docs/ROADMAP.md](docs/ROADMAP.md).
