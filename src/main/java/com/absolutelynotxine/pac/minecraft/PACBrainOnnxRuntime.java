@@ -1,16 +1,20 @@
 package com.absolutelynotxine.pac.minecraft;
 
+import ai.onnxruntime.NodeInfo;
+import ai.onnxruntime.OnnxJavaType;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OnnxValue;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
+import ai.onnxruntime.TensorInfo;
 import net.minecraftforge.fml.loading.FMLPaths;
 
 import java.nio.FloatBuffer;
 import java.nio.LongBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -238,6 +242,7 @@ public final class PACBrainOnnxRuntime {
                         "ONNX outputs do not match the PACBrain step contract: "
                                 + candidateSession.getOutputNames());
             }
+            validateModelContract(candidateSession);
 
             OrtSession previousSession = session;
             OrtSession.SessionOptions previousOptions = sessionOptions;
@@ -256,6 +261,62 @@ public final class PACBrainOnnxRuntime {
                 closeQuietly(candidateSession);
                 closeQuietly(candidateOptions);
             }
+        }
+    }
+
+
+    private static void validateModelContract(OrtSession candidateSession) throws OrtException {
+        Map<String, NodeInfo> inputs = candidateSession.getInputInfo();
+        Map<String, NodeInfo> outputs = candidateSession.getOutputInfo();
+
+        requireTensor(inputs, "observation", OnnxJavaType.FLOAT, 1, OBSERVATION_SIZE);
+        requireTensor(inputs, "action", OnnxJavaType.FLOAT, 1, ACTION_SIZE);
+        requireTensor(inputs, "self_state", OnnxJavaType.FLOAT, 1, PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(inputs, "world_state", OnnxJavaType.FLOAT, 1, PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(inputs, "recurrent_state", OnnxJavaType.FLOAT, 1, PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(inputs, "memory_keys", OnnxJavaType.FLOAT, 1,
+                PACBrainStateData.MEMORY_SLOTS, PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(inputs, "memory_values", OnnxJavaType.FLOAT, 1,
+                PACBrainStateData.MEMORY_SLOTS, PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(inputs, "memory_valid", OnnxJavaType.BOOL, 1,
+                PACBrainStateData.MEMORY_SLOTS);
+        requireTensor(inputs, "memory_cursor", OnnxJavaType.INT64, 1);
+
+        requireTensor(outputs, "predicted_observation", OnnxJavaType.FLOAT, 1, OBSERVATION_SIZE);
+        requireTensor(outputs, "predicted_log_variance", OnnxJavaType.FLOAT, 1, OBSERVATION_SIZE);
+        requireTensor(outputs, "attention_salience", OnnxJavaType.FLOAT, 1);
+        requireTensor(outputs, "workspace_weights", OnnxJavaType.FLOAT, 1, 4);
+        requireTensor(outputs, "modality_surprise", OnnxJavaType.FLOAT, 1, 4);
+        requireTensor(outputs, "next_self_state", OnnxJavaType.FLOAT, 1,
+                PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(outputs, "next_world_state", OnnxJavaType.FLOAT, 1,
+                PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(outputs, "next_recurrent_state", OnnxJavaType.FLOAT, 1,
+                PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(outputs, "next_memory_keys", OnnxJavaType.FLOAT, 1,
+                PACBrainStateData.MEMORY_SLOTS, PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(outputs, "next_memory_values", OnnxJavaType.FLOAT, 1,
+                PACBrainStateData.MEMORY_SLOTS, PACBrainStateData.HIDDEN_SIZE);
+        requireTensor(outputs, "next_memory_valid", OnnxJavaType.BOOL, 1,
+                PACBrainStateData.MEMORY_SLOTS);
+        requireTensor(outputs, "next_memory_cursor", OnnxJavaType.INT64, 1);
+    }
+
+    private static void requireTensor(
+            Map<String, NodeInfo> nodes,
+            String name,
+            OnnxJavaType expectedType,
+            long... expectedShape
+    ) {
+        NodeInfo node = nodes.get(name);
+        if (node == null || !(node.getInfo() instanceof TensorInfo tensor)) {
+            throw new IllegalStateException("ONNX node " + name + " is missing or is not a tensor");
+        }
+        if (tensor.type != expectedType || !Arrays.equals(tensor.getShape(), expectedShape)) {
+            throw new IllegalStateException(
+                    "ONNX node " + name + " must be " + expectedType
+                            + " with shape " + Arrays.toString(expectedShape)
+                            + ", found " + tensor.type + " " + Arrays.toString(tensor.getShape()));
         }
     }
 
