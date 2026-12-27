@@ -1,7 +1,6 @@
 package com.absolutelynotxine.pac.minecraft;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -10,20 +9,22 @@ import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
- * Infinite Limbo terrain. The world has a 70-block bedrock foundation, one
- * white-concrete surface layer, and thin, globally continuous white-concrete
- * strands. Every chunk derives its geometry from absolute world coordinates,
- * so neighbouring chunks join without seams and there are no border walls.
+ * Infinite Limbo: an uninterrupted white floor beneath a dense, braided field
+ * of suspended strands. Geometry is derived from absolute coordinates, so
+ * adjacent chunks join without seams and no finite border is introduced.
  */
 public final class PACLimboArchitecture {
     public static final int FLOOR_Y = 70;
     public static final int ARRIVAL_CLEAR_RADIUS = 8;
-    private static final int STRAND_TOP_Y = 88;
-    private static final int LEGACY_CLEAR_TOP_Y = 96;
+    public static final int STRAND_MIN_Y = 80;
+    public static final int STRAND_TOP_Y = 132;
+    private static final int LEGACY_CLEAR_TOP_Y = 140;
+    private static final int STRAND_COUNT = 42;
+    private static final double GOLDEN_ANGLE = 2.399963229728653D;
 
     @SubscribeEvent
     public void onChunkLoad(ChunkEvent.Load event) {
-        if (!(event.getLevel() instanceof ServerLevel level)
+        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)
                 || !level.dimension().equals(PACDimensions.LIMBO)) {
             return;
         }
@@ -32,41 +33,29 @@ public final class PACLimboArchitecture {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
-
         boolean legacyChunk = !event.isNewChunk() && hasLegacyFloor(chunk, minX, minZ);
-        if (!event.isNewChunk() && !legacyChunk) {
-            return;
-        }
+        if (!event.isNewChunk() && !legacyChunk) return;
 
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         for (int localX = 0; localX < 16; localX++) {
             int x = minX + localX;
             for (int localZ = 0; localZ < 16; localZ++) {
                 int z = minZ + localZ;
-
                 if (legacyChunk) {
-                    // Old saved chunks have their foundation at Y=0..1.
-                    // New chunks already received these two layers from the flat generator.
+                    // Migrate old low-floor chunks and remove all obsolete strands.
                     for (int y = 0; y < FLOOR_Y; y++) {
                         mutable.set(x, y, z);
                         chunk.setBlockState(mutable, Blocks.BEDROCK.defaultBlockState(), false);
                     }
                     mutable.set(x, FLOOR_Y, z);
                     chunk.setBlockState(mutable, Blocks.WHITE_CONCRETE.defaultBlockState(), false);
-
-                    // Remove old low-altitude dirt strands, walls and obsolete decorations.
                     for (int y = FLOOR_Y + 1; y <= LEGACY_CLEAR_TOP_Y; y++) {
                         mutable.set(x, y, z);
                         chunk.setBlockState(mutable, Blocks.AIR.defaultBlockState(), false);
                     }
                 }
-
-                for (int y = FLOOR_Y + 1; y <= STRAND_TOP_Y; y++) {
-                    BlockState state = blockAt(x, y, z);
-                    if (state != null) {
-                        mutable.set(x, y, z);
-                        chunk.setBlockState(mutable, state, false);
-                    }
+                if (!isArrivalPad(x, z)) {
+                    writeSpaghettiColumn(chunk, mutable, x, z);
                 }
             }
         }
@@ -80,82 +69,119 @@ public final class PACLimboArchitecture {
                 && !chunk.getBlockState(newFloor).is(Blocks.WHITE_CONCRETE);
     }
 
+    private static void writeSpaghettiColumn(
+            ChunkAccess chunk,
+            BlockPos.MutableBlockPos mutable,
+            int x,
+            int z
+    ) {
+        for (int strand = 0; strand < STRAND_COUNT; strand++) {
+            StrandPath path = pathAt(strand, x, z);
+            double acrossDistance = path.acrossCoordinate() - path.acrossCenter();
+            if (Math.abs(acrossDistance) > path.halfWidth()) continue;
+
+            int fromY = Math.max(STRAND_MIN_Y,
+                    (int) Math.floor(path.centerY() - path.halfHeight()) - 1);
+            int toY = Math.min(STRAND_TOP_Y,
+                    (int) Math.ceil(path.centerY() + path.halfHeight()) + 1);
+            double normalizedAcross = acrossDistance / path.halfWidth();
+            for (int y = fromY; y <= toY; y++) {
+                double normalizedHeight = (y - path.centerY()) / path.halfHeight();
+                if (normalizedAcross * normalizedAcross
+                        + normalizedHeight * normalizedHeight > 1.0D) {
+                    continue;
+                }
+                mutable.set(x, y, z);
+                chunk.setBlockState(mutable, strandState(strand, x, y, z), false);
+            }
+        }
+    }
+
     public enum BlockKind {
         UNCHANGED,
         BEDROCK,
         WHITE_CONCRETE
     }
 
-    /**
-     * Pure, deterministic layout function for tests and chunk decoration.
-     * There is intentionally no finite X/Z playable region.
-     */
+    /** Pure occupancy query for tests; material selection is handled by blockAt. */
     public static BlockKind blockKindAt(int x, int y, int z) {
         if (y < 0 || y > STRAND_TOP_Y) return BlockKind.UNCHANGED;
         if (y < FLOOR_Y) return BlockKind.BEDROCK;
         if (y == FLOOR_Y) return BlockKind.WHITE_CONCRETE;
-        if (isArrivalPad(x, z)) return BlockKind.UNCHANGED;
-        return isWhiteConcreteStrand(x, y, z)
+        if (y < STRAND_MIN_Y || isArrivalPad(x, z)) return BlockKind.UNCHANGED;
+        return findSpaghettiStrand(x, y, z) >= 0
                 ? BlockKind.WHITE_CONCRETE : BlockKind.UNCHANGED;
     }
 
     public static BlockState blockAt(int x, int y, int z) {
-        return switch (blockKindAt(x, y, z)) {
-            case UNCHANGED -> null;
-            case BEDROCK -> Blocks.BEDROCK.defaultBlockState();
-            case WHITE_CONCRETE -> Blocks.WHITE_CONCRETE.defaultBlockState();
-        };
+        if (y < 0 || y > STRAND_TOP_Y) return null;
+        if (y < FLOOR_Y) return Blocks.BEDROCK.defaultBlockState();
+        if (y == FLOOR_Y) return Blocks.WHITE_CONCRETE.defaultBlockState();
+        if (y < STRAND_MIN_Y || isArrivalPad(x, z)) return null;
+        int strand = findSpaghettiStrand(x, y, z);
+        return strand < 0 ? null : strandState(strand, x, y, z);
     }
 
-    /** The central arrival pad stays clear above the continuous concrete floor. */
+    /** Central arrival pad remains clear above the continuous floor. */
     public static boolean isArrivalPad(int x, int z) {
         return x * x + z * z <= ARRIVAL_CLEAR_RADIUS * ARRIVAL_CLEAR_RADIUS;
     }
 
-    private static boolean isWhiteConcreteStrand(int x, int y, int z) {
-        return waveAlongX(x, y, z, -19.0D, 0.4D)
-                || waveAlongZ(x, y, z, 18.0D, 1.4D)
-                || diagonalWave(x, y, z);
+    private static int findSpaghettiStrand(int x, int y, int z) {
+        for (int strand = 0; strand < STRAND_COUNT; strand++) {
+            StrandPath path = pathAt(strand, x, z);
+            double dx = (path.acrossCoordinate() - path.acrossCenter()) / path.halfWidth();
+            double dy = (y - path.centerY()) / path.halfHeight();
+            if (dx * dx + dy * dy <= 1.0D) return strand;
+        }
+        return -1;
     }
 
-    /**
-     * Thin east-west strand with tighter horizontal bends. The strands float
-     * above the walking corridor instead of intersecting a subject's body.
-     */
-    private static boolean waveAlongX(int x, int y, int z, double offset, double phase) {
-        double centreZ = offset
-                + 4.8D * Math.sin(x * 0.072D + phase)
-                + 1.4D * Math.sin(x * 0.217D + phase * 1.7D);
-        double centreY = 82.0D
-                + 3.1D * Math.sin(x * 0.068D + phase * 0.7D)
-                + 0.8D * Math.sin(x * 0.201D + phase);
-        return Math.abs(z - centreZ) <= 0.45D
-                && Math.abs(y - centreY) <= 0.55D;
+    private static StrandPath pathAt(int strand, int x, int z) {
+        double angle = strand * GOLDEN_ANGLE;
+        double cosine = Math.cos(angle);
+        double sine = Math.sin(angle);
+        double along = x * cosine + z * sine;
+        double across = -x * sine + z * cosine;
+        double phase = strand * 1.731D;
+        double lane = ((strand % 9) - 4) * 3.25D;
+
+        double acrossCenter = lane
+                + 6.2D * Math.sin(along * 0.025D + phase)
+                + 2.3D * Math.sin(along * 0.077D + phase * 0.27D);
+        double centerY = 93.0D
+                + (strand % 7) * 4.4D
+                + 5.2D * Math.sin(along * 0.031D + phase * 0.63D)
+                + 1.6D * Math.sin(along * 0.101D + phase * 0.19D);
+        double halfWidth = strand % 6 == 0 ? 1.25D : 0.85D;
+        double halfHeight = strand % 5 == 0 ? 1.35D : 0.90D;
+        return new StrandPath(across, acrossCenter, centerY, halfWidth, halfHeight);
     }
 
-    /** North-south strand with a distinct, more tightly undulating path. */
-    private static boolean waveAlongZ(int x, int y, int z, double offset, double phase) {
-        double centreX = offset
-                + 4.4D * Math.sin(z * 0.076D + phase)
-                + 1.3D * Math.sin(z * 0.229D + phase * 1.6D);
-        double centreY = 82.5D
-                + 3.0D * Math.sin(z * 0.071D + phase * 0.8D)
-                + 0.8D * Math.cos(z * 0.213D + phase);
-        return Math.abs(x - centreX) <= 0.45D
-                && Math.abs(y - centreY) <= 0.55D;
+    private static BlockState strandState(int strand, int x, int y, int z) {
+        long hash = (long) x * 73_428_767L
+                + (long) y * 912_931L
+                + (long) z * 43_828_927L
+                + strand * 6_364_136_223_846_793L;
+        if (Math.floorMod(hash, 37L) == 0L) {
+            return Blocks.SEA_LANTERN.defaultBlockState();
+        }
+        return switch (strand % 7) {
+            case 0, 1 -> Blocks.WHITE_CONCRETE.defaultBlockState();
+            case 2 -> Blocks.CALCITE.defaultBlockState();
+            case 3 -> Blocks.SMOOTH_QUARTZ.defaultBlockState();
+            case 4 -> Blocks.QUARTZ_BLOCK.defaultBlockState();
+            case 5 -> Blocks.WHITE_STAINED_GLASS.defaultBlockState();
+            default -> Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState();
+        };
     }
 
-    /** A narrow diagonal connector adds occasional crossings between the strands. */
-    private static boolean diagonalWave(int x, int y, int z) {
-        double along = (x + z) * 0.70710678118D;
-        double across = (x - z) * 0.70710678118D;
-        double centreAcross = 3.0D
-                + 4.1D * Math.sin(along * 0.061D + 1.1D)
-                + 1.2D * Math.sin(along * 0.205D + 0.4D);
-        double centreY = 82.0D
-                + 2.8D * Math.sin(along * 0.074D + 2.0D)
-                + 0.7D * Math.sin(along * 0.222D + 0.7D);
-        return Math.abs(across - centreAcross) <= 0.45D
-                && Math.abs(y - centreY) <= 0.55D;
+    private record StrandPath(
+            double acrossCoordinate,
+            double acrossCenter,
+            double centerY,
+            double halfWidth,
+            double halfHeight
+    ) {
     }
 }
