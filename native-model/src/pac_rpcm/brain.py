@@ -156,14 +156,17 @@ class PACBrain(nn.Module):
 
     def _write_memory(self, key_source: Tensor, value_source: Tensor,
                       state: PACBrainState) -> PACBrainState:
-        batch = key_source.shape[0]
+        """Write one episode per subject using export-friendly tensor operations."""
         key, value = self.memory_key(key_source), self.memory_value(value_source)
-        row = torch.arange(batch, device=key_source.device)
-        keys, values, valid = state.memory_keys.clone(), state.memory_values.clone(), state.memory_valid.clone()
-        keys[row, state.memory_cursor] = key
-        values[row, state.memory_cursor] = value
-        valid[row, state.memory_cursor] = True
-        cursor = (state.memory_cursor + 1) % self.config.memory_slots
+        write_mask = torch.nn.functional.one_hot(
+            state.memory_cursor, num_classes=self.config.memory_slots
+        ).to(dtype=key_source.dtype)
+        keep_mask = 1.0 - write_mask
+
+        keys = state.memory_keys * keep_mask.unsqueeze(-1) + key.unsqueeze(1) * write_mask.unsqueeze(-1)
+        values = state.memory_values * keep_mask.unsqueeze(-1) + value.unsqueeze(1) * write_mask.unsqueeze(-1)
+        valid = state.memory_valid | write_mask.to(dtype=torch.bool)
+        cursor = torch.remainder(state.memory_cursor + 1, self.config.memory_slots)
         return PACBrainState(state.self_state, state.world_state, state.recurrent_state,
                              keys, values, valid, cursor)
 
