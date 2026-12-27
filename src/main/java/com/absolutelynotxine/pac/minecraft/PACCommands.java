@@ -114,7 +114,7 @@ public final class PACCommands {
             int ring = attempt / 5;
             int slot = attempt % 5;
             double radius = BASE_SPAWN_RADIUS + ring * RING_SPACING;
-            double angle = (Math.PI * 2.0D * (tribeIndex + slot * 0.2D)) / TRIBE_SIZE
+            double angle = (Math.PI * 2.0D * (tribeIndex + slot)) / TRIBE_SIZE
                     + (ring % 2 == 0 ? 0.0D : 0.16D);
 
             int blockX = net.minecraft.util.Mth.floor(player.getX() + Math.cos(angle) * radius);
@@ -138,9 +138,13 @@ public final class PACCommands {
                 continue;
             }
 
-            subject.moveTo(blockX + 0.5D, surface.getY(), blockZ + 0.5D, yaw, 0.0F);
-            subject.setYHeadRot(yaw);
-            subject.setYBodyRot(yaw);
+            float candidateYaw = (float) (Math.toDegrees(Math.atan2(
+                    player.getZ() - (blockZ + 0.5D),
+                    player.getX() - (blockX + 0.5D)
+            )) - 90.0D);
+            subject.moveTo(blockX + 0.5D, surface.getY(), blockZ + 0.5D, candidateYaw, 0.0F);
+            subject.setYHeadRot(candidateYaw);
+            subject.setYBodyRot(candidateYaw);
             if (level.noCollision(subject)) {
                 return true;
             }
