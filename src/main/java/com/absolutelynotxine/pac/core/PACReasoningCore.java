@@ -136,17 +136,25 @@ public final class PACReasoningCore {
             revision++;
         }
 
+        boolean controlTrial = "no_action_control".equals(action);
+        double rawObserved = clamp(experience.evidence("raw_observed_effect", observed), -1.0D, 1.0D);
+        double controlBaseline = clamp(experience.evidence("control_baseline", 0.0D), -1.0D, 1.0D);
         String outcome = observed > 0.05D ? "positive_progress"
                 : observed < -0.05D ? "negative_progress" : "no_clear_progress";
-        recordWorldRelation("self:" + subjectId,
-                "produced_outcome:" + action + "@" + context, outcome, true,
+        recordWorldRelation(
+                controlTrial ? "context:" + context : "self:" + subjectId,
+                controlTrial ? "no_action_outcome" : "produced_outcome:" + action + "@" + context,
+                outcome, true,
                 Math.max(0.52D, 0.52D + (1.0D - Math.min(1.0D, error)) * 0.40D),
-                "observed_action_outcome", experience.occurredAt());
+                controlTrial ? "randomized_no_action_control" : "control_adjusted_action_outcome",
+                experience.occurredAt());
 
-        String reflectionText = "Action " + action + " in " + context
-                + " was expected to produce " + format(predicted)
+        String reflectionText = (controlTrial ? "No-action control in " : "Action " + action + " in ")
+                + context + " was expected to produce " + format(predicted)
                 + " but produced " + format(observed)
-                + "; absolute prediction error was " + format(error) + ".";
+                + (controlTrial ? "." : " after a raw outcome of " + format(rawObserved)
+                + " and no-action baseline " + format(controlBaseline) + ".")
+                + " Absolute prediction error was " + format(error) + ".";
         addReflection(new Reflection(eventId, action, context, predicted, observed,
                 error, reflectionText, experience.occurredAt()));
         addTrace("reflection", reflectionText, experience.occurredAt());
