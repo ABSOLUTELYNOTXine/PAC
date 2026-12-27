@@ -146,6 +146,7 @@ public final class PACSubjectEntity extends PathfinderMob {
                             + " | memories: " + state.autobiographicalEpisodeCount()
                             + " | known contacts: " + state.knownRelationships()
                             + " | learned action contexts: " + mind.learnedActionContexts()
+                            + " | control contexts: " + mind.learnedControlContexts()
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
                             state.affect().uncertainty())
             ), false);

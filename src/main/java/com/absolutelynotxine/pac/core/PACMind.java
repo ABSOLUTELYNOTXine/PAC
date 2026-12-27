@@ -65,6 +65,31 @@ public final class PACMind {
         ));
     }
 
+    /**
+     * Retrieves the latest earlier message from one particular conversation partner.
+     * The current utterance is excluded so a reply cannot mistake the question
+     * being answered for a remembered prior statement.
+     */
+    public synchronized String lastCommunicationFrom(UUID speakerId, String currentUtterance) {
+        if (speakerId == null) return null;
+        List<Experience> episodes = memory.snapshot();
+        for (int index = episodes.size() - 1; index >= 0; index--) {
+            Experience episode = episodes.get(index);
+            if (episode.kind() != Experience.Kind.COMMUNICATION
+                    || !speakerId.equals(episode.relatedSubject())) {
+                continue;
+            }
+            String concept = episode.concept();
+            int separator = concept.indexOf(": ");
+            String content = separator >= 0 ? concept.substring(separator + 2) : concept;
+            if (currentUtterance != null && content.equals(currentUtterance)) {
+                continue;
+            }
+            return content;
+        }
+        return null;
+    }
+
     public synchronized List<Experience> recentExperiences(int limit) {
         return memory.recent(limit);
     }

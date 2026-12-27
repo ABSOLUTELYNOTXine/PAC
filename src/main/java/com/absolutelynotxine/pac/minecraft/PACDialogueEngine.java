@@ -67,13 +67,31 @@ public final class PACDialogueEngine {
                     : "Right now, " + state + ". How are you?");
         }
 
+        if (containsAny(normalized, "что я говорил", "что я тебе говорил", "что я просил",
+                "what did i say", "what did i ask")) {
+            String previous = subject.mind().lastCommunicationFrom(heard.speakerId(), source);
+            String answer = previous == null
+                    ? (russian
+                        ? "Я пока не нашёл более раннего сообщения от тебя в своей памяти."
+                        : "I cannot find an earlier message from you in my memory yet.")
+                    : (russian
+                        ? "В одном из прошлых сообщений ты написал: «" + shorten(previous, 96) + "»."
+                        : "In an earlier message, you said: \"" + shorten(previous, 96) + "\".");
+            return new Reply(SpeechAct.EXPLANATION, answer);
+        }
+
         if (containsAny(normalized, "помнишь меня", "ты меня помнишь", "remember me",
                 "do you remember me")) {
+            String previous = subject.mind().lastCommunicationFrom(heard.speakerId(), source);
             String answer;
             if (relationship.familiarity() >= 0.35D) {
-                answer = russian
-                        ? "Да. Я помню, что мы уже общались, и узнаю твой голос в чате."
-                        : "Yes. I remember that we have spoken before, and I recognize your chat messages.";
+                answer = previous == null
+                        ? (russian
+                            ? "Да. Я помню, что мы уже общались, хотя сейчас не могу восстановить конкретную тему."
+                            : "Yes. I remember that we have spoken before, although I cannot retrieve a specific topic right now.")
+                        : (russian
+                            ? "Да. Например, раньше ты говорил: «" + shorten(previous, 80) + "»."
+                            : "Yes. For example, earlier you said: \"" + shorten(previous, 80) + "\".");
             } else {
                 answer = russian
                         ? "Пока наши общие воспоминания довольно скудные. Я только начинаю узнавать тебя."
@@ -104,6 +122,11 @@ public final class PACDialogueEngine {
         return new Reply(SpeechAct.STATEMENT, russian
                 ? "Я услышал: «" + excerpt + "». Я сохранил это, но пока не уверен, что правильно понял смысл."
                 : "I heard: \"" + excerpt + "\". I have stored it, but I am not yet sure I understood what you meant.");
+    }
+
+    private static String shorten(String value, int maximumLength) {
+        if (value.length() <= maximumLength) return value;
+        return value.substring(0, maximumLength - 3).stripTrailing() + "...";
     }
 
     private static String describeAffect(AffectState affect, boolean russian) {
