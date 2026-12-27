@@ -64,6 +64,7 @@ public final class PACBrainOnnxRuntime {
 
     private final ThreadPoolExecutor worker;
     private final AtomicBoolean loadPending = new AtomicBoolean(false);
+    private final AtomicBoolean unloadPending = new AtomicBoolean(false);
     private final AtomicLong completedInferenceSteps = new AtomicLong();
     private final AtomicLong lastInferenceNanos = new AtomicLong();
     private final Set<UUID> subjectsInFlight = ConcurrentHashMap.newKeySet();
@@ -100,7 +101,8 @@ public final class PACBrainOnnxRuntime {
 
     public String statusLine() {
         if (closed) return "PACBrain runtime is shut down.";
-        if (loadPending.get()) return "PACBrain runtime is loading a model.";
+        if (loadPending.get()) return "PACBrain runtime is loading a model; inference scheduling is paused.";
+        if (unloadPending.get()) return "PACBrain runtime is unloading the native session; inference scheduling is paused.";
         if (session != null) {
             return "PACBrain ONNX ready: " + loadedModelPath
                     + " | CPU | schema v2 | completed steps: " + completedInferenceSteps.get()
@@ -113,7 +115,8 @@ public final class PACBrainOnnxRuntime {
     }
 
     public boolean isLoaded() {
-        return session != null && !closed;
+        return session != null && !closed
+                && !loadPending.get() && !unloadPending.get();
     }
 
     public boolean isSubjectInFlight(UUID subjectId) {
@@ -132,6 +135,10 @@ public final class PACBrainOnnxRuntime {
         if (closed) {
             return CompletableFuture.failedFuture(
                     new IllegalStateException("PACBrain runtime is shut down"));
+        }
+        if (unloadPending.get()) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("PACBrain runtime is currently unloading"));
         }
         if (!loadPending.compareAndSet(false, true)) {
             return CompletableFuture.failedFuture(
@@ -194,11 +201,17 @@ public final class PACBrainOnnxRuntime {
         if (closed) {
             return CompletableFuture.completedFuture("PACBrain runtime is shut down.");
         }
-        return enqueue(() -> {
+        if (!unloadPending.compareAndSet(false, true)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("a PACBrain unload is already pending"));
+        }
+        CompletableFuture<String> future = enqueue(() -> {
             closeLoadedSession();
             lastFailure = null;
             return "PACBrain ONNX model unloaded.";
         });
+        future.whenComplete((ignored, failure) -> unloadPending.set(false));
+        return future;
     }
 
     /**

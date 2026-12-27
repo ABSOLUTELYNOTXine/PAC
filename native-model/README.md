@@ -78,7 +78,7 @@ Model loading is asynchronous on one bounded CPU worker. The runtime checks all 
 
 The `/pac brain test` command runs one zero-valued diagnostic inference on a temporary UUID and discards its output. The `/pac brain probe <subject>` command instead captures the selected subject's actual visual/body observation and previous executed action, runs one ONNX step, and commits the returned recurrent state only to that same live subject. It reports salience and workspace allocation. This is a manual one-step live inference probe; the Java behavior controller still controls movement and interaction.
 
-**Loading the model is not the same as running it as the NPC brain.** The current runtime has a callable asynchronous step API, but the Forge 128-feature sensory adapter, 12-feature action encoder and validated action-selection bridge are not yet connected to entity ticks. The existing Java cognitive scaffold remains responsible for movement and dialogue.
+**Loading the model is not the same as running it as the NPC brain.** Once loaded, the model receives one observation/action step per server tick for each living subject when its previous request has completed. The shared worker runs inference off-thread, and results commit to that subject's NBT state on the server thread. Backpressure skips a tick rather than allowing multiple recurrent steps for one UUID to overlap. The Java cognitive scaffold still owns movement and dialogue.
 
 ## Interact and demonstrate
 
