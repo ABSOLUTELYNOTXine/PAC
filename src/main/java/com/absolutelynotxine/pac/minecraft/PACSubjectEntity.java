@@ -402,7 +402,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     }
 
     public String describeCurrentDestination(boolean russian) {
-        return behaviorController.describeCurrentDestination(russian);
+        return behaviorController.describeCurrentDestination(this, russian);
     }
 
     UUID visiblePlayerId() {

@@ -467,10 +467,10 @@ public final class PACBehaviorController {
     }
 
     /** Gives a coarse direction from the live visible target, never a remembered remote coordinate. */
-    public String describeCurrentDestination(boolean russian) {
+    public String describeCurrentDestination(PACSubjectEntity subject, boolean russian) {
         return switch (intent) {
             case EXPLORE_VISIBLE_SURFACE -> {
-                String direction = coarseTargetDirection();
+                String direction = coarseTargetDirection(subject);
                 yield russian
                         ? "Я направляюсь к видимому участку " + direction + "."
                         : "I am heading toward a visible patch " + direction + ".";
@@ -487,12 +487,12 @@ public final class PACBehaviorController {
         };
     }
 
-    private String coarseTargetDirection() {
-        if (destinationPoint == null) return "перед собой";
-        double dx = destinationPoint.x - (destination.getX() + 0.5D);
-        double dz = destinationPoint.z - (destination.getZ() + 0.5D);
+    private String coarseTargetDirection(PACSubjectEntity subject) {
+        if (destinationPoint == null || subject == null) return "перед собой";
+        double dx = destinationPoint.x - subject.getX();
+        double dz = destinationPoint.z - subject.getZ();
         double yawToTarget = Math.toDegrees(Math.atan2(-dx, dz));
-        double relativeYaw = net.minecraft.util.Mth.wrapDegrees(yawToTarget);
+        double relativeYaw = net.minecraft.util.Mth.wrapDegrees(yawToTarget - subject.getYHeadRot());
         if (Math.abs(relativeYaw) < 35.0D) return "впереди";
         if (relativeYaw > 0.0D) return "правее";
         return "левее";
