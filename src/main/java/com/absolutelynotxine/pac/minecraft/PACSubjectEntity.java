@@ -8,6 +8,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ServerLevel;
@@ -297,6 +298,46 @@ public final class PACSubjectEntity extends PathfinderMob {
         return accepted;
     }
 
+    /** The container backing the subject's remote inventory/workbench menus. */
+    net.minecraft.world.SimpleContainer craftingInventoryContainer() {
+        return inventory.container();
+    }
+
+    /** Attempts to store a crafting remainder without consuming the caller's stack. */
+    int insertCraftingRemainder(ItemStack stack) {
+        return inventory.insert(stack);
+    }
+
+    /** A successful player crafting demonstration becomes this subject's private memory. */
+    void rememberCraftingRecipe(ResourceLocation recipeId, ItemStack result) {
+        if (level().isClientSide || recipeId == null || result == null || result.isEmpty()
+                || !(level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        String resultId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(result.getItem()).toString();
+        mind.experience(new Experience(
+                serverLevel.getGameTime(),
+                Experience.Kind.DISCOVERY,
+                "learned_crafting_recipe:" + recipeId + "|result:" + resultId,
+                null,
+                Map.of(
+                        "novelty", 0.9D,
+                        "personal_relevance", 0.85D,
+                        "reliability", 0.85D,
+                        "quantity", (double) result.getCount()
+                )
+        ));
+    }
+
+    public boolean hasLearnedCraftingRecipe(ResourceLocation recipeId) {
+        if (recipeId == null) return false;
+        String prefix = "learned_crafting_recipe:" + recipeId + "|";
+        return mind.recentExperiences(512).stream()
+                .anyMatch(experience -> experience.kind() == Experience.Kind.DISCOVERY
+                        && experience.concept().startsWith(prefix));
+    }
+
     public boolean canStoreItem(ItemStack stack) {
         return inventory.canAccept(stack);
     }
@@ -423,12 +464,15 @@ public final class PACSubjectEntity extends PathfinderMob {
             return InteractionResult.CONSUME;
         }
 
-        serverPlayer.openMenu(new SimpleMenuProvider(
-                (containerId, playerInventory, menuPlayer) ->
-                        new ChestMenu(MenuType.GENERIC_9x5, containerId,
-                                playerInventory, inventory.container(), 5),
-                Component.literal(getDisplayName().getString() + "'s Inventory")
-        ));
+        NetworkHooks.openScreen(
+                serverPlayer,
+                new SimpleMenuProvider(
+                        (containerId, playerInventory, menuPlayer) ->
+                                new PACCraftingMenu(containerId, playerInventory, this),
+                        Component.literal(getDisplayName().getString() + "'s Workbench")
+                ),
+                buffer -> buffer.writeVarInt(getId())
+        );
         return InteractionResult.CONSUME;
     }
 

@@ -120,14 +120,18 @@
 - [x] Four armour slots and offhand slot mirrored to vanilla LivingEntity equipment
 - [x] Expanded 9x5 inventory menu exposing all 41 functional storage/equipment slots
 - [ ] PACBrain action-schema v3 for selecting all nine hotbar slots and using offhand directly
-- [ ] Real 2x2 crafting grid, recipe evaluation and result collection
+- [x] 2x2 crafting workbench backed by Minecraft RecipeManager and a dedicated client/server menu
+- [x] Consume ingredients from subject inventory and preserve recipe remainders on craft
+- [x] Return unconsumed grid items to the subject when the workbench closes
+- [x] Record successful crafting demonstrations in each subject's private memory
+- [ ] Let subjects independently select and execute recipes from their own learned recipe memory
+- [ ] Verify workbench crafting, remainders and persistence in a live Minecraft session
 - [x] Expose carried item summaries in subject inspection and inventory dialogue
 - [x] Collect only currently perceived item entities after physically approaching them
 - [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session
 - [ ] Player-equivalent armour/offhand equipment slots
 - [x] Player-to-subject and subject-to-player item transfer through the openable main-inventory menu
 - [x] Accept a player's held item stack from a close, addressed "take this" offer
-- [ ] Real 2x2 crafting grid, recipe evaluation and result collection
 - [ ] Human-paced mining, block placement and item use through the central reticle
 - [ ] Strict shared sensory/action adapter and central-reticle action validation
 - [ ] No unseen-world leakage to cognitive state or target selection

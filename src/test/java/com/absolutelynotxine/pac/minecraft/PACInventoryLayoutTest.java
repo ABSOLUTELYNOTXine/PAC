@@ -41,6 +41,20 @@ class PACInventoryLayoutTest {
     }
 
     @Test
+    void craftingMenuKeepsItsGridSubjectStorageAndPlayerSlotsDisjoint() {
+        assertEquals(0, PACCraftingMenu.RESULT_SLOT);
+        assertEquals(1, PACCraftingMenu.CRAFTING_START);
+        assertEquals(5, PACCraftingMenu.CRAFTING_END);
+        assertEquals(5, PACCraftingMenu.SUBJECT_START);
+        assertEquals(46, PACCraftingMenu.SUBJECT_END);
+        assertEquals(46, PACCraftingMenu.PLAYER_MAIN_START);
+        assertEquals(73, PACCraftingMenu.PLAYER_MAIN_END);
+        assertEquals(73, PACCraftingMenu.PLAYER_HOTBAR_START);
+        assertEquals(82, PACCraftingMenu.PLAYER_END);
+        assertEquals(82, PACCraftingMenu.TOTAL_SLOTS);
+    }
+
+    @Test
     void schemaV2CanEncodeOnlyTheFirstThreeSelectedHotbarSlots() {
         assertEquals(8, PACMinecraftActionAdapter.hotbarActionChannel(0));
         assertEquals(9, PACMinecraftActionAdapter.hotbarActionChannel(1));

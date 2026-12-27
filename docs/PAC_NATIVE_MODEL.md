@@ -93,6 +93,12 @@ The remaining integration stage needs to:
 
 Do not feed whole-world entity lists, hidden inventory contents, undiscovered recipes, spectator data or remote chunk maps into the sensory adapter. The model's training schema is a contract, not permission to expose server-side world state.
 
+## Player-mediated recipe learning
+
+The subject workbench exposes a real 2x2 crafting grid, the subject's stored inventory/equipment and the player's inventory. Recipe matching and assembly use the active server RecipeManager. The subject's main inventory provides ingredients; each successful craft records that exact recipe ID as a private discovery memory for that subject. Container remainders are returned to storage or the player, and unconsumed grid stacks are returned when the menu closes.
+
+This does not preload the recipe catalogue into PACBrain or give every subject shared recipe knowledge. The subject learns a recipe only after a successful crafting demonstration through its own workbench. The current workbench is player-mediated; autonomous selection and execution of privately learned recipes is a separate remaining behavior task.
+
 ## Individuality and knowledge isolation
 
 A shared base architecture is not a shared mind. Each subject must have its own recurrent state, autobiographical memory, social beliefs, affective history and personal adaptation.
@@ -103,9 +109,9 @@ The common initial model may learn generic sensorimotor regularities in controll
 
 ## Language boundary
 
-The current in-game dialogue is a small lexical response policy. It can recognise a limited set of English and Russian input phrases, retrieve some prior speaker messages and answer simple questions from recent personally perceived surface memories. All PAC-authored dialogue is English.
+The live in-game dialogue uses the separate local conversational model through PACLanguageRuntime. It is conditioned on each subject's recent autobiographical memories, relationship estimates, current activity and carried items. English is the default; Russian can be selected with /pac language set russian. Names, item labels and UI remain English. The local model is shared as an initial language capability, while conversation memories and relationship state remain individual.
 
-PACBrain itself has no tokenizer, semantic language encoder or text-generation head. A future PAC-native language faculty must be a separately trained model grounded in each subject's own memories and perceptions. It must not be described as present until implemented and evaluated.
+PACBrain itself still has no tokenizer, semantic language encoder or text-generation head. The local conversational model is not yet trained from each subject's own lived language interactions; grounding and individual language adaptation remain research tasks.
 
 ## Consciousness boundary
 
