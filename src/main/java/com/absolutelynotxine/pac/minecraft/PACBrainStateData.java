@@ -23,6 +23,9 @@ public final class PACBrainStateData {
     private byte[] memoryValid = new byte[MEMORY_SLOTS];
     private int memoryCursor;
     private boolean initialized;
+    private float attentionSalience;
+    private float[] workspaceWeights = new float[4];
+    private boolean diagnosticsAvailable;
 
     public synchronized boolean isInitialized() {
         return initialized;
@@ -30,6 +33,26 @@ public final class PACBrainStateData {
 
     public synchronized int memoryCursor() {
         return memoryCursor;
+    }
+
+    public synchronized int occupiedMemorySlots() {
+        int occupied = 0;
+        for (byte value : memoryValid) {
+            if (value == 1) occupied++;
+        }
+        return occupied;
+    }
+
+    public synchronized boolean hasDiagnostics() {
+        return diagnosticsAvailable;
+    }
+
+    public synchronized float attentionSalience() {
+        return attentionSalience;
+    }
+
+    public synchronized float[] workspaceWeights() {
+        return workspaceWeights.clone();
     }
 
     public synchronized float[] selfState() {
@@ -103,6 +126,29 @@ public final class PACBrainStateData {
         initialized = true;
     }
 
+    /**
+     * Commits a successful inference step and its diagnostics atomically.
+     * Workspace order is self, vision, reticle, feedback.
+     */
+    public synchronized void commitInference(
+            float[] nextSelfState,
+            float[] nextWorldState,
+            float[] nextRecurrentState,
+            float[] nextMemoryKeys,
+            float[] nextMemoryValues,
+            byte[] nextMemoryValid,
+            int nextMemoryCursor,
+            float nextAttentionSalience,
+            float[] nextWorkspaceWeights
+    ) {
+        validateDiagnostics(nextAttentionSalience, nextWorkspaceWeights);
+        replace(nextSelfState, nextWorldState, nextRecurrentState,
+                nextMemoryKeys, nextMemoryValues, nextMemoryValid, nextMemoryCursor);
+        attentionSalience = nextAttentionSalience;
+        workspaceWeights = nextWorkspaceWeights.clone();
+        diagnosticsAvailable = true;
+    }
+
     public synchronized CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putInt("state_schema_version", STATE_SCHEMA_VERSION);
@@ -118,6 +164,12 @@ public final class PACBrainStateData {
             tag.putIntArray("memory_values", toIntBits(memoryValues));
             tag.putByteArray("memory_valid", memoryValid);
             tag.putInt("memory_cursor", memoryCursor);
+            tag.putBoolean("diagnostics_available", diagnosticsAvailable);
+            if (diagnosticsAvailable) {
+                tag.putInt("attention_salience_bits",
+                        Float.floatToRawIntBits(attentionSalience));
+                tag.putIntArray("workspace_weights_bits", toIntBits(workspaceWeights));
+            }
         }
         return tag;
     }
@@ -173,6 +225,18 @@ public final class PACBrainStateData {
         memoryValid = loadedValid;
         memoryCursor = loadedCursor;
         initialized = true;
+
+        // Diagnostics were added after state schema v1 and are optional for
+        // older saves. Corrupt diagnostics never discard valid recurrent state.
+        if (tag.getBoolean("diagnostics_available")) {
+            float loadedSalience = Float.intBitsToFloat(tag.getInt("attention_salience_bits"));
+            float[] loadedWorkspace = fromIntBits(tag.getIntArray("workspace_weights_bits"));
+            if (isValidDiagnostics(loadedSalience, loadedWorkspace)) {
+                attentionSalience = loadedSalience;
+                workspaceWeights = loadedWorkspace;
+                diagnosticsAvailable = true;
+            }
+        }
         return true;
     }
 
@@ -237,6 +301,29 @@ public final class PACBrainStateData {
         memoryValid = new byte[MEMORY_SLOTS];
         memoryCursor = 0;
         initialized = false;
+        attentionSalience = 0.0F;
+        workspaceWeights = new float[4];
+        diagnosticsAvailable = false;
+    }
+
+    private static void validateDiagnostics(float salience, float[] workspace) {
+        if (!isValidDiagnostics(salience, workspace)) {
+            throw new IllegalArgumentException(
+                    "PACBrain diagnostics must be finite salience and four normalized workspace weights");
+        }
+    }
+
+    private static boolean isValidDiagnostics(float salience, float[] workspace) {
+        if (!Float.isFinite(salience) || salience < 0.0F || salience > 1.0F
+                || workspace == null || workspace.length != 4) {
+            return false;
+        }
+        float sum = 0.0F;
+        for (float weight : workspace) {
+            if (!Float.isFinite(weight) || weight < 0.0F || weight > 1.0F) return false;
+            sum += weight;
+        }
+        return sum >= 0.95F && sum <= 1.05F;
     }
 
     private static void requireLength(String name, float[] values, int expected) {
