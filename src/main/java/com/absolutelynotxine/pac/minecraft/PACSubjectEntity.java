@@ -281,6 +281,11 @@ public final class PACSubjectEntity extends PathfinderMob {
         return inventory.itemCount();
     }
 
+    /** Counts this subject's own stored blocks in PAC Lab's material channels. */
+    public int inventoryMaterialCount(int materialSlot) {
+        return inventory.countMaterial(materialSlot);
+    }
+
     public String describeInventory() {
         return inventory.describeContents();
     }
