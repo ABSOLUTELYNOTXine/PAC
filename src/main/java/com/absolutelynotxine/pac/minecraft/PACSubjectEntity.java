@@ -276,6 +276,10 @@ public final class PACSubjectEntity extends PathfinderMob {
         return inventory.itemCount();
     }
 
+    public String describeInventory() {
+        return inventory.describeContents();
+    }
+
     long lastPeerConversationAt(UUID peerId) {
         return lastPeerConversationAt.getOrDefault(peerId, 0L);
     }
@@ -305,6 +309,7 @@ public final class PACSubjectEntity extends PathfinderMob {
                             + " | control contexts: " + mind.learnedControlContexts()
                             + " | inventory: " + inventoryOccupiedSlots() + "/36 slots, "
                             + inventoryItemCount() + " items"
+                            + " | carrying: " + inventory.describeContents()
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
                             state.affect().uncertainty())
             ), false);
@@ -379,9 +384,10 @@ public final class PACSubjectEntity extends PathfinderMob {
         }
 
         getPersistentData().putBoolean("pac_subject", true);
-        if (getCustomName() == null && level() instanceof ServerLevel serverLevel) {
+        if (level() instanceof ServerLevel serverLevel) {
             String restoredName = PACTribeData.get(serverLevel.getServer()).displayName(getUUID());
-            if (restoredName != null) {
+            if (restoredName != null
+                    && (getCustomName() == null || !restoredName.equals(getCustomName().getString()))) {
                 setCustomName(Component.literal(restoredName));
                 setCustomNameVisible(true);
             }
