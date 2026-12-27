@@ -18,19 +18,22 @@ The headless 3D voxel sandbox provides approximate player-like movement, collisi
 
 The versioned sensory schema contains 128 observation features and 12 motor features. The simulator's full world array is never sent to the learner.
 
+PAC Lab now supports five geometry families: divider, cross, rooms, maze and open. The standard workflow trains on divider/cross/rooms and evaluates on maze/open, with family identities stored in dataset metadata. This is an out-of-family geometry test within the same simplified simulator, not proof of broad generalisation or Minecraft transfer.
+
 ## Run tests
 
     PYTHONPATH=src python -m unittest discover -s tests -v
 
 ## Generate experience
 
-    PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes 48 --steps 64 --seed 43
+    PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes 48 --steps 64 --seed 43 --layouts divider cross rooms
+    PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_ood_evaluation.npz --episodes 20 --steps 64 --seed 1043 --layouts maze open
 
 ## Train PACBrain
 
-    PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs 6 --batch-size 6 --device cpu
+    PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --evaluation-dataset artifacts/pac_ood_evaluation.npz --output artifacts/pac_brain_checkpoint.pt --epochs 6 --batch-size 6 --device cpu
 
-Training holds out complete episodes where possible and reports both model MSE and a simple persistence baseline. The checkpoint includes weights, optimiser state, dimensions, schema version, training metadata and evaluation metrics. A later run can resume both weights and optimiser state.
+Training holds out complete episodes where possible and reports both model MSE and a simple persistence baseline. When an independent evaluation dataset is supplied, it also reports a separate out-of-distribution score. Declared map-family overlap is rejected. The checkpoint includes weights, optimiser state, dimensions, schema version, training metadata and evaluation metrics. A later run can resume both weights and optimiser state.
 
 A falling training loss is not sufficient evidence of generalisation. Evaluate with unseen seeds and layouts.
 
