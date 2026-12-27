@@ -1,6 +1,8 @@
 package com.absolutelynotxine.pac.minecraft;
 
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -71,6 +73,49 @@ public final class PACInventory {
     /** The backing container is exposed only to the server-side subject menu. */
     SimpleContainer container() {
         return slots;
+    }
+
+    /**
+     * Counts inventory items by the three material channels used by PAC Lab:
+     * 0 = stone + ores, 1 = wood, 2 = sand.
+     */
+    public int countMaterial(int materialSlot) {
+        if (materialSlot < 0 || materialSlot > 2) {
+            throw new IllegalArgumentException("material slot must be 0, 1 or 2");
+        }
+        int count = 0;
+        for (int slot = 0; slot < SLOT_COUNT; slot++) {
+            ItemStack stack = slots.getItem(slot);
+            if (!(stack.getItem() instanceof BlockItem blockItem)) continue;
+            var state = blockItem.getBlock().defaultBlockState();
+            boolean matches = switch (materialSlot) {
+                case 0 -> isStone(state) || isOre(state);
+                case 1 -> state.is(BlockTags.LOGS) || state.is(BlockTags.PLANKS);
+                case 2 -> state.is(BlockTags.SAND);
+                default -> false;
+            };
+            if (matches) count += stack.getCount();
+        }
+        return count;
+    }
+
+    private static boolean isStone(net.minecraft.world.level.block.state.BlockState state) {
+        return state.is(BlockTags.BASE_STONE_OVERWORLD)
+                || state.is(BlockTags.BASE_STONE_NETHER)
+                || state.is(net.minecraft.world.level.block.Blocks.COBBLESTONE)
+                || state.is(net.minecraft.world.level.block.Blocks.COBBLED_DEEPSLATE)
+                || state.is(net.minecraft.world.level.block.Blocks.BLACKSTONE);
+    }
+
+    private static boolean isOre(net.minecraft.world.level.block.state.BlockState state) {
+        return state.is(BlockTags.COAL_ORES)
+                || state.is(BlockTags.COPPER_ORES)
+                || state.is(BlockTags.DIAMOND_ORES)
+                || state.is(BlockTags.EMERALD_ORES)
+                || state.is(BlockTags.GOLD_ORES)
+                || state.is(BlockTags.IRON_ORES)
+                || state.is(BlockTags.LAPIS_ORES)
+                || state.is(BlockTags.REDSTONE_ORES);
     }
 
     /** Compact English, registry-based inventory summary for inspection and dialogue. */
