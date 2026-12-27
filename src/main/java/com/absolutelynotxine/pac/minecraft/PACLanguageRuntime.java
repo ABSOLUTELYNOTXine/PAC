@@ -121,6 +121,83 @@ public final class PACLanguageRuntime {
         return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName));
     }
 
+    public enum ActionIntent {
+        NONE,
+        FOLLOW_SPEAKER,
+        STOP,
+        COLLECT_VISIBLE_ITEM
+    }
+
+    public record LanguageTurn(String reply, ActionIntent action) {
+        public LanguageTurn {
+            reply = reply == null ? "" : reply;
+            action = action == null ? ActionIntent.NONE : action;
+        }
+    }
+
+    /** Generate a conversational reply plus a narrowly validated game-action proposal. */
+    public static CompletableFuture<LanguageTurn> generateTurn(
+            PACSubjectEntity subject,
+            SpeechMessage heard
+    ) {
+        if (subject == null || heard == null || !isServerThread(subject)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("Language prompts must be captured on the subject's server thread."));
+        }
+        if (!subject.getUUID().equals(heard.recipientId())) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("A PAC subject may generate replies only for its addressed messages."));
+        }
+        return submit(subject.getUUID(), buildTurnPrompt(subject, heard))
+                .thenApply(PACLanguageRuntime::parseLanguageTurn);
+    }
+
+    static LanguageTurn parseLanguageTurn(String raw) {
+        String cleaned = sanitizeGeneratedText(raw);
+        int firstBrace = cleaned.indexOf('{');
+        int lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace < 0 || lastBrace <= firstBrace) {
+            return new LanguageTurn(cleaned, ActionIntent.NONE);
+        }
+        try {
+            JsonObject object = JsonParser.parseString(
+                    cleaned.substring(firstBrace, lastBrace + 1)).getAsJsonObject();
+            String reply = object.has("reply") && !object.get("reply").isJsonNull()
+                    ? object.get("reply").getAsString() : "";
+            ActionIntent action = ActionIntent.NONE;
+            if (object.has("action") && !object.get("action").isJsonNull()) {
+                try {
+                    action = ActionIntent.valueOf(
+                            object.get("action").getAsString().strip().toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException ignored) {
+                    action = ActionIntent.NONE;
+                }
+            }
+            return new LanguageTurn(sanitizeGeneratedText(reply), action);
+        } catch (RuntimeException malformed) {
+            return new LanguageTurn(cleaned, ActionIntent.NONE);
+        }
+    }
+
+    private static Prompt buildTurnPrompt(PACSubjectEntity subject, SpeechMessage heard) {
+        Prompt base = buildReplyPrompt(subject, heard);
+        String system = base.system() + """
+
+                Return exactly one JSON object and no Markdown fences. It must have two keys:
+                "reply" (one or two short natural sentences in the selected language) and
+                "action" (one of NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM).
+                Choose FOLLOW_SPEAKER only when the speaker clearly asks you to follow or
+                come along. Choose STOP only when the speaker clearly asks you to stop,
+                wait or stay. Choose COLLECT_VISIBLE_ITEM only when asked to pick up an item
+                that is present in your current visible observations. Otherwise choose NONE.
+                Offers such as "take this" are handled by the physical item-offer system;
+                do not invent an item or claim to have picked up something unseen.
+                Do not put reasoning in either JSON field. Escape quotation marks correctly.
+                """;
+        return new Prompt(system, base.user()
+                + "\nChoose an action only when the speaker's intent is clear. /no_think");
+    }
+
     private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
         Settings current = settings();
         if (!current.enabled()) {
