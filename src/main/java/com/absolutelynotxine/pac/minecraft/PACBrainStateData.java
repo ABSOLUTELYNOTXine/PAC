@@ -56,6 +56,14 @@ public final class PACBrainStateData {
         return memoryValid.clone();
     }
 
+    /** Takes one atomic, defensive snapshot for asynchronous model inference. */
+    public synchronized Snapshot snapshot() {
+        return new Snapshot(
+                selfState, worldState, recurrentState,
+                memoryKeys, memoryValues, memoryValid, memoryCursor, initialized
+        );
+    }
+
     /**
      * Replaces the state returned by one successful ONNX inference step.
      * All tensors use batch size one and row-major [memorySlot, hidden] layout.
@@ -168,6 +176,40 @@ public final class PACBrainStateData {
         return true;
     }
 
+
+
+    public static final class Snapshot {
+        private final float[] selfState;
+        private final float[] worldState;
+        private final float[] recurrentState;
+        private final float[] memoryKeys;
+        private final float[] memoryValues;
+        private final byte[] memoryValid;
+        private final int memoryCursor;
+        private final boolean initialized;
+
+        private Snapshot(float[] selfState, float[] worldState, float[] recurrentState,
+                         float[] memoryKeys, float[] memoryValues, byte[] memoryValid,
+                         int memoryCursor, boolean initialized) {
+            this.selfState = selfState.clone();
+            this.worldState = worldState.clone();
+            this.recurrentState = recurrentState.clone();
+            this.memoryKeys = memoryKeys.clone();
+            this.memoryValues = memoryValues.clone();
+            this.memoryValid = memoryValid.clone();
+            this.memoryCursor = memoryCursor;
+            this.initialized = initialized;
+        }
+
+        public float[] selfState() { return selfState.clone(); }
+        public float[] worldState() { return worldState.clone(); }
+        public float[] recurrentState() { return recurrentState.clone(); }
+        public float[] memoryKeys() { return memoryKeys.clone(); }
+        public float[] memoryValues() { return memoryValues.clone(); }
+        public byte[] memoryValid() { return memoryValid.clone(); }
+        public int memoryCursor() { return memoryCursor; }
+        public boolean initialized() { return initialized; }
+    }
 
     private static int[] toIntBits(float[] values) {
         int[] encoded = new int[values.length];
