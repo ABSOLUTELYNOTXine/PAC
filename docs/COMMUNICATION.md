@@ -10,6 +10,7 @@ Speech is local, dimension-scoped and based on estimated audibility, not global 
 - The current acoustic model is deliberately simple: distance attenuates the signal, and each solid collision obstruction reduces it further. This is a gameplay-level audibility estimate, not a physical sound simulation.
 - Spectators are observers, not participants: PAC subjects do not receive their chat and they do not receive PAC local speech.
 - Limbo residents communicate only with entities in their own dimension. Messages do not bridge the living world and Limbo.
+- PAC subjects can initiate a directed greeting to one nearby audible subject. UUID ordering selects one initiator per pair, and the recipient may send one directed reply. Pairwise cooldowns prevent repeated greeting loops.
 - A subject's ordinary-world death ends its participation in the living-world speech channel, but does not disable communication inside Limbo.
 - Pending messages are stored in each listener entity's persistent NBT inbox until its cognitive runtime drains them.
 - When a player message reaches multiple subjects, only the nearest subject that can actually hear the message is eligible to answer.

@@ -19,6 +19,9 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -42,9 +45,12 @@ public final class PACSubjectEntity extends PathfinderMob {
     private static final long SURFACE_REPEAT_TICKS = 600L;
 
     private PACMind mind;
+    private final PACInventory inventory = new PACInventory();
     private final PACBehaviorController behaviorController = new PACBehaviorController();
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
+    private final Map<UUID, Long> lastPeerConversationAt = new HashMap<>();
     private UUID visiblePlayerId;
+    private UUID visibleSubjectId;
     private final LinkedHashMap<Long, SeenSurface> lastSeenSurfaces = new LinkedHashMap<>();
 
     public PACSubjectEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
@@ -80,13 +86,14 @@ public final class PACSubjectEntity extends PathfinderMob {
             return;
         }
 
-        mind.advance(0.05D, serverLevel.getGameTime());
+        mind.advance(0.05D);
         PACSpeechNetwork.drainInbox(this, mind);
 
         if (tickCount % 10 == 0) {
             updateVisualPerception(serverLevel);
         }
         behaviorController.tick(this, serverLevel);
+        PACPeerInteraction.tick(this, serverLevel);
     }
 
     private void updateVisualPerception(ServerLevel serverLevel) {
@@ -127,6 +134,37 @@ public final class PACSubjectEntity extends PathfinderMob {
         }
 
         visiblePlayerId = nearestVisible == null ? null : nearestVisible.getUUID();
+
+        PACSubjectEntity nearestPeer = null;
+        double nearestPeerDistance = Double.MAX_VALUE;
+        for (PACSubjectEntity candidate : serverLevel.getEntitiesOfClass(
+                PACSubjectEntity.class, searchArea,
+                other -> other != this && other.isAlive() && !other.isRemoved())) {
+            if (!PACPerspective.canPerceiveEntity(this, candidate, PERCEPTION_RANGE)) continue;
+            double distance = distanceToSqr(candidate);
+            if (distance < nearestPeerDistance) {
+                nearestPeer = candidate;
+                nearestPeerDistance = distance;
+            }
+
+            Long previous = lastPerceivedAt.get(candidate.getUUID());
+            if (previous == null || now - previous >= MEMORY_REPEAT_TICKS) {
+                boolean newContact = previous == null;
+                mind.experience(new Experience(
+                        now,
+                        Experience.Kind.SOCIAL_OBSERVATION,
+                        "visual_contact_with_pac_subject",
+                        candidate.getUUID(),
+                        Map.of(
+                                "familiarity", newContact ? 0.25D : 0.16D,
+                                "novelty", newContact ? 0.75D : 0.08D,
+                                "personal_relevance", 0.60D
+                        )
+                ));
+                rememberContactTime(candidate.getUUID(), now);
+            }
+        }
+        visibleSubjectId = nearestPeer == null ? null : nearestPeer.getUUID();
     }
 
     /**
@@ -185,6 +223,75 @@ public final class PACSubjectEntity extends PathfinderMob {
         lastPerceivedAt.put(playerId, gameTime);
     }
 
+    public boolean canStoreItem(ItemStack stack) {
+        return inventory.canAccept(stack);
+    }
+
+    /** Takes only a currently visible item when the body has physically reached it. */
+    public boolean pickUpVisibleItem(ItemEntity itemEntity) {
+        if (level().isClientSide || itemEntity == null || itemEntity.isRemoved()
+                || itemEntity.level() != level()
+                || distanceToSqr(itemEntity) > 2.25D
+                || !PACPerspective.hasClearLineOfSight(
+                        level(), this, itemEntity.getBoundingBox().getCenter())) {
+            return false;
+        }
+
+        ItemStack original = itemEntity.getItem();
+        if (original.isEmpty() || !inventory.canAccept(original)) return false;
+        int accepted = inventory.insert(original);
+        if (accepted <= 0) return false;
+
+        if (accepted >= original.getCount()) {
+            itemEntity.discard();
+        } else {
+            ItemStack remainder = original.copy();
+            remainder.shrink(accepted);
+            itemEntity.setItem(remainder);
+        }
+
+        playSound(SoundEvents.ITEM_PICKUP, 0.18F,
+                (getRandom().nextFloat() - getRandom().nextFloat()) * 0.7F + 1.0F);
+        mind.experience(new Experience(
+                level().getGameTime(),
+                Experience.Kind.DISCOVERY,
+                "picked_up_item:" + net.minecraft.core.registries.BuiltInRegistries.ITEM
+                        .getKey(original.getItem()),
+                null,
+                Map.of(
+                        "novelty", 0.65D,
+                        "personal_relevance", 0.65D,
+                        "urgency", 0.05D,
+                        "quantity", (double) accepted
+                )
+        ));
+        return true;
+    }
+
+    public int inventoryOccupiedSlots() {
+        return inventory.occupiedSlots();
+    }
+
+    public int inventoryItemCount() {
+        return inventory.itemCount();
+    }
+
+    long lastPeerConversationAt(UUID peerId) {
+        return lastPeerConversationAt.getOrDefault(peerId, 0L);
+    }
+
+    void markPeerConversationAt(UUID peerId, long gameTime) {
+        if (peerId == null) return;
+        lastPeerConversationAt.put(peerId, gameTime);
+        if (lastPeerConversationAt.size() > MAX_TRACKED_CONTACTS) {
+            UUID oldest = lastPeerConversationAt.entrySet().stream()
+                    .min(Map.Entry.comparingByValue())
+                    .map(Map.Entry::getKey)
+                    .orElse(null);
+            if (oldest != null) lastPeerConversationAt.remove(oldest);
+        }
+    }
+
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (level().isClientSide) return InteractionResult.SUCCESS;
@@ -196,6 +303,8 @@ public final class PACSubjectEntity extends PathfinderMob {
                             + " | known contacts: " + state.knownRelationships()
                             + " | learned action contexts: " + mind.learnedActionContexts()
                             + " | control contexts: " + mind.learnedControlContexts()
+                            + " | inventory: " + inventoryOccupiedSlots() + "/36 slots, "
+                            + inventoryItemCount() + " items"
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
                             state.affect().uncertainty())
             ), false);
@@ -207,6 +316,12 @@ public final class PACSubjectEntity extends PathfinderMob {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.put("pac_mind", mind.save());
+        inventory.save(tag);
+
+        CompoundTag peerConversationTimes = new CompoundTag();
+        lastPeerConversationAt.forEach((id, time) ->
+                peerConversationTimes.putLong(id.toString(), time));
+        tag.put("pac_peer_conversation_times", peerConversationTimes);
 
         CompoundTag contactTimes = new CompoundTag();
         lastPerceivedAt.forEach((id, time) -> contactTimes.putLong(id.toString(), time));
@@ -230,6 +345,17 @@ public final class PACSubjectEntity extends PathfinderMob {
             mind = PACMind.load(tag.getCompound("pac_mind"));
         } else {
             mind = new PACMind(getUUID());
+        }
+        inventory.load(tag);
+
+        lastPeerConversationAt.clear();
+        CompoundTag peerConversationTimes = tag.getCompound("pac_peer_conversation_times");
+        for (String key : peerConversationTimes.getAllKeys()) {
+            try {
+                lastPeerConversationAt.put(UUID.fromString(key), peerConversationTimes.getLong(key));
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed legacy peer-cooldown keys.
+            }
         }
 
         lastPerceivedAt.clear();
@@ -273,6 +399,10 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     UUID visiblePlayerId() {
         return visiblePlayerId;
+    }
+
+    UUID visibleSubjectId() {
+        return visibleSubjectId;
     }
 
     private record SeenSurface(String context, long lastSeenAt) {

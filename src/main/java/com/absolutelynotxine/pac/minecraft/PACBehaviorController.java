@@ -5,6 +5,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -40,6 +42,10 @@ public final class PACBehaviorController {
     private static final int STUCK_TICKS = 80;
     private static final double EXPLORE_SPEED = 0.72D;
     private static final double SOCIAL_SPEED = 0.78D;
+    private static final double ITEM_SPEED = 0.88D;
+    private static final double ITEM_PERCEPTION_RANGE = 10.0D;
+    private static final double ITEM_PICKUP_DISTANCE_SQUARED = 2.25D;
+    private static final int MAX_ITEM_APPROACH_TICKS = 140;
     private static final double SOCIAL_DRIVE_THRESHOLD = 0.54D;
     private static final double SOCIAL_STOP_DISTANCE_SQUARED = 9.0D;
     private static final double EXPLORE_STOP_DISTANCE_SQUARED = 3.0D;
@@ -50,6 +56,7 @@ public final class PACBehaviorController {
     private String actionContext;
     private PACCausalModel.Prediction prediction;
     private UUID socialTargetId;
+    private UUID itemTargetId;
     private boolean controlTrial;
     private int actionStartedAt;
     private int nextDecisionTick;
@@ -78,6 +85,11 @@ public final class PACBehaviorController {
         ServerPlayer visiblePlayer = currentlyVisiblePlayer(subject, level);
         if (subject.tickCount >= nextDecisionTick) {
             nextDecisionTick = subject.tickCount + DECISION_INTERVAL_TICKS;
+            ItemEntity visibleItem = currentlyVisibleItem(subject, level);
+            if (visibleItem != null) {
+                beginItemCollection(subject, visibleItem);
+                return;
+            }
             if (visiblePlayer != null
                     && subject.mind().motivationSnapshot().socialApproach() >= SOCIAL_DRIVE_THRESHOLD
                     && subject.distanceToSqr(visiblePlayer) > SOCIAL_STOP_DISTANCE_SQUARED) {
@@ -212,6 +224,8 @@ public final class PACBehaviorController {
     private void executeCurrentIntent(PACSubjectEntity subject, ServerLevel level) {
         if (intent == Intent.APPROACH_VISIBLE_PLAYER) {
             executeSocialApproach(subject, level);
+        } else if (intent == Intent.COLLECT_VISIBLE_ITEM) {
+            executeItemCollection(subject, level);
         } else if (intent == Intent.EXPLORE_VISIBLE_SURFACE) {
             executeExploration(subject);
         }
@@ -270,6 +284,80 @@ public final class PACBehaviorController {
                     destination.getZ() + 0.5D, EXPLORE_SPEED
             );
         }
+    }
+
+    private ItemEntity currentlyVisibleItem(PACSubjectEntity subject, ServerLevel level) {
+        AABB area = subject.getBoundingBox().inflate(ITEM_PERCEPTION_RANGE);
+        ItemEntity nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (ItemEntity candidate : level.getEntitiesOfClass(
+                ItemEntity.class, area,
+                item -> !item.getItem().isEmpty() && subject.canStoreItem(item.getItem()))) {
+            Vec3 point = candidate.getBoundingBox().getCenter();
+            if (subject.distanceToSqr(point) > ITEM_PERCEPTION_RANGE * ITEM_PERCEPTION_RANGE
+                    || !PACPerspective.isInsideVisualRange(subject, point, ITEM_PERCEPTION_RANGE)
+                    || !PACPerspective.hasClearLineOfSight(level, subject, point)) {
+                continue;
+            }
+            double distance = subject.distanceToSqr(candidate);
+            if (distance < nearestDistance) {
+                nearest = candidate;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private void beginItemCollection(PACSubjectEntity subject, ItemEntity item) {
+        intent = Intent.COLLECT_VISIBLE_ITEM;
+        itemTargetId = item.getUUID();
+        actionStartedAt = subject.tickCount;
+        lastDistance = Math.sqrt(subject.distanceToSqr(item));
+        ticksWithoutProgress = 0;
+    }
+
+    private void executeItemCollection(PACSubjectEntity subject, ServerLevel level) {
+        if (itemTargetId == null) {
+            finishItemCollection(subject);
+            return;
+        }
+        ItemEntity item = level.getEntitiesOfClass(
+                ItemEntity.class,
+                subject.getBoundingBox().inflate(ITEM_PERCEPTION_RANGE),
+                candidate -> candidate.getUUID().equals(itemTargetId)
+        ).stream().findFirst().orElse(null);
+        if (item == null || item.isRemoved() || item.getItem().isEmpty()
+                || !subject.canStoreItem(item.getItem())) {
+            finishItemCollection(subject);
+            return;
+        }
+
+        Vec3 point = item.getBoundingBox().getCenter();
+        if (!PACPerspective.isInsideVisualRange(subject, point, ITEM_PERCEPTION_RANGE)
+                || !PACPerspective.hasClearLineOfSight(level, subject, point)) {
+            finishItemCollection(subject);
+            return;
+        }
+
+        subject.getLookControl().setLookAt(point.x, point.y, point.z, 7.0F, 4.0F);
+        double distanceSquared = subject.distanceToSqr(item);
+        if (distanceSquared <= ITEM_PICKUP_DISTANCE_SQUARED) {
+            subject.pickUpVisibleItem(item);
+            finishItemCollection(subject);
+            return;
+        }
+        if (subject.tickCount - actionStartedAt >= MAX_ITEM_APPROACH_TICKS
+                || updateProgress(distanceSquared)) {
+            finishItemCollection(subject);
+            return;
+        }
+        subject.getMoveControl().setWantedPosition(item.getX(), item.getY(), item.getZ(), ITEM_SPEED);
+    }
+
+    private void finishItemCollection(PACSubjectEntity subject) {
+        stopMotor(subject);
+        clearIntent();
+        nextDecisionTick = subject.tickCount + DECISION_INTERVAL_TICKS;
     }
 
     private boolean updateProgress(double distanceSquared) {
@@ -344,6 +432,7 @@ public final class PACBehaviorController {
         actionContext = null;
         prediction = null;
         socialTargetId = null;
+        itemTargetId = null;
         controlTrial = false;
         ticksWithoutProgress = 0;
     }
@@ -401,7 +490,8 @@ public final class PACBehaviorController {
     private enum Intent {
         NONE,
         EXPLORE_VISIBLE_SURFACE,
-        APPROACH_VISIBLE_PLAYER
+        APPROACH_VISIBLE_PLAYER,
+        COLLECT_VISIBLE_ITEM
     }
 
     private record VisibleGround(BlockPos feet, Vec3 point, String context) {

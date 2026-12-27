@@ -53,6 +53,7 @@
 - [x] Persist action/control estimates independently for every subject
 - [x] Initial Russian/English lexical responses to greetings, identity and simple social prompts
 - [x] Arbitrate one nearby subject to answer instead of broadcasting duplicate replies
+- [x] UUID-addressed PAC-to-PAC greetings and one-response peer exchanges with pairwise cooldowns
 - [x] Retrieve earlier messages from the same speaker's personal autobiographical history
 - [x] Answer basic environment questions from recent personally perceived surface memories, never from hidden world state
 - [x] Derive curiosity and social-approach drives from individual uncertainty, affect, novelty and workspace attention
@@ -68,7 +69,9 @@
 - [x] Temporary vanilla wide-player model renderer with player-height scaling
 - [x] Raise locomotion speed to a visible humanoid baseline and animate the gait from actual horizontal movement
 - [ ] Individual persistent skins and appearance variation
-- [ ] Persistent player-like inventory, item pickup and equipment slots
+- [x] Persistent 36-slot main inventory and item-stack merging
+- [x] Collect only currently perceived item entities after physically approaching them
+- [ ] Player-equivalent armour/offhand equipment slots
 - [ ] Item transfer between subjects and player
 - [ ] Real crafting/mining/placing with human-paced action duration
 - [ ] Strict shared sensory/action adapter and central-reticle action validation

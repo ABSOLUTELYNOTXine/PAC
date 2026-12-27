@@ -133,7 +133,12 @@ public final class PACSpeechNetwork {
 
             if (!(subject.level() instanceof ServerLevel level)
                     || heard.speakerId().equals(subject.getUUID())
-                    || !isNearestRespondent(subject, heard, level)) {
+                    || !canRespondTo(subject, heard, level)) {
+                continue;
+            }
+            if (heard.recipientId() != null
+                    && heard.act() != SpeechAct.GREETING
+                    && heard.act() != SpeechAct.QUESTION) {
                 continue;
             }
 
@@ -145,10 +150,11 @@ public final class PACSpeechNetwork {
             if (reply == null || reply.content().isBlank()) continue;
 
             data.putLong(LAST_REPLY_TICK_KEY, now);
+            boolean peerUtterance = heard.recipientId() != null;
             SpeechMessage response = SpeechMessage.create(
                     subject.getUUID(),
                     subject.getDisplayName().getString(),
-                    null,
+                    peerUtterance ? heard.speakerId() : null,
                     reply.act(),
                     reply.content(),
                     now
@@ -156,6 +162,33 @@ public final class PACSpeechNetwork {
             speak(level, subject, mind, response);
         }
         return consumed;
+    }
+
+    private static boolean canRespondTo(PACSubjectEntity subject,
+                                        SpeechMessage heard,
+                                        ServerLevel level) {
+        if (heard.recipientId() == null) {
+            return isNearestRespondent(subject, heard, level);
+        }
+        if (!heard.recipientId().equals(subject.getUUID())
+                || heard.speakerId().compareTo(subject.getUUID()) >= 0) {
+            return false;
+        }
+
+        AABB searchArea = subject.getBoundingBox().inflate(RANGE);
+        for (PACSubjectEntity speaker : level.getEntitiesOfClass(
+                PACSubjectEntity.class,
+                searchArea,
+                candidate -> candidate.getUUID().equals(heard.speakerId())
+                        && isActiveSubject(candidate))) {
+            double distance = subject.distanceToSqr(speaker);
+            if (distance > RANGE * RANGE) return false;
+            int occluders = LocalSpeech.countOccludingBlocks(
+                    level, speaker.getEyePosition(), subject.getEyePosition()
+            );
+            return LocalSpeech.canHear(distance, occluders, false);
+        }
+        return false;
     }
 
     private static boolean isNearestRespondent(PACSubjectEntity subject,
