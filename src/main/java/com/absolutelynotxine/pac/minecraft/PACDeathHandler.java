@@ -22,6 +22,16 @@ public final class PACDeathHandler {
             return;
         }
 
+        if (currentLevel.dimension().equals(PACDimensions.LIMBO)) {
+            // A resident never re-enters the terminal-transfer path. Restore it
+            // immediately if damage arrived before its first protected tick.
+            entity.setHealth(1.0F);
+            entity.setInvulnerable(true);
+            data.putBoolean("pac_limbo_resident", true);
+            event.setCanceled(true);
+            return;
+        }
+
         ServerLevel limbo = currentLevel.getServer().getLevel(PACDimensions.LIMBO);
         if (limbo == null) {
             LOGGER.error("PAC Limbo dimension is unavailable; allowing normal death for {}", entity.getUUID());
