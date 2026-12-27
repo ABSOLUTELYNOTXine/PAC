@@ -19,6 +19,8 @@ import java.util.EnumSet;
 public final class PACExploreGoal extends Goal {
     private static final int CANDIDATE_COUNT = 12;
     private static final int MAX_TRAVEL_TICKS = 220;
+    private static final int CONTROL_TRIAL_TICKS = 40;
+    private static final int CONTROL_TRIAL_ONE_IN = 8;
     private static final double SPEED = 0.72D;
 
     private final PACSubjectEntity subject;
@@ -28,6 +30,7 @@ public final class PACExploreGoal extends Goal {
     private PACCausalModel.Prediction prediction;
     private double startingDistance;
     private int startedAt;
+    private boolean controlTrial;
 
     public PACExploreGoal(PACSubjectEntity subject) {
         this.subject = subject;
@@ -51,6 +54,7 @@ public final class PACExploreGoal extends Goal {
         destination = best.position;
         context = best.context;
         prediction = best.prediction;
+        controlTrial = subject.getRandom().nextInt(CONTROL_TRIAL_ONE_IN) == 0;
         return true;
     }
 
@@ -90,14 +94,21 @@ public final class PACExploreGoal extends Goal {
     public void start() {
         startedAt = subject.tickCount;
         startingDistance = distanceToDestination();
-        navigation.moveTo(destination.getX() + 0.5D, destination.getY(),
-                destination.getZ() + 0.5D, SPEED);
+        if (controlTrial) {
+            navigation.stop();
+        } else {
+            navigation.moveTo(destination.getX() + 0.5D, destination.getY(),
+                    destination.getZ() + 0.5D, SPEED);
+        }
     }
 
     @Override
     public boolean canContinueToUse() {
-        return subject.isAlive()
-                && !navigation.isDone()
+        if (!subject.isAlive()) return false;
+        if (controlTrial) {
+            return subject.tickCount - startedAt < CONTROL_TRIAL_TICKS;
+        }
+        return !navigation.isDone()
                 && distanceToDestinationSquared() > 3.0D
                 && subject.tickCount - startedAt < MAX_TRAVEL_TICKS;
     }
@@ -120,14 +131,21 @@ public final class PACExploreGoal extends Goal {
             observedEffect = clamp((startingDistance - finalDistance) / startingDistance, -1.0D, 1.0D);
         }
 
-        subject.mind().observeActionOutcome(
-                "walk_to", context, prediction.expectedEffect(), observedEffect,
-                subject.level().getGameTime()
-        );
+        if (controlTrial) {
+            subject.mind().observeControlOutcome(
+                    context, observedEffect, subject.level().getGameTime()
+            );
+        } else {
+            subject.mind().observeActionOutcome(
+                    "walk_to", context, prediction.expectedEffect(), observedEffect,
+                    subject.level().getGameTime()
+            );
+        }
         navigation.stop();
         destination = null;
         context = null;
         prediction = null;
+        controlTrial = false;
     }
 
     private double distanceToDestination() {

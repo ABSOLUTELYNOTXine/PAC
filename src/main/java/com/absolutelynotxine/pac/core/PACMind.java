@@ -103,8 +103,33 @@ public final class PACMind {
         return predictionError;
     }
 
+    /** Records a randomized no-action outcome for comparison with an intervention. */
+    public synchronized double observeControlOutcome(String context, double observedOutcome,
+                                                     long occurredAt) {
+        if (!alive) return 0.0D;
+        double predictedOutcome = causalModel.predictControlEffect(context);
+        double predictionError = causalModel.observeControl(context, observedOutcome, occurredAt);
+        experience(new Experience(
+                occurredAt,
+                Experience.Kind.ACTION_OUTCOME,
+                "control:no_action:" + context,
+                null,
+                Map.of(
+                        "predicted_effect", clamp(predictedOutcome, -1.0D, 1.0D),
+                        "observed_effect", clamp(observedOutcome, -1.0D, 1.0D),
+                        "absolute_prediction_error", predictionError,
+                        "control_samples", (double) causalModel.controlSamples(context)
+                )
+        ));
+        return predictionError;
+    }
+
     public synchronized int learnedActionContexts() {
         return causalModel.size();
+    }
+
+    public synchronized int learnedControlContexts() {
+        return causalModel.controlContextCount();
     }
 
     public synchronized void experience(Experience experience) {
