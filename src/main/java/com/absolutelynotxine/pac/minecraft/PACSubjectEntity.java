@@ -3,6 +3,7 @@ package com.absolutelynotxine.pac.minecraft;
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.PACMind;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -150,7 +151,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        if (tag.contains("pac_mind", CompoundTag.TAG_COMPOUND)) {
+        if (tag.contains("pac_mind", Tag.TAG_COMPOUND)) {
             mind = PACMind.load(tag.getCompound("pac_mind"));
         } else {
             mind = new PACMind(getUUID());
