@@ -6,17 +6,27 @@ import net.minecraft.util.Mth;
  * Partial 12-value PAC Lab v2 motor encoder.
  *
  * The current Forge body issues directional MoveControl targets and an
- * optional native sprint modifier. Those are represented in channels 0, 1
- * and 11. Turn/look, jump, mine, place, use and hotbar actions stay zero until
- * the body has real commands for them; no synthetic actions are invented.
+ * optional native sprint modifier. Those are queued for the next simulation
+ * tick. At the next tick, the adapter promotes them to the executed action
+ * paired with the new observation and measures the actual head rotation.
+ *
+ * Turn/look, jump, mine, place, use and hotbar actions have no direct body
+ * commands yet. Turn/look channels are estimated from actual rotation delta;
+ * the other unsupported channels remain zero rather than inventing actions.
  */
 public final class PACMinecraftActionAdapter {
     public static final int ACTION_SIZE = 12;
     private static final double VECTOR_EPSILON_SQUARED = 1.0E-10D;
+    private static final float PAC_YAW_RADIANS_PER_ACTION = 0.12F;
+    private static final float PAC_PITCH_RADIANS_PER_ACTION = 0.08F;
 
-    private final float[] currentAction = new float[ACTION_SIZE];
+    private final float[] pendingAction = new float[ACTION_SIZE];
+    private final float[] executedAction = new float[ACTION_SIZE];
+    private float previousHeadYaw;
+    private float previousPitch;
+    private boolean previousLookInitialized;
 
-    /** Records the directional target actually sent to MoveControl. */
+    /** Records the directional target actually sent to MoveControl for the next tick. */
     public synchronized void recordMoveTarget(
             PACSubjectEntity subject,
             double targetX,
@@ -24,7 +34,7 @@ public final class PACMinecraftActionAdapter {
             boolean sprint
     ) {
         if (subject == null) {
-            clear();
+            recordStop();
             return;
         }
         recordMoveTarget(
@@ -43,21 +53,62 @@ public final class PACMinecraftActionAdapter {
             boolean sprint
     ) {
         float[] encoded = encodeMoveTarget(deltaX, deltaZ, headYawDegrees, sprint);
-        System.arraycopy(encoded, 0, currentAction, 0, ACTION_SIZE);
+        pendingAction[0] = encoded[0];
+        pendingAction[1] = encoded[1];
+        pendingAction[11] = encoded[11];
     }
 
-    /** Stops movement and sprint channels without fabricating other actions. */
+    /**
+     * Called once after vanilla entity ticking and before the next motor command
+     * is selected. It seals the prior command as the action that produced the
+     * current body state and observes actual look rotation.
+     */
+    public synchronized void beginTick(PACSubjectEntity subject) {
+        if (subject == null) {
+            recordStop();
+            return;
+        }
+
+        System.arraycopy(pendingAction, 0, executedAction, 0, ACTION_SIZE);
+        clearArray(pendingAction);
+
+        float yaw = subject.getYHeadRot();
+        float pitch = subject.getXRot();
+        if (!previousLookInitialized) {
+            previousHeadYaw = yaw;
+            previousPitch = pitch;
+            previousLookInitialized = true;
+            executedAction[2] = 0.0F;
+            executedAction[3] = 0.0F;
+            return;
+        }
+
+        float yawDelta = Mth.wrapDegrees(yaw - previousHeadYaw);
+        float pitchDelta = pitch - previousPitch;
+        executedAction[2] = encodeYawDelta(yawDelta);
+        executedAction[3] = encodePitchDelta(pitchDelta);
+        previousHeadYaw = yaw;
+        previousPitch = pitch;
+    }
+
+    /** Stops pending movement and sprint output for the next tick. */
     public synchronized void recordStop() {
-        for (int index = 0; index < ACTION_SIZE; index++) currentAction[index] = 0.0F;
+        pendingAction[0] = 0.0F;
+        pendingAction[1] = 0.0F;
+        pendingAction[11] = 0.0F;
     }
 
     public synchronized void clear() {
-        recordStop();
+        clearArray(pendingAction);
+        clearArray(executedAction);
+        previousLookInitialized = false;
+        previousHeadYaw = 0.0F;
+        previousPitch = 0.0F;
     }
 
-    /** Defensive snapshot suitable for an asynchronous PACBrain request. */
+    /** Defensive snapshot of the command that produced the latest observation. */
     public synchronized float[] snapshot() {
-        return currentAction.clone();
+        return executedAction.clone();
     }
 
     /**
@@ -78,7 +129,7 @@ public final class PACMinecraftActionAdapter {
             double z = deltaZ * inverseLength;
             double yaw = Math.toRadians(headYawDegrees);
 
-            // Forward = (-sin(yaw), +cos(yaw)); right = (+cos(yaw), +sin(yaw)).
+            // Keep the basis identical to PAC Lab's forward/right vectors.
             double forward = -Math.sin(yaw) * x + Math.cos(yaw) * z;
             double strafe = Math.cos(yaw) * x + Math.sin(yaw) * z;
             action[0] = Mth.clamp((float) forward, -1.0F, 1.0F);
@@ -86,5 +137,25 @@ public final class PACMinecraftActionAdapter {
         }
         action[11] = sprint ? 1.0F : 0.0F;
         return action;
+    }
+
+    /** Encodes an executed Minecraft head-yaw change into PAC Lab's turn channel. */
+    public static float encodeYawDelta(float deltaDegrees) {
+        return Mth.clamp(
+                (float) Math.toRadians(deltaDegrees) / PAC_YAW_RADIANS_PER_ACTION,
+                -1.0F, 1.0F
+        );
+    }
+
+    /** PAC Lab pitch is positive up; Minecraft's entity pitch is positive down. */
+    public static float encodePitchDelta(float deltaMinecraftDegrees) {
+        return Mth.clamp(
+                -(float) Math.toRadians(deltaMinecraftDegrees) / PAC_PITCH_RADIANS_PER_ACTION,
+                -1.0F, 1.0F
+        );
+    }
+
+    private static void clearArray(float[] values) {
+        for (int index = 0; index < values.length; index++) values[index] = 0.0F;
     }
 }
