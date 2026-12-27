@@ -11,15 +11,15 @@ The predictive model is now connected to the live Forge sensory loop: the server
 
 ## Local conversational language model
 
-Live player and peer dialogue now use a separate local language subsystem instead of the old fixed response templates. PACLanguageRuntime builds an individual prompt from the subject's own recent autobiographical memories, relationship estimate, current activity, visible destination and carried inventory. It calls an OpenAI-compatible local endpoint asynchronously and accepts only short final messages. The model may return [SILENCE] when it has nothing worth saying.
+Live player and peer dialogue use a separate local Qwen3-1.7B GGUF Q4_K_M model served by llama.cpp. The model is not packed into the mod JAR and is not the PACBrain predictive model. The Java bridge sends compact, subject-specific context to a loopback endpoint only: current activity and destination, carried-item summary, relationship with the speaker and recent personal memories.
 
-The default endpoint is http://127.0.0.1:8080/v1/chat/completions. Settings are created at config/pac/language.json. The mod rejects non-loopback endpoints, bounds requests to one in-flight generation per subject and uses one bounded worker queue. No player conversation is sent to a hosted service.
+The default endpoint is `http://127.0.0.1:8080/v1/chat/completions`. Settings are created in `config/pac/language.json`. English and Russian output can be selected through `/pac language set English` or `/pac language set Russian`; UI text and entity labels remain English.
 
-On Windows, install llama.cpp with winget install llama.cpp and run native-model/run-language-model.ps1. The script starts Qwen3-1.7B Q4_K_M from the bartowski GGUF repository; the quantized model file is approximately 1.28 GB. The model is not packaged in the mod JAR and is downloaded into the local llama.cpp cache on first start. Use /pac language status to inspect the adapter, /pac language set english or /pac language set russian to choose dialogue language, and /pac language reload after changing other values in language.json. The default is English; entity names, item labels and mod UI remain English.
+On Windows, install llama.cpp and run `native-model/run-language-model.ps1`. Keep the server window open while playing. The script serves the quantized model locally on `127.0.0.1:8080`.
 
-The 1.7B model is a compact local conversational baseline, not a large assistant model. Its response quality, inference latency and behavior with several subjects still require live tests on the target laptop. If generation fails, PAC logs a throttled warning and does not silently fall back to canned dialogue. All PAC-authored in-game dialogue remains English.
+Use `/pac language status` to inspect configuration. This command does not prove that the model server is reachable. Use `/pac language test` to send a short probe; a working server should return `PAC_OK`. The Java client forces HTTP/1.1 and retries once with a fresh client after an I/O failure. A failed player utterance is retained for bounded retry instead of being silently consumed.
 
-PACBrain is not a language model and is not a claim of demonstrated machine consciousness. It is a trainable model of perspective-limited sensorimotor sequences.
+The previous live test recorded repeated `ClosedChannelException` failures from the local language transport. The transport has since been hardened, but the fix still requires a fresh in-game probe on the target machine. The small 1.7B model is a conversational baseline; its response quality, latency, command interpretation and behavior with five subjects still require live evaluation. Its shared pretrained weights are not updated from each subject's individual conversations.
 
 ## PACBrain v0.2
 
