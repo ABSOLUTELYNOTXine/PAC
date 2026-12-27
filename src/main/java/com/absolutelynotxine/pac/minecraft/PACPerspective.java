@@ -66,7 +66,15 @@ public final class PACPerspective {
         }
         Vec3 eyeToTarget = target.subtract(observer.getEyePosition());
         return eyeToTarget.lengthSqr() <= maxRange * maxRange
-                && isInsideVisualCone(observer.getViewVector(1.0F), eyeToTarget);
+                && isInsideVisualCone(lookDirection(observer), eyeToTarget);
+    }
+
+    /** PAC subjects aim and perceive from their head yaw; other entities use vanilla view rotation. */
+    public static Vec3 lookDirection(Entity observer) {
+        if (observer instanceof PACSubjectEntity subject) {
+            return Vec3.directionFromRotation(subject.getXRot(), subject.getYHeadRot());
+        }
+        return observer.getViewVector(1.0F);
     }
 
     public static boolean hasClearLineOfSight(Level level, Entity observer, Vec3 targetPoint) {
@@ -95,7 +103,7 @@ public final class PACPerspective {
         }
 
         Vec3 eye = observer.getEyePosition();
-        Vec3 direction = observer.getViewVector(1.0F).normalize();
+        Vec3 direction = lookDirection(observer).normalize();
         if (direction.lengthSqr() < VECTOR_EPSILON_SQUARED) {
             return Optional.empty();
         }
