@@ -48,6 +48,8 @@ PYTHONPATH=src python -m pac_rpcm.export_onnx \
   --manifest artifacts/pac_brain_step.json
 ```
 
+The Forge entity now has a versioned `PACBrainStateData` NBT container for each subject. It persists the three recurrent vectors, memory key/value arrays, valid mask and write cursor; malformed, non-finite or mismatched state is discarded as a whole. This is a persistence boundary only and does not yet run inference.
+
 The exported model accepts one subject's current 128-feature observation, 12-feature action and all seven pieces of its private recurrent/associative state:
 - self state;
 - world state;
@@ -67,7 +69,7 @@ The model must not be called synchronously from a Minecraft server tick. The nex
 
 1. build a Forge sensory adapter that emits the exact schema-v2 128-feature observation from the subject's own verified senses;
 2. encode the 12 motor-action values from actions the subject actually issued;
-3. create and persist a separate ONNX state bundle for each subject;
+3. connect the exported ONNX state tensors to each subject's versioned NBT state container;
 4. call ONNX Runtime on a bounded asynchronous worker, never blocking the server thread;
 5. return candidate outputs to the server thread for validation against current movement, collision, reach, inventory and perception constraints;
 6. evaluate on real Minecraft trajectories before allowing the model to replace or influence the current intention policy.
