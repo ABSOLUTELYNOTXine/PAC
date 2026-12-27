@@ -68,27 +68,29 @@ public final class PACMinecraftActionAdapter {
             recordStop();
             return;
         }
+        beginTick(subject.getYHeadRot(), subject.getXRot());
+    }
 
+    /** Pure rotation-input boundary, package-visible for deterministic tests. */
+    synchronized void beginTick(float currentHeadYaw, float currentPitch) {
         System.arraycopy(pendingAction, 0, executedAction, 0, ACTION_SIZE);
         clearArray(pendingAction);
 
-        float yaw = subject.getYHeadRot();
-        float pitch = subject.getXRot();
         if (!previousLookInitialized) {
-            previousHeadYaw = yaw;
-            previousPitch = pitch;
+            previousHeadYaw = currentHeadYaw;
+            previousPitch = currentPitch;
             previousLookInitialized = true;
             executedAction[2] = 0.0F;
             executedAction[3] = 0.0F;
             return;
         }
 
-        float yawDelta = Mth.wrapDegrees(yaw - previousHeadYaw);
-        float pitchDelta = pitch - previousPitch;
+        float yawDelta = Mth.wrapDegrees(currentHeadYaw - previousHeadYaw);
+        float pitchDelta = currentPitch - previousPitch;
         executedAction[2] = encodeYawDelta(yawDelta);
         executedAction[3] = encodePitchDelta(pitchDelta);
-        previousHeadYaw = yaw;
-        previousPitch = pitch;
+        previousHeadYaw = currentHeadYaw;
+        previousPitch = currentPitch;
     }
 
     /** Stops pending movement and sprint output for the next tick. */
