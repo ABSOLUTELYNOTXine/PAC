@@ -85,7 +85,14 @@
 - [x] Answer basic environment questions from recent personally perceived surface memories, never from hidden world state
 - [x] Derive curiosity and social-approach drives from individual uncertainty, affect, novelty and workspace attention
 - [x] Allow socially motivated approach only toward a currently perceived player
+- [x] Give explicitly addressed player messages priority over unrelated movement and approach before responding
+- [x] Hear player chat within the 48-block acquisition range while requiring close face-to-face contact before answering
 - [x] Keep locomotion, social approach and idle attention under one revisable intent controller
+- [x] Prevent peer-initiative gaze changes while a direct player conversation is pending or generating
+- [x] Preserve player messages for bounded retry after local language transport failures
+- [x] Add an explicit local-model connectivity probe command
+- [ ] Validate local model transport and generated responses in a live Forge session
+- [ ] Interpret unfamiliar natural-language instructions into validated body actions
 - [x] Replace fixed phrase-template replies with a local open-domain language model conditioned on individual memories and relationships
 - [x] Add configurable English/Russian subject dialogue language while keeping UI and entity labels English
 - [ ] Learn language grounded in each subject's own perceptions and experiences rather than relying only on the shared pretrained local model
@@ -110,7 +117,8 @@
 ## 0.4 — Player-equivalent subject body
 
 - [x] Temporary vanilla wide-player model renderer with player-height scaling
-- [x] Match the standard player walk-speed baseline through one shared motor coefficient
+- [x] Tune the Mob movement attribute for player-equivalent walking pace through one shared motor coefficient
+- [ ] Measure player and subject world-space speed side-by-side in a live Minecraft session
 - [x] Use Minecraft's native sprint speed modifier as a separate, context-sensitive pace
 - [x] Trigger sprint only for urgent item pickup, high-curiosity long moves or catching up with an approaching/moving-away social contact
 - [x] Drive limb cadence from actual travel distance so walking and sprinting animate at different real rates
@@ -118,9 +126,10 @@
 - [x] Persistent 36-slot main inventory and item-stack merging
 - [x] Nine-slot hotbar with per-subject selected-slot persistence and mainhand mirroring
 - [x] Four armour slots and offhand slot mirrored to vanilla LivingEntity equipment
-- [x] Expanded 9x5 inventory menu exposing all 41 functional storage/equipment slots
+- [x] Persist 41 private storage/equipment slots: nine hotbar, 27 main, four armour and offhand
+- [x] Keep the subject's inventory internal and remove the player-facing inventory/workbench GUI
 - [ ] PACBrain action-schema v3 for selecting all nine hotbar slots and using offhand directly
-- [x] 2x2 crafting workbench backed by Minecraft RecipeManager and a dedicated client/server menu
+- [ ] Restore recipe demonstration through a non-GUI interaction path
 - [x] Consume ingredients from subject inventory and preserve recipe remainders on craft
 - [x] Return unconsumed grid items to the subject when the workbench closes
 - [x] Record successful crafting demonstrations in each subject's private memory
@@ -133,12 +142,14 @@
 - [x] Collect only currently perceived item entities after physically approaching them
 - [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session
 - [ ] Player-equivalent armour/offhand equipment slots
-- [x] Player-to-subject and subject-to-player item transfer through the openable main-inventory menu
+- [ ] Provide subject-mediated item return and transfer without exposing the private inventory menu
 - [x] Accept a player's held item stack from a close, addressed "take this" offer
 - [ ] Human-paced mining, block placement and item use through the central reticle
 - [ ] Strict shared sensory/action adapter and central-reticle action validation
 - [ ] No unseen-world leakage to cognitive state or target selection
-- [x] Openable vanilla 9x4 inventory menu with subject-specific reach validation
+- [x] No player-facing storage menu; inspect internal storage only through diagnostic text
+- [x] Add a stable Ash-led local formation so the initial five do not freely disperse in independent directions
+- [ ] Validate group cohesion, leader reacquisition, movement speed and contact approach in a live Forge session
 - [ ] Full locomotion, collision, interaction and survival behaviour in live Forge; PAC Lab physics is a training simulator, not proof of Minecraft parity
 
 ## 0.5 — Social cognition and language

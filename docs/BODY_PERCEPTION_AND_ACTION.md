@@ -14,20 +14,21 @@ The intended complete body contract includes:
 - Player-like humanoid proportions, head orientation, arm/leg movement, and first-layer/outer-layer skin rendering.
 - Nine-slot hotbar, 27-slot main inventory, four armour slots and offhand.
 - Health, food, saturation, armour, damage, item durability, equipment and item-use rules.
-- Vanilla crafting recipes and inventory transfer rules, but no instantaneous recipe execution.
+- Vanilla crafting recipes and inventory transfer rules, with learned recipe execution restricted to the subject's stored ingredients and known procedures.
 - No direct item or block creation from recipe identifiers. Required ingredients and a known procedure must be present.
 - The same world reach and interaction constraints as a player. No remote inventory manipulation of blocks or containers.
 
-The current implementation is partial:
-- A persistent 36-slot main inventory is stored in entity NBT.
-- Right-click opens a vanilla 9x4 inventory menu showing the PAC inventory and the player's own inventory. The player can move items between those inventories.
-- The menu is tied to the owning subject and is only valid while that subject remains alive, present and within eight blocks.
-- Shift-right-click opens a diagnostic summary including inventory contents and cognitive counters.
-- Subjects can collect visible dropped items by physically approaching them.
+The current body implementation includes:
+- A persistent 36-slot main inventory split into nine hotbar slots and 27 main-storage slots.
+- Four armour slots and an offhand slot mirrored to the entity's real equipment slots, for 41 private storage/equipment slots in total.
+- A persisted selected hotbar slot and mainhand mirroring.
+- No player-facing inventory or workbench screen. Right-click is a social-attention cue; shift-right-click shows a diagnostic text summary only.
+- A held-item offer path: after close, addressed, face-to-face contact, an explicit offer can transfer the player's active-hand stack to the subject.
+- Dropped-item collection after the subject perceives the item, approaches it physically and enters pickup range.
+- A RecipeManager-backed 2x2 crafting service and per-subject learned-recipe memory. The former workbench UI is currently unregistered; a non-GUI demonstration/learning path is still required.
+- A player-like movement-speed tuning value for the Mob controller. Exact world-space parity with Player still needs a measured live comparison.
 
-The menu is direct storage access, not a simulated physical exchange. The 36-slot main inventory is not yet a complete player inventory: hotbar selection, armour, offhand, item-use actions and a crafting grid are still outstanding. The menu and pickup code still need live-session verification.
-
-The entity remains an autonomous subject with its own cognition; the body is not a fake player account.
+The entity remains an autonomous subject with its own private storage and cognitive state; there is deliberately no GUI that exposes or directly edits its inventory. The current Java controller, however, still chooses most high-level movement and item actions. PACBrain has not yet taken over action selection.
 
 ## Central reticle and block placement
 
