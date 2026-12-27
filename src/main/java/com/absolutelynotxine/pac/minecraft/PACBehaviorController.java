@@ -37,7 +37,7 @@ public final class PACBehaviorController {
     private static final int CONTROL_TRIAL_TICKS = 40;
     private static final int MAX_EXPLORE_TICKS = 220;
     private static final int MAX_SOCIAL_TICKS = 160;
-    private static final int STUCK_TICKS = 40;
+    private static final int STUCK_TICKS = 80;
     private static final double EXPLORE_SPEED = 0.72D;
     private static final double SOCIAL_SPEED = 0.78D;
     private static final double SOCIAL_DRIVE_THRESHOLD = 0.54D;
@@ -274,7 +274,7 @@ public final class PACBehaviorController {
 
     private boolean updateProgress(double distanceSquared) {
         double distance = Math.sqrt(distanceSquared);
-        if (lastDistance - distance > 0.025D) {
+        if (lastDistance - distance > 0.0025D) {
             ticksWithoutProgress = 0;
         } else {
             ticksWithoutProgress++;
