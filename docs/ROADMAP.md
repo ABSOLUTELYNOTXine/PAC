@@ -54,6 +54,7 @@
 - [x] Initial Russian/English lexical responses to greetings, identity and simple social prompts
 - [x] Arbitrate one nearby subject to answer instead of broadcasting duplicate replies
 - [x] Retrieve earlier messages from the same speaker's personal autobiographical history
+- [x] Answer basic environment questions from recent personally perceived surface memories, never from hidden world state
 - [x] Derive curiosity and social-approach drives from individual uncertainty, affect, novelty and workspace attention
 - [x] Allow socially motivated approach only toward a currently perceived player
 - [x] Keep locomotion, social approach and idle attention under one revisable intent controller

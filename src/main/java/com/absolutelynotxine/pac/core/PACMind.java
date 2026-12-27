@@ -90,6 +90,33 @@ public final class PACMind {
         return null;
     }
 
+    /**
+     * Returns recent surface categories that this subject personally perceived.
+     * The method never queries the Minecraft world; it only reads autobiographical
+     * perception episodes and filters them by their simulation-tick timestamps.
+     */
+    public synchronized List<String> recentlyObservedSurfaceContexts(
+            long nowTicks, long maximumAgeTicks, int limit) {
+        if (maximumAgeTicks < 0L || limit <= 0) return List.of();
+        java.util.LinkedHashSet<String> contexts = new java.util.LinkedHashSet<>();
+        List<Experience> episodes = memory.snapshot();
+        for (int index = episodes.size() - 1; index >= 0 && contexts.size() < limit; index--) {
+            Experience episode = episodes.get(index);
+            if (episode.kind() != Experience.Kind.PERCEPTION
+                    || nowTicks < episode.occurredAt()
+                    || nowTicks - episode.occurredAt() > maximumAgeTicks
+                    || !episode.concept().startsWith("visible_surface:")) {
+                continue;
+            }
+            String observed = episode.concept().substring("visible_surface:".length());
+            int coordinateStart = observed.indexOf('@');
+            String context = coordinateStart >= 0
+                    ? observed.substring(0, coordinateStart) : observed;
+            if (!context.isBlank()) contexts.add(context);
+        }
+        return List.copyOf(contexts);
+    }
+
     public synchronized List<Experience> recentExperiences(int limit) {
         return memory.recent(limit);
     }

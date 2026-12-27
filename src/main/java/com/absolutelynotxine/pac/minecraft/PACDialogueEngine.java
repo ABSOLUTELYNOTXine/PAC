@@ -67,6 +67,26 @@ public final class PACDialogueEngine {
                     : "Right now, " + state + ". How are you?");
         }
 
+        if (containsAny(normalized, "что ты видишь", "что видишь", "что вокруг",
+                "что перед тобой", "что находится вокруг", "what do you see",
+                "what can you see", "what is around you", "what's around you")) {
+            var observations = subject.mind().recentlyObservedSurfaceContexts(
+                    subject.level().getGameTime(), 2400L, 3
+            );
+            if (observations.isEmpty()) {
+                return new Reply(SpeechAct.STATEMENT, russian
+                        ? "Я пока не сохранил достаточно недавних наблюдений, чтобы ответить."
+                        : "I do not have enough recent visual observations stored to answer yet.");
+            }
+            String visible = observations.stream()
+                    .map(context -> describeSurface(context, russian))
+                    .distinct()
+                    .collect(java.util.stream.Collectors.joining(russian ? ", " : ", "));
+            return new Reply(SpeechAct.STATEMENT, russian
+                    ? "По моим недавним наблюдениям, я видел: " + visible + ". Это воспоминания о поверхностях, которые попадали в поле моего зрения."
+                    : "From my recent observations, I saw: " + visible + ". These are memories of surfaces that entered my field of view.");
+        }
+
         if (containsAny(normalized, "что я говорил", "что я тебе говорил", "что я просил",
                 "what did i say", "what did i ask")) {
             String previous = subject.mind().lastCommunicationFrom(heard.speakerId(), source);
@@ -122,6 +142,16 @@ public final class PACDialogueEngine {
         return new Reply(SpeechAct.STATEMENT, russian
                 ? "Я услышал: «" + excerpt + "». Я сохранил это, но пока не уверен, что правильно понял смысл."
                 : "I heard: \"" + excerpt + "\". I have stored it, but I am not yet sure I understood what you meant.");
+    }
+
+    private static String describeSurface(String context, boolean russian) {
+        return switch (context) {
+            case "natural_soil" -> russian ? "естественную почву" : "natural soil";
+            case "sand" -> russian ? "песок" : "sand";
+            case "gravel" -> russian ? "гравий" : "gravel";
+            case "stone" -> russian ? "камень" : "stone";
+            default -> russian ? "твёрдую поверхность" : "solid ground";
+        };
     }
 
     private static String shorten(String value, int maximumLength) {
