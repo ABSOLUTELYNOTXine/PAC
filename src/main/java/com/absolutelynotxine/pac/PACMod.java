@@ -4,7 +4,6 @@ import com.absolutelynotxine.pac.minecraft.PACDeathHandler;
 import com.absolutelynotxine.pac.minecraft.PACEntities;
 import com.absolutelynotxine.pac.minecraft.PACLimboArchitecture;
 import com.absolutelynotxine.pac.minecraft.PACLimboHandler;
-import com.absolutelynotxine.pac.minecraft.PACMenus;
 import com.absolutelynotxine.pac.minecraft.PACSpeechEvents;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -18,7 +17,6 @@ public final class PACMod {
     public PACMod() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         PACEntities.ENTITY_TYPES.register(modBus);
-        PACMenus.MENUS.register(modBus);
         modBus.addListener(PACEntities::registerAttributes);
 
         MinecraftForge.EVENT_BUS.register(new PACDeathHandler());

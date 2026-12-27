@@ -49,6 +49,7 @@ public final class PACCommands {
                 .then(Commands.literal("language")
                         .then(Commands.literal("status").executes(PACCommands::languageStatus))
                         .then(Commands.literal("reload").executes(PACCommands::languageReload))
+                        .then(Commands.literal("test").executes(PACCommands::languageTest))
                         .then(Commands.literal("set")
                                 .then(Commands.argument("language", StringArgumentType.word())
                                         .executes(PACCommands::languageSet))))
@@ -69,6 +70,23 @@ public final class PACCommands {
     private static int languageReload(CommandContext<CommandSourceStack> context) {
         String status = PACLanguageRuntime.reloadSettings();
         context.getSource().sendSuccess(() -> Component.literal(status), false);
+        return 1;
+    }
+
+    private static int languageTest(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        source.sendSuccess(() -> Component.literal(
+                "PAC local language probe queued. Expected reply: PAC_OK."), false);
+        PACLanguageRuntime.testConnection().whenComplete((reply, failure) -> server.execute(() -> {
+            if (failure != null) {
+                source.sendFailure(Component.literal(
+                        "PAC local language probe failed: " + rootMessage(failure)));
+            } else {
+                source.sendSuccess(() -> Component.literal(
+                        "PAC local language probe returned: " + reply), false);
+            }
+        }));
         return 1;
     }
 
