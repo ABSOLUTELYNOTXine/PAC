@@ -158,21 +158,31 @@ public final class PACLimboArchitecture {
         return new StrandPath(across, acrossCenter, centerY, halfWidth, halfHeight);
     }
 
-    private static BlockState strandState(int strand, int x, int y, int z) {
+    /** Pure material index for tests and deterministic palette evaluation: 0..6 palette, 7 sea lantern, -1 empty. */
+    public static int materialIndexAt(int x, int y, int z) {
+        if (y < STRAND_MIN_Y || y > STRAND_TOP_Y || isArrivalPad(x, z)) return -1;
+        int strand = findSpaghettiStrand(x, y, z);
+        return strand < 0 ? -1 : strandMaterialIndex(strand, x, y, z);
+    }
+
+    private static int strandMaterialIndex(int strand, int x, int y, int z) {
         long hash = (long) x * 73_428_767L
                 + (long) y * 912_931L
                 + (long) z * 43_828_927L
                 + strand * 6_364_136_223_846_793L;
-        if (Math.floorMod(hash, 37L) == 0L) {
-            return Blocks.SEA_LANTERN.defaultBlockState();
-        }
-        return switch (strand % 7) {
+        return Math.floorMod(hash, 37L) == 0L ? 7 : strand % 7;
+    }
+
+    private static BlockState strandState(int strand, int x, int y, int z) {
+        return switch (strandMaterialIndex(strand, x, y, z)) {
             case 0, 1 -> Blocks.WHITE_CONCRETE.defaultBlockState();
             case 2 -> Blocks.CALCITE.defaultBlockState();
             case 3 -> Blocks.SMOOTH_QUARTZ.defaultBlockState();
             case 4 -> Blocks.QUARTZ_BLOCK.defaultBlockState();
             case 5 -> Blocks.WHITE_STAINED_GLASS.defaultBlockState();
-            default -> Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState();
+            case 6 -> Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState();
+            case 7 -> Blocks.SEA_LANTERN.defaultBlockState();
+            default -> throw new IllegalStateException("Invalid Limbo strand material index");
         };
     }
 

@@ -1,6 +1,5 @@
 package com.absolutelynotxine.pac.minecraft;
 
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -69,18 +68,18 @@ class PACLimboArchitectureTest {
 
     @Test
     void spaghettiUsesSeveralMaterialAccentsAndLightSources() {
-        Set<String> materials = new HashSet<>();
+        Set<Integer> materials = new HashSet<>();
         for (int x = -96; x <= 96; x += 4) {
             for (int z = -96; z <= 96; z += 4) {
                 for (int y = PACLimboArchitecture.STRAND_MIN_Y;
                      y <= PACLimboArchitecture.STRAND_TOP_Y; y += 2) {
-                    var state = PACLimboArchitecture.blockAt(x, y, z);
-                    if (state != null) materials.add(state.getBlock().toString());
+                    int material = PACLimboArchitecture.materialIndexAt(x, y, z);
+                    if (material >= 0) materials.add(material);
                 }
             }
         }
-        assertTrue(materials.size() >= 5);
-        assertTrue(materials.contains(Blocks.SEA_LANTERN.toString()));
+        assertTrue(materials.size() >= 6);
+        assertTrue(materials.contains(7), "Material index 7 is the sea-lantern accent");
     }
 
     @Test
