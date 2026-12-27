@@ -142,7 +142,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     }
 
     @Override
-    protected void addAdditionalSaveData(CompoundTag tag) {
+    public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.put("pac_mind", mind.save());
 
@@ -152,7 +152,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     }
 
     @Override
-    protected void readAdditionalSaveData(CompoundTag tag) {
+    public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         if (tag.contains("pac_mind", Tag.TAG_COMPOUND)) {
             mind = PACMind.load(tag.getCompound("pac_mind"));
