@@ -67,6 +67,7 @@ public final class PACBrainOnnxRuntime {
     private final AtomicBoolean unloadPending = new AtomicBoolean(false);
     private final AtomicLong completedInferenceSteps = new AtomicLong();
     private final AtomicLong lastInferenceNanos = new AtomicLong();
+    private final AtomicLong skippedInferenceTicks = new AtomicLong();
     private final Set<UUID> subjectsInFlight = ConcurrentHashMap.newKeySet();
 
     private volatile OrtEnvironment environment;
@@ -107,6 +108,9 @@ public final class PACBrainOnnxRuntime {
             return "PACBrain ONNX ready: " + loadedModelPath
                     + " | CPU | schema v2 | completed steps: " + completedInferenceSteps.get()
                     + " | last step: " + (lastInferenceNanos.get() / 1_000_000.0D) + " ms"
+                    + " | in-flight: " + subjectsInFlight.size()
+                    + " | queued: " + worker.getQueue().size()
+                    + " | skipped ticks: " + skippedInferenceTicks.get()
                     + " | automatic per-subject inference active; Java still controls movement.";
         }
         if (lastFailure != null) return "PACBrain runtime unavailable: " + lastFailure;
@@ -121,6 +125,11 @@ public final class PACBrainOnnxRuntime {
 
     public boolean isSubjectInFlight(UUID subjectId) {
         return subjectId != null && subjectsInFlight.contains(subjectId);
+    }
+
+    /** Records a server tick skipped because this subject's previous step is still active. */
+    public void recordSkippedInferenceTick() {
+        skippedInferenceTicks.incrementAndGet();
     }
 
     public CompletableFuture<String> loadConfiguredModelAsync() {
@@ -274,6 +283,7 @@ public final class PACBrainOnnxRuntime {
             lastFailure = null;
             completedInferenceSteps.set(0L);
             lastInferenceNanos.set(0L);
+            skippedInferenceTicks.set(0L);
             committed = true;
 
             closeQuietly(previousSession);

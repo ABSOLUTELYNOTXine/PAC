@@ -46,6 +46,7 @@
 - [x] Add a manually invoked live probe that runs one real observation/action step and commits state only to the same subject UUID
 - [x] Persist per-subject last salience and four-channel workspace diagnostics with recurrent state
 - [x] Schedule one asynchronous recurrent inference step per living subject per server tick, with per-UUID backpressure and same-UUID NBT commits
+- [x] Report active subjects, worker queue depth, inference duration and skipped ticks in runtime status
 - [x] Implement the first server-side Minecraft 128-feature observation adapter from own-body state, 15 visual rays and central reticle
 - [x] Encode real MoveControl forward/strafe targets and sprint into motor channels 0, 1 and 11
 - [x] Encode measured head yaw and pitch deltas into motor channels 2 and 3

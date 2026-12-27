@@ -31,11 +31,15 @@ public final class PACBrainInferenceCoordinator {
 
         PACBrainOnnxRuntime runtime = PACBrainOnnxRuntime.getInstance();
         UUID subjectId = subject.getUUID();
+        boolean modelLoaded = runtime.isLoaded();
+        boolean serverThread = level.getServer().isSameThread();
+        boolean subjectAlive = subject.isAlive() && !subject.isRemoved();
+        boolean subjectInFlight = runtime.isSubjectInFlight(subjectId);
+        if (modelLoaded && serverThread && subjectAlive && subjectInFlight) {
+            runtime.recordSkippedInferenceTick();
+        }
         if (!PACBrainInferencePolicy.shouldSubmit(
-                runtime.isLoaded(),
-                level.getServer().isSameThread(),
-                subject.isAlive() && !subject.isRemoved(),
-                runtime.isSubjectInFlight(subjectId))) {
+                modelLoaded, serverThread, subjectAlive, subjectInFlight)) {
             return;
         }
 
