@@ -7,14 +7,13 @@ import com.absolutelynotxine.pac.core.Relationship;
 
 import java.text.Normalizer;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
- * First subject-side dialogue faculty.
+ * Small, memory-grounded dialogue faculty.
  *
- * It grounds replies in the current speaker relationship and the subject's
- * affective state. The lexical analyser is intentionally modest; it is not
- * presented as a general language model.
+ * It recognises a limited set of English and Russian input phrases, but every
+ * PAC-authored response is English. This remains a lexical prototype, not a
+ * general language model or a claim of semantic understanding.
  */
 public final class PACDialogueEngine {
     private PACDialogueEngine() {
@@ -26,175 +25,192 @@ public final class PACDialogueEngine {
         }
 
         String source = heard.content();
-        String normalized = Normalizer.normalize(source, Normalizer.Form.NFKC)
-                .toLowerCase(Locale.ROOT).strip();
-        boolean russian = containsCyrillic(normalized);
+        String normalized = normalize(source);
+        Intent intent = classifyIntent(normalized, heard.act());
         String name = subject.getDisplayName().getString();
         Relationship relationship = subject.mind().relationshipWith(heard.speakerId());
         AffectState affect = subject.mind().snapshot().affect();
 
-        if (containsAny(normalized, "привет", "здравств", "доброе утро", "добрый день",
-                "добрый вечер", "hello", "hi", "hey")) {
-            String response = russian
-                    ? (relationship.familiarity() > 0.35D
-                        ? "Снова привет, " + heard.speakerName() + ". Я помню наши прошлые разговоры."
-                        : "Привет, " + heard.speakerName() + ". Я услышал тебя.")
-                    : (relationship.familiarity() > 0.35D
-                        ? "Hello again, " + heard.speakerName() + ". I remember our earlier conversations."
-                        : "Hello, " + heard.speakerName() + ". I heard you.");
-            return new Reply(SpeechAct.GREETING, response);
-        }
+        return switch (intent) {
+            case GREETING -> new Reply(SpeechAct.GREETING,
+                    relationship.familiarity() > 0.35D
+                            ? "Hello again, " + heard.speakerName() + ". I remember you."
+                            : "Hello, " + heard.speakerName() + ".");
+            case CURRENT_ACTION -> new Reply(
+                    SpeechAct.STATEMENT, subject.describeCurrentAction(false));
+            case CURRENT_DESTINATION -> new Reply(
+                    SpeechAct.STATEMENT, subject.describeCurrentDestination(false));
+            case WARNING -> new Reply(SpeechAct.STATEMENT,
+                    "I heard a threat. I will remember it, but I cannot judge intent from words alone.");
+            case OFFER -> new Reply(SpeechAct.STATEMENT,
+                    "I heard your offer. I will look for an item I can see and reach.");
+            case NAME -> new Reply(SpeechAct.EXPLANATION,
+                    "My name is " + name + ".");
+            case IDENTITY -> new Reply(SpeechAct.EXPLANATION,
+                    "I am a PAC subject. I observe my surroundings, keep personal memories and learn from outcomes. My abilities are still limited.");
+            case WELLBEING -> new Reply(SpeechAct.STATEMENT,
+                    describeAffect(affect) + " How are you?");
+            case INVENTORY -> {
+                String contents = subject.describeInventory();
+                yield new Reply(SpeechAct.STATEMENT,
+                        contents.equals("empty")
+                                ? "My inventory is empty right now."
+                                : "I am carrying: " + contents + ".");
+            }
+            case ENVIRONMENT -> {
+                var observations = subject.mind().recentlyObservedSurfaceContexts(
+                        subject.level().getGameTime(), 2400L, 3
+                );
+                if (observations.isEmpty()) {
+                    yield new Reply(SpeechAct.STATEMENT,
+                            "I do not have enough recent visual memories to answer yet.");
+                }
+                String visible = observations.stream()
+                        .map(PACDialogueEngine::describeSurface)
+                        .distinct()
+                        .collect(java.util.stream.Collectors.joining(", "));
+                yield new Reply(SpeechAct.STATEMENT,
+                        "From my recent observations, I saw " + visible + ".");
+            }
+            case PREVIOUS_MESSAGE -> {
+                String previous = subject.mind().lastCommunicationFrom(heard.speakerId(), source);
+                String answer;
+                if (previous == null) {
+                    answer = "I cannot find an earlier message from you in my memory yet.";
+                } else if (containsCyrillic(previous)) {
+                    answer = "I remember an earlier message from you, but I cannot restate it reliably in English yet.";
+                } else {
+                    answer = "Earlier, you said: \"" + shorten(previous, 96) + "\".";
+                }
+                yield new Reply(SpeechAct.EXPLANATION, answer);
+            }
+            case REMEMBER -> {
+                String previous = subject.mind().lastCommunicationFrom(heard.speakerId(), source);
+                String answer;
+                if (relationship.familiarity() >= 0.35D) {
+                    answer = previous == null || containsCyrillic(previous)
+                            ? "Yes. I remember that we have spoken before."
+                            : "Yes. Earlier, you said: \"" + shorten(previous, 80) + "\".";
+                } else {
+                    answer = "Our shared history is still small. I am only beginning to recognise you.";
+                }
+                yield new Reply(SpeechAct.QUESTION, answer);
+            }
+            case GRATITUDE -> new Reply(SpeechAct.STATEMENT, "You are welcome.");
+            case FAREWELL -> new Reply(SpeechAct.FAREWELL,
+                    "See you, " + heard.speakerName() + ".");
+            case QUESTION -> new Reply(SpeechAct.QUESTION,
+                    "I heard your question, but I cannot work out its meaning reliably yet.");
+            case STATEMENT -> {
+                if (containsCyrillic(source)) {
+                    yield new Reply(SpeechAct.STATEMENT,
+                            "I heard you, but I cannot translate that message reliably yet.");
+                }
+                yield new Reply(SpeechAct.STATEMENT,
+                        "I heard: \"" + shorten(source, 110) + "\". I am not sure I understood it yet.");
+            }
+        };
+    }
 
+    /** Exposed as a pure function so the language triage can be regression-tested. */
+    public static Intent classifyIntent(String source, SpeechAct act) {
+        String normalized = normalize(source);
+        if (normalized.isBlank()) return Intent.STATEMENT;
+
+        if (containsAny(normalized, "привет", "здравств", "доброе утро",
+                "добрый день", "добрый вечер", "hello", "hi", "hey")) {
+            return Intent.GREETING;
+        }
         if (containsAny(normalized, "что ты делаешь", "что сейчас делаешь",
                 "чем занимаешься", "what are you doing", "what are you doing right now")) {
-            return new Reply(SpeechAct.STATEMENT, subject.describeCurrentAction(russian));
+            return Intent.CURRENT_ACTION;
         }
-
-        if (containsAny(normalized, "куда ты идешь", "куда ты идёшь",
-                "куда направляешься", "where are you going", "where are you heading")) {
-            return new Reply(SpeechAct.STATEMENT, subject.describeCurrentDestination(russian));
+        if (containsAny(normalized, "куда ты идешь", "куда ты идёшь", "куда идешь",
+                "куда идёшь", "куда направляешься", "where are you going",
+                "where are you heading")) {
+            return Intent.CURRENT_DESTINATION;
         }
-
-        if (heard.act() == SpeechAct.WARNING) {
-            return new Reply(SpeechAct.STATEMENT, russian
-                    ? "Я услышал угрозу и сохранил её как предупреждение. Пока я ещё не умею надёжно оценивать опасность и выбирать защитное действие."
-                    : "I heard the threat and stored it as a warning. I cannot yet reliably assess danger or choose a defensive action.");
+        if (act == SpeechAct.WARNING || containsAny(normalized,
+                "сейчас я тебя убью", "я тебя убью", "я убью тебя",
+                "нападу на тебя", "сейчас я на тебя нападу", "я на тебя нападу",
+                "kill you", "attack you", "i will attack")) {
+            return Intent.WARNING;
         }
-
-        if (heard.act() == SpeechAct.OFFER) {
-            return new Reply(SpeechAct.STATEMENT, russian
-                    ? "Я понял, что ты предлагаешь мне что-то. Я попробую подобрать предмет, если замечу его рядом и смогу до него добраться."
-                    : "I understand that you are offering me something. I will try to collect it if I notice it nearby and can reach it.");
+        if (act == SpeechAct.OFFER || containsAny(normalized,
+                "держи", "на держи", "вот держи", "take this", "here you go")) {
+            return Intent.OFFER;
         }
-
         if (containsAny(normalized, "как тебя зовут", "твое имя", "твоё имя",
                 "what is your name", "what's your name", "your name")) {
-            return new Reply(SpeechAct.EXPLANATION, russian
-                    ? "Меня зовут " + name + ". Это имя обозначает меня, но само по себе не объясняет, кто я."
-                    : "My name is " + name + ". It identifies me, but it does not explain what I am.");
+            return Intent.NAME;
         }
-
         if (containsAny(normalized, "кто ты", "что ты такое", "расскажи о себе",
                 "who are you", "what are you", "tell me about yourself")) {
-            return new Reply(SpeechAct.EXPLANATION, russian
-                    ? "Я PAC. Я воспринимаю мир, сохраняю собственные воспоминания и учусь на последствиях действий. Сейчас мои возможности ещё ограничены."
-                    : "I am PAC. I perceive the world, keep my own memories and learn from the outcomes of my actions. My abilities are still limited.");
+            return Intent.IDENTITY;
         }
-
         if (containsAny(normalized, "как дела", "как ты", "ты в порядке",
                 "how are you", "how do you feel", "are you okay")) {
-            String state = describeAffect(affect, russian);
-            return new Reply(SpeechAct.STATEMENT, russian
-                    ? "Сейчас " + state + ". А ты как?"
-                    : "Right now, " + state + ". How are you?");
+            return Intent.WELLBEING;
         }
-
+        if (containsAny(normalized, "покажи инвентарь", "у тебя есть инвентарь",
+                "что у тебя в инвентаре", "что ты несешь", "what is in your inventory",
+                "show me your inventory", "do you have an inventory", "what are you carrying")) {
+            return Intent.INVENTORY;
+        }
         if (containsAny(normalized, "что ты видишь", "что видишь", "что вокруг",
                 "что перед тобой", "что находится вокруг", "what do you see",
                 "what can you see", "what is around you", "what's around you")) {
-            var observations = subject.mind().recentlyObservedSurfaceContexts(
-                    subject.level().getGameTime(), 2400L, 3
-            );
-            if (observations.isEmpty()) {
-                return new Reply(SpeechAct.STATEMENT, russian
-                        ? "Я пока не сохранил достаточно недавних наблюдений, чтобы ответить."
-                        : "I do not have enough recent visual observations stored to answer yet.");
-            }
-            String visible = observations.stream()
-                    .map(context -> describeSurface(context, russian))
-                    .distinct()
-                    .collect(java.util.stream.Collectors.joining(russian ? ", " : ", "));
-            return new Reply(SpeechAct.STATEMENT, russian
-                    ? "По моим недавним наблюдениям, я видел: " + visible + ". Это воспоминания о поверхностях, которые попадали в поле моего зрения."
-                    : "From my recent observations, I saw: " + visible + ". These are memories of surfaces that entered my field of view.");
+            return Intent.ENVIRONMENT;
         }
-
         if (containsAny(normalized, "что я говорил", "что я тебе говорил", "что я просил",
                 "what did i say", "what did i ask")) {
-            String previous = subject.mind().lastCommunicationFrom(heard.speakerId(), source);
-            String answer = previous == null
-                    ? (russian
-                        ? "Я пока не нашёл более раннего сообщения от тебя в своей памяти."
-                        : "I cannot find an earlier message from you in my memory yet.")
-                    : (russian
-                        ? "В одном из прошлых сообщений ты написал: «" + shorten(previous, 96) + "»."
-                        : "In an earlier message, you said: \"" + shorten(previous, 96) + "\".");
-            return new Reply(SpeechAct.EXPLANATION, answer);
+            return Intent.PREVIOUS_MESSAGE;
         }
-
-        if (containsAny(normalized, "помнишь меня", "ты меня помнишь", "remember me",
-                "do you remember me")) {
-            String previous = subject.mind().lastCommunicationFrom(heard.speakerId(), source);
-            String answer;
-            if (relationship.familiarity() >= 0.35D) {
-                answer = previous == null
-                        ? (russian
-                            ? "Да. Я помню, что мы уже общались, хотя сейчас не могу восстановить конкретную тему."
-                            : "Yes. I remember that we have spoken before, although I cannot retrieve a specific topic right now.")
-                        : (russian
-                            ? "Да. Например, раньше ты говорил: «" + shorten(previous, 80) + "»."
-                            : "Yes. For example, earlier you said: \"" + shorten(previous, 80) + "\".");
-            } else {
-                answer = russian
-                        ? "Пока наши общие воспоминания довольно скудные. Я только начинаю узнавать тебя."
-                        : "Our shared history is still small. I am only beginning to recognize you.";
-            }
-            return new Reply(SpeechAct.QUESTION, answer);
+        if (containsAny(normalized, "помнишь меня", "ты меня помнишь",
+                "remember me", "do you remember me")) {
+            return Intent.REMEMBER;
         }
-
         if (containsAny(normalized, "спасибо", "благодарю", "thanks", "thank you")) {
-            return new Reply(SpeechAct.STATEMENT, russian ? "Пожалуйста." : "You're welcome.");
+            return Intent.GRATITUDE;
         }
-
-        if (containsAny(normalized, "пока", "до встречи", "увидимся", "goodbye", "bye", "see you")) {
-            return new Reply(SpeechAct.FAREWELL, russian
-                    ? "До встречи, " + heard.speakerName() + ". Я сохраню этот разговор."
-                    : "See you, " + heard.speakerName() + ". I will remember this conversation.");
+        if (containsAny(normalized, "пока", "до встречи", "увидимся",
+                "goodbye", "bye", "see you")) {
+            return Intent.FAREWELL;
         }
-
-        if (normalized.endsWith("?") || containsAny(normalized, "почему", "зачем", "когда",
-                "где", "сколько", "можешь ли", "можешь", "what", "why", "when", "where",
-                "how", "can you", "could you")) {
-            return new Reply(SpeechAct.QUESTION, russian
-                    ? "Я услышал вопрос, но пока не могу надёжно разобрать его смысл. Попробуй сформулировать иначе."
-                    : "I heard your question, but I cannot reliably work out its meaning yet. Could you phrase it another way?");
+        if (normalized.endsWith("?") || containsAny(normalized,
+                "почему", "зачем", "когда", "где", "сколько", "можешь ли", "можешь",
+                "what", "why", "when", "where", "how", "can you", "could you")) {
+            return Intent.QUESTION;
         }
-
-        String excerpt = source.length() > 110 ? source.substring(0, 107).stripTrailing() + "..." : source;
-        return new Reply(SpeechAct.STATEMENT, russian
-                ? "Я услышал: «" + excerpt + "». Я сохранил это, но пока не уверен, что правильно понял смысл."
-                : "I heard: \"" + excerpt + "\". I have stored it, but I am not yet sure I understood what you meant.");
+        return Intent.STATEMENT;
     }
 
-    private static String describeSurface(String context, boolean russian) {
+    private static String normalize(String value) {
+        return value == null ? "" : Normalizer.normalize(value, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).strip();
+    }
+
+    private static String describeSurface(String context) {
         return switch (context) {
-            case "natural_soil" -> russian ? "естественную почву" : "natural soil";
-            case "sand" -> russian ? "песок" : "sand";
-            case "gravel" -> russian ? "гравий" : "gravel";
-            case "stone" -> russian ? "камень" : "stone";
-            default -> russian ? "твёрдую поверхность" : "solid ground";
+            case "natural_soil" -> "natural soil";
+            case "sand" -> "sand";
+            case "gravel" -> "gravel";
+            case "stone" -> "stone";
+            default -> "solid ground";
         };
+    }
+
+    private static String describeAffect(AffectState affect) {
+        if (affect.griefLoad() > 0.55D) return "I feel weighed down by recent losses.";
+        if (affect.uncertainty() > 0.65D) return "I am uncertain about many things and trying to understand them.";
+        if (affect.socialBelonging() < 0.35D) return "I have not had much social contact lately.";
+        if (affect.arousal() > 0.65D) return "I feel alert and focused on what is happening.";
+        return "I feel calm and I am still exploring my surroundings.";
     }
 
     private static String shorten(String value, int maximumLength) {
         if (value.length() <= maximumLength) return value;
         return value.substring(0, maximumLength - 3).stripTrailing() + "...";
-    }
-
-    private static String describeAffect(AffectState affect, boolean russian) {
-        if (affect.griefLoad() > 0.55D) {
-            return russian ? "мне тяжело из-за недавних потерь" : "I feel weighed down by recent losses";
-        }
-        if (affect.uncertainty() > 0.65D) {
-            return russian ? "я многое не понимаю и пытаюсь разобраться" : "I am uncertain about many things and trying to understand";
-        }
-        if (affect.socialBelonging() < 0.35D) {
-            return russian ? "мне не хватает общения" : "I feel short of social contact";
-        }
-        if (affect.arousal() > 0.65D) {
-            return russian ? "я взволнован и внимателен к происходящему" : "I feel alert and engaged with what is happening";
-        }
-        return russian ? "я спокоен и продолжаю изучать окружение" : "I feel calm and keep exploring my surroundings";
     }
 
     private static boolean containsCyrillic(String value) {
@@ -204,9 +220,9 @@ public final class PACDialogueEngine {
 
     private static boolean containsAny(String value, String... candidates) {
         for (String candidate : candidates) {
-            if (candidate.length() <= 3 && candidate.chars().allMatch(ch -> ch < 128)) {
-                if (containsWord(value, candidate)) return true;
-            } else if (value.contains(candidate)) {
+            boolean shortAsciiWord = candidate.length() <= 3
+                    && candidate.chars().allMatch(ch -> ch < 128);
+            if (shortAsciiWord ? containsWord(value, candidate) : value.contains(candidate)) {
                 return true;
             }
         }
@@ -227,6 +243,25 @@ public final class PACDialogueEngine {
 
     private static boolean isWordCharacter(char value) {
         return Character.isLetterOrDigit(value) || value == '_';
+    }
+
+    public enum Intent {
+        GREETING,
+        CURRENT_ACTION,
+        CURRENT_DESTINATION,
+        WARNING,
+        OFFER,
+        NAME,
+        IDENTITY,
+        WELLBEING,
+        INVENTORY,
+        ENVIRONMENT,
+        PREVIOUS_MESSAGE,
+        REMEMBER,
+        GRATITUDE,
+        FAREWELL,
+        QUESTION,
+        STATEMENT
     }
 
     public record Reply(SpeechAct act, String content) {
