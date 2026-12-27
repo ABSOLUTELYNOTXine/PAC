@@ -39,14 +39,11 @@ public final class PACCommands {
         }
 
         ServerLevel level = player.serverLevel();
-        int existing = level.getEntitiesOfClass(
-                PACSubjectEntity.class,
-                player.getBoundingBox().inflate(EXISTING_SEARCH_RADIUS)
-        ).size();
-        int missing = Math.max(0, TRIBE_SIZE - existing);
-        if (missing == 0) {
+        PACTribeData tribe = PACTribeData.get(player.getServer());
+        int existing = tribe.memberCount();
+        if (existing >= TRIBE_SIZE) {
             context.getSource().sendSuccess(
-                    () -> Component.literal("The five PAC subjects already exist nearby."), false);
+                    () -> Component.literal("The initial five PAC subjects are already registered in this world."), false);
             return TRIBE_SIZE;
         }
 
@@ -64,16 +61,16 @@ public final class PACCommands {
             subject.moveTo(x, player.getY(), z, yaw, 0.0F);
             subject.setYHeadRot(yaw);
             subject.setYBodyRot(yaw);
-            if (level.noCollision(subject) && level.addFreshEntity(subject)) {
+            if (level.noCollision(subject) && level.addFreshEntity(subject)
+                    && tribe.addMember(subject.getUUID())) {
                 spawned++;
             }
         }
 
-        int total = existing + spawned;
-        int finalTotal = total;
+        int finalTotal = tribe.memberCount();
         context.getSource().sendSuccess(
                 () -> Component.literal("PAC tribe: " + finalTotal + "/" + TRIBE_SIZE
-                        + " subjects present. They record only players inside their 80-degree view and line of sight."),
+                        + " persistent members registered for this world. Subjects record only players inside their 80-degree view and line of sight."),
                 false
         );
         return spawned;
