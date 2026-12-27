@@ -29,6 +29,13 @@ public final class GlobalWorkspace {
         trim();
     }
 
+    public synchronized void restore(WorkspaceEntry entry) {
+        if (entry != null && entry.concept() != null && !entry.concept().isBlank()) {
+            active.put(entry.concept(), entry);
+            trim();
+        }
+    }
+
     public synchronized void advance(double elapsedSeconds) {
         if (elapsedSeconds <= 0.0) return;
         double retention = Math.exp(-Math.log(2.0) * elapsedSeconds / 12.0);

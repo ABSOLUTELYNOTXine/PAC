@@ -1,6 +1,12 @@
 package com.absolutelynotxine.pac.core;
 
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -69,11 +75,126 @@ public final class PACMind {
                 workspace.snapshot());
     }
 
-    public synchronized void markDeceased() {
-        alive = false;
-    }
+    public synchronized void markDeceased() { alive = false; }
 
     public UUID subjectId() { return subjectId; }
+
+    /** Serializes the individual's own continuing state into Minecraft NBT. */
+    public synchronized CompoundTag save() {
+        CompoundTag root = new CompoundTag();
+        root.putUUID("subjectId", subjectId);
+        root.putBoolean("alive", alive);
+
+        CompoundTag affectTag = new CompoundTag();
+        affectTag.putDouble("valence", affect.valence());
+        affectTag.putDouble("arousal", affect.arousal());
+        affectTag.putDouble("socialBelonging", affect.socialBelonging());
+        affectTag.putDouble("griefLoad", affect.griefLoad());
+        affectTag.putDouble("uncertainty", affect.uncertainty());
+        root.put("affect", affectTag);
+
+        ListTag episodeList = new ListTag();
+        for (Experience experience : memory.snapshot()) {
+            CompoundTag item = new CompoundTag();
+            item.putLong("occurredAt", experience.occurredAt());
+            item.putString("kind", experience.kind().name());
+            item.putString("concept", experience.concept());
+            if (experience.relatedSubject() != null) {
+                item.putUUID("relatedSubject", experience.relatedSubject());
+            }
+            CompoundTag evidence = new CompoundTag();
+            experience.evidence().forEach(evidence::putDouble);
+            item.put("evidence", evidence);
+            episodeList.add(item);
+        }
+        root.put("episodes", episodeList);
+
+        ListTag relationshipList = new ListTag();
+        socialModel.snapshot().forEach((other, relation) -> {
+            CompoundTag item = new CompoundTag();
+            item.putUUID("other", other);
+            item.putDouble("familiarity", relation.familiarity());
+            item.putDouble("bond", relation.bond());
+            item.putDouble("trust", relation.trust());
+            item.putLong("sharedEpisodes", relation.sharedEpisodes());
+            item.putLong("lastContactAt", relation.lastContactAt());
+            item.putBoolean("deceased", relation.deceased());
+            relationshipList.add(item);
+        });
+        root.put("relationships", relationshipList);
+
+        ListTag workspaceList = new ListTag();
+        for (WorkspaceEntry entry : workspace.snapshot()) {
+            CompoundTag item = new CompoundTag();
+            item.putString("concept", entry.concept());
+            item.putString("source", entry.source().name());
+            item.putDouble("activation", entry.activation());
+            item.putLong("lastUpdated", entry.lastUpdated());
+            workspaceList.add(item);
+        }
+        root.put("workspace", workspaceList);
+        return root;
+    }
+
+    /** Restores a subject without generating a new identity or a new biography. */
+    public static PACMind load(CompoundTag root) {
+        UUID id = root.hasUUID("subjectId") ? root.getUUID("subjectId") : UUID.randomUUID();
+        PACMemory memory = new PACMemory();
+        SocialModel social = new SocialModel();
+        GlobalWorkspace workspace = new GlobalWorkspace();
+
+        CompoundTag affectTag = root.getCompound("affect");
+        AffectState affect = new AffectState(
+                affectTag.getDouble("valence"),
+                affectTag.getDouble("arousal"),
+                affectTag.getDouble("socialBelonging"),
+                affectTag.getDouble("griefLoad"),
+                affectTag.getDouble("uncertainty")
+        );
+
+        ListTag episodes = root.getList("episodes", Tag.TAG_COMPOUND);
+        for (int i = 0; i < episodes.size(); i++) {
+            CompoundTag item = episodes.getCompound(i);
+            Experience.Kind kind = parseKind(item.getString("kind"));
+            UUID related = item.hasUUID("relatedSubject") ? item.getUUID("relatedSubject") : null;
+            Map<String, Double> evidence = new HashMap<>();
+            CompoundTag evidenceTag = item.getCompound("evidence");
+            for (String key : evidenceTag.getAllKeys()) {
+                evidence.put(key, evidenceTag.getDouble(key));
+            }
+            memory.remember(new Experience(item.getLong("occurredAt"), kind,
+                    item.getString("concept"), related, evidence));
+        }
+
+        ListTag relationships = root.getList("relationships", Tag.TAG_COMPOUND);
+        for (int i = 0; i < relationships.size(); i++) {
+            CompoundTag item = relationships.getCompound(i);
+            if (!item.hasUUID("other")) continue;
+            social.restore(item.getUUID("other"), new Relationship(
+                    item.getDouble("familiarity"),
+                    item.getDouble("bond"),
+                    item.getDouble("trust"),
+                    item.getLong("sharedEpisodes"),
+                    item.getLong("lastContactAt"),
+                    item.getBoolean("deceased")
+            ));
+        }
+
+        ListTag workspaceItems = root.getList("workspace", Tag.TAG_COMPOUND);
+        for (int i = 0; i < workspaceItems.size(); i++) {
+            CompoundTag item = workspaceItems.getCompound(i);
+            workspace.restore(new WorkspaceEntry(
+                    item.getString("concept"),
+                    parseKind(item.getString("source")),
+                    item.getDouble("activation"),
+                    item.getLong("lastUpdated")
+            ));
+        }
+
+        PACMind restored = new PACMind(id, memory, social, workspace, affect);
+        restored.alive = !root.contains("alive") || root.getBoolean("alive");
+        return restored;
+    }
 
     private double salience(Experience experience) {
         double novelty = experience.evidence("novelty", 0.0);
@@ -82,6 +203,14 @@ public final class PACMind {
         double affectiveWeight = Math.abs(affect.valence()) * 0.15
                 + affect.arousal() * 0.10 + affect.griefLoad() * 0.10;
         return clamp(0.25 * personalRelevance + 0.35 * novelty + 0.30 * urgency + affectiveWeight);
+    }
+
+    private static Experience.Kind parseKind(String name) {
+        try {
+            return Experience.Kind.valueOf(name);
+        } catch (IllegalArgumentException exception) {
+            return Experience.Kind.PERCEPTION;
+        }
     }
 
     private static double clamp(double value) {

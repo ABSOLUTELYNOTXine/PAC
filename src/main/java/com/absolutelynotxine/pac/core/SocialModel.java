@@ -38,9 +38,15 @@ public final class SocialModel {
         return old.deceased() ? 0.0 : old.bond();
     }
 
-    public synchronized int knownRelationshipCount() {
-        return relationships.size();
+    public synchronized Map<UUID, Relationship> snapshot() {
+        return Map.copyOf(relationships);
     }
+
+    public synchronized void restore(UUID other, Relationship relationship) {
+        relationships.put(other, relationship);
+    }
+
+    public synchronized int knownRelationshipCount() { return relationships.size(); }
 
     public synchronized int livingKnownRelationshipCount() {
         return (int) relationships.values().stream().filter(r -> !r.deceased()).count();

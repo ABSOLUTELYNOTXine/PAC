@@ -31,6 +31,10 @@ public final class PACMemory {
         return List.copyOf(copy.subList(from, copy.size()));
     }
 
+    public synchronized List<Experience> snapshot() {
+        return List.copyOf(episodes);
+    }
+
     public synchronized long countRelated(UUID subjectId) {
         return episodes.stream().filter(e -> subjectId.equals(e.relatedSubject())).count();
     }
