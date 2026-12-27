@@ -147,6 +147,23 @@ class PACBrainStateDataTest {
     }
 
     @Test
+    void replacingRecurrentStateWithoutDiagnosticsClearsStaleAttentionMetrics() {
+        PACBrainStateData state = new PACBrainStateData();
+        float[] hidden = vector(PACBrainStateData.HIDDEN_SIZE, 0.001F);
+        float[] memory = vector(
+                PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE, 0.002F);
+        byte[] valid = new byte[PACBrainStateData.MEMORY_SLOTS];
+        state.commitInference(hidden, hidden, hidden, memory, memory, valid, 0,
+                0.8F, new float[]{0.1F, 0.2F, 0.3F, 0.4F});
+        assertTrue(state.hasDiagnostics());
+
+        state.replace(hidden, hidden, hidden, memory, memory, valid, 1);
+        assertFalse(state.hasDiagnostics());
+        assertEquals(0.0F, state.attentionSalience());
+        assertArrayEquals(new float[4], state.workspaceWeights());
+    }
+
+    @Test
     void malformedOptionalDiagnosticsDoNotDiscardValidRecurrentState() {
         PACBrainStateData state = new PACBrainStateData();
         float[] hidden = vector(PACBrainStateData.HIDDEN_SIZE, 0.001F);
