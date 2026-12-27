@@ -59,9 +59,14 @@ The Forge mod bundles the ONNX Runtime CPU Java dependency and native libraries.
 Copy the exported file `pac_brain_step.onnx` to `config/pac/pac_brain_step.onnx`, then run:
 - `/pac brain status`
 - `/pac brain load`
+- `/pac brain test`
 - `/pac brain unload`
 
-Loading is asynchronous, runs on one bounded CPU worker and validates the expected schema-v2 input/output names. An individual subject may have at most one in-flight step; its gate remains held until the returned state is committed or the stale result is explicitly discarded. Inference does not execute on the Minecraft server tick. The asynchronous API returns predictions and a private next-state bundle, but no current entity controller consumes those results yet.
+The Forge state container and loader currently support the exported default dimensions only: hidden size 128 and 32 associative-memory slots. The standard training workflow is fixed to this configuration.
+
+Loading is asynchronous, runs on one bounded CPU worker and validates every expected schema-v2 input/output node, tensor type and exact shape. The scalar uncertainty and salience outputs are checked as [1,1] tensors; the model's 128-feature prediction is checked separately. An individual subject may have at most one in-flight step; its gate remains held until the returned state is committed to the same live subject UUID on the server thread or the stale result is explicitly discarded. Inference does not execute on the Minecraft server tick.
+
+The `/pac brain test` command executes one zero-valued diagnostic step against a temporary UUID and discards the result. This proves that the loaded native session can execute and return valid tensors, but it does not modify a subject or test real perception. The asynchronous API returns predictions and a private next-state bundle, but no current entity controller consumes those results yet.
 
 A successful model load proves only that the native runtime can open the supplied ONNX file. It does not prove sensory grounding, language understanding, agency or consciousness.
 
