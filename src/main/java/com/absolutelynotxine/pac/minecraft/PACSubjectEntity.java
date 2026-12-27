@@ -92,6 +92,9 @@ public final class PACSubjectEntity extends PathfinderMob {
             return;
         }
 
+        // Seal last tick's motor commands and actual look rotation before the
+        // controller queues movement for the next simulation step.
+        brainAction.beginTick(this);
         mind.advance(0.05D, serverLevel.getGameTime());
         PACSpeechNetwork.drainInbox(this, mind);
 
