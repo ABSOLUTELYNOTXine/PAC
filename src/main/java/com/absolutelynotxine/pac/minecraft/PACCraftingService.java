@@ -7,10 +7,12 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.crafting.IShapedRecipe;
-import net.minecraftforge.common.crafting.SimpleCraftingContainer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -46,7 +48,7 @@ public final class PACCraftingService {
         }
 
         SimpleContainer inventory = subject.craftingInventoryContainer();
-        CraftingContainer grid = new SimpleCraftingContainer(2, 2);
+        CraftingContainer grid = new TransientCraftingContainer(new RecipeGridMenu(), 2, 2);
         int[] sourceSlots = new int[4];
         java.util.Arrays.fill(sourceSlots, -1);
 
@@ -165,7 +167,7 @@ public final class PACCraftingService {
             SimpleContainer inventory,
             int[] usedCounts,
             int[] sourceSlots,
-            CraftingGrid grid,
+            CraftingContainer grid,
             CraftingRecipe recipe,
             Level level,
             int[] attempts
@@ -224,6 +226,21 @@ public final class PACCraftingService {
             stack.shrink(moved);
         }
         return stack.isEmpty();
+    }
+
+    /**
+     * Recipe-only owner for TransientCraftingContainer. It has no slots and
+     * performs no gameplay actions; setChanged callbacks are intentionally inert.
+     */
+    private static final class RecipeGridMenu extends AbstractContainerMenu {
+        private RecipeGridMenu() {
+            super(null, -1);
+        }
+
+        @Override
+        public ItemStack quickMoveStack(Player player, int index) {
+            return ItemStack.EMPTY;
+        }
     }
 
     private record Placement(int gridIndex, Ingredient ingredient, int candidateCount) {
