@@ -55,9 +55,30 @@ public final class PACLanguageRuntime {
             new DaemonFactory(),
             new ThreadPoolExecutor.AbortPolicy()
     );
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(4))
-            .build();
+    private static volatile HttpClient HTTP = newHttpClient();
+
+    private static HttpClient newHttpClient() {
+        return HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(4))
+                .version(HttpClient.Version.HTTP_1_1)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    private static HttpResponse<String> sendWithReconnect(HttpRequest request)
+            throws IOException, InterruptedException {
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException firstFailure) {
+            HTTP = newHttpClient();
+            try {
+                return HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            } catch (IOException retryFailure) {
+                retryFailure.addSuppressed(firstFailure);
+                throw retryFailure;
+            }
+        }
+    }
 
     private PACLanguageRuntime() {
     }
@@ -154,8 +175,7 @@ public final class PACLanguageRuntime {
                 .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(payload), StandardCharsets.UTF_8))
                 .build();
         try {
-            HttpResponse<String> response = HTTP.send(
-                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = sendWithReconnect(request);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException(
                         "Local language server returned HTTP " + response.statusCode() + ".");
@@ -168,8 +188,9 @@ public final class PACLanguageRuntime {
             return sanitizeGeneratedText(generated);
         } catch (IOException exception) {
             throw new IllegalStateException(
-                    "Cannot reach the local PAC language model at " + current.endpoint()
-                            + ". Start llama.cpp with the PAC model script.", exception);
+                    "Local PAC language I/O failed at " + current.endpoint()
+                            + " (" + exception.getClass().getSimpleName() + "). "
+                            + "Check that llama.cpp is listening on 127.0.0.1:8080.", exception);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("PAC language generation was interrupted.", exception);
@@ -313,11 +334,21 @@ public final class PACLanguageRuntime {
         return subjectId != null && ACTIVE_SUBJECTS.containsKey(subjectId);
     }
 
+    public static CompletableFuture<String> testConnection() {
+        Prompt prompt = new Prompt(
+                "You are testing the local PAC conversational model transport. Reply with exactly PAC_OK and no other text.",
+                "Reply exactly PAC_OK. /no_think"
+        );
+        return submit(UUID.randomUUID(), prompt);
+    }
+
     public static String statusLine() {
         Settings current = settings();
         return "PAC language model: " + (current.enabled() ? "enabled" : "disabled")
                 + " | language=" + current.language()
                 + " | endpoint=" + current.endpoint()
+                + " | transport=HTTP/1.1"
+                + " | availability=not probed (run /pac language test)"
                 + " | active subjects=" + ACTIVE_SUBJECTS.size()
                 + " | queued requests=" + WORKER.getQueue().size();
     }

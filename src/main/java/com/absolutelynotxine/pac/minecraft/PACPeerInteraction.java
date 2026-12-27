@@ -31,7 +31,9 @@ public final class PACPeerInteraction {
 
     public static void tick(PACSubjectEntity subject, ServerLevel level) {
         if (subject == null || level == null || !subject.isAlive()
-                || subject.tickCount % DECISION_INTERVAL_TICKS != 0) {
+                || subject.tickCount % DECISION_INTERVAL_TICKS != 0
+                || subject.hasPendingConversationContact()
+                || PACLanguageRuntime.isSubjectBusy(subject.getUUID())) {
             return;
         }
 
@@ -72,8 +74,12 @@ public final class PACPeerInteraction {
         PACLanguageRuntime.generateInitiative(subject, peer).whenComplete((generated, failure) ->
                 level.getServer().execute(() -> {
                     if (failure != null) {
+                        long retryAt = retryAfterFailedGeneration(level.getGameTime());
+                        if (!subject.isRemoved()) subject.markPeerConversationAt(peerId, retryAt);
+                        if (!peer.isRemoved()) peer.markPeerConversationAt(subjectId, retryAt);
+                        LAST_GLOBAL_UTTERANCE.put(level, level.getGameTime());
                         LOGGER.warn("PAC proactive language generation failed for subject {}: {}",
-                                subjectId, rootMessage(failure));
+                                subjectId, rootMessage(failure), failure);
                         return;
                     }
                     if (generated == null || generated.isBlank()
@@ -135,8 +141,11 @@ public final class PACPeerInteraction {
         PACLanguageRuntime.generateInitiative(subject, playerId, playerName)
                 .whenComplete((generated, failure) -> level.getServer().execute(() -> {
                     if (failure != null) {
+                        subject.markPeerConversationAt(playerId,
+                                retryAfterFailedGeneration(level.getGameTime()));
+                        LAST_GLOBAL_UTTERANCE.put(level, level.getGameTime());
                         LOGGER.warn("PAC player-initiative generation failed for subject {}: {}",
-                                subjectId, rootMessage(failure));
+                                subjectId, rootMessage(failure), failure);
                         return;
                     }
                     if (generated == null || generated.isBlank()
@@ -159,14 +168,18 @@ public final class PACPeerInteraction {
                 }));
     }
 
+    private static long retryAfterFailedGeneration(long now) {
+        return Math.max(0L, now - PER_PEER_COOLDOWN_TICKS + GLOBAL_COOLDOWN_TICKS);
+    }
+
     private static String rootMessage(Throwable throwable) {
         Throwable current = throwable;
         while (current.getCause() != null && current.getCause() != current) {
             current = current.getCause();
         }
         String message = current.getMessage();
-        return message == null || message.isBlank()
-                ? current.getClass().getSimpleName() : message;
+        return current.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
     public static boolean shouldInitiate(UUID initiatorId, UUID recipientId) {

@@ -25,7 +25,7 @@ import org.apache.logging.log4j.Logger;
 /** Local voice transport with explicit addressee resolution and contact gating. */
 public final class PACSpeechNetwork {
     public static final double RANGE = 50.0D;
-    public static final double PLAYER_PERCEPTION_RANGE = 24.0D;
+    public static final double PLAYER_PERCEPTION_RANGE = 48.0D;
     public static final int MAX_PENDING_MESSAGES = 32;
     public static final long MAX_PENDING_MESSAGE_AGE_TICKS = 1200L;
     private static final long RESPONSE_COOLDOWN_TICKS = 50L;
@@ -120,9 +120,9 @@ public final class PACSpeechNetwork {
     }
 
     /**
-     * A player utterance is routed to exactly one currently visible subject:
-     * an explicitly named subject wins, otherwise the nearest mutual visual
-     * contact is selected. Distant subjects do not all receive the same line.
+     * A player utterance is routed to one subject that can hear it. An explicit
+     * name wins; otherwise the nearest audible subject is selected. Hearing only
+     * queues the message: close visual contact is still required before reply.
      */
     public static int receivePlayerChat(ServerPlayer player, String rawText) {
         if (player == null || player.isSpectator() || rawText == null || rawText.isBlank()
@@ -282,11 +282,18 @@ public final class PACSpeechNetwork {
         PACLanguageRuntime.generateReply(subject, heard).whenComplete((generated, failure) ->
                 level.getServer().execute(() -> {
                     if (failure != null) {
+                        long now = level.getGameTime();
+                        if (!subject.isRemoved() && subject.isAlive() && subject.level() == level
+                                && !isMessageExpired(now, heard.createdAt())) {
+                            // Preserve the utterance when the local model disconnects.
+                            // The ordinary response cooldown bounds retries.
+                            enqueue(subject, heard);
+                        }
                         long last = LAST_LANGUAGE_FAILURE_LOG.getOrDefault(subjectId, Long.MIN_VALUE);
                         if (last == Long.MIN_VALUE || requestedAt - last >= 200L) {
                             LAST_LANGUAGE_FAILURE_LOG.put(subjectId, requestedAt);
                             LOGGER.warn("PAC local language generation failed for subject {}: {}",
-                                    subjectId, rootMessage(failure));
+                                    subjectId, rootMessage(failure), failure);
                         }
                         return;
                     }
@@ -326,8 +333,8 @@ public final class PACSpeechNetwork {
             current = current.getCause();
         }
         String message = current.getMessage();
-        return message == null || message.isBlank()
-                ? current.getClass().getSimpleName() : message;
+        return current.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
     /** Small intent triage; not a general language-understanding model. */
@@ -344,8 +351,15 @@ public final class PACSpeechNetwork {
             return SpeechAct.WARNING;
         }
         if (containsAny(normalized, "держи", "на держи", "вот держи",
-                "take this", "here you go")) {
+                "это тебе", "держи подарок", "вот тебе",
+                "take this", "take it", "here you go", "this is for you",
+                "i brought you a gift", "i got you something")) {
             return SpeechAct.OFFER;
+        }
+        if (containsAny(normalized,
+                "come here", "come over here", "come to me", "come over",
+                "подойди", "иди сюда", "ко мне")) {
+            return SpeechAct.REQUEST;
         }
         if (containsAny(normalized, "привет", "здравств", "доброе утро",
                 "добрый день", "добрый вечер", "hello", "hey", "hi")) {
