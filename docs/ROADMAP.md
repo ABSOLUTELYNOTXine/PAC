@@ -53,8 +53,13 @@
 - [x] Separate action outcomes from randomized no-action control outcomes
 - [x] Persist action/control estimates independently for every subject
 - [x] Initial Russian/English lexical responses to greetings, identity and simple social prompts
+- [x] Report current action and coarse destination from the live motor intention
+- [x] Classify obvious offers and threat-like statements into distinct communication acts with different urgency
+- [ ] Ground threat assessment in perceived context and learn an appropriate protective response
 - [x] Arbitrate one nearby subject to answer instead of broadcasting duplicate replies
 - [x] UUID-addressed PAC-to-PAC greetings and one-response peer exchanges with pairwise cooldowns
+- [x] Perceive nearby PAC subjects as individuals and update each subject's own relationship model
+- [x] Update the sender's own social record after a directed peer utterance
 - [x] Retrieve earlier messages from the same speaker's personal autobiographical history
 - [x] Answer basic environment questions from recent personally perceived surface memories, never from hidden world state
 - [x] Derive curiosity and social-approach drives from individual uncertainty, affect, novelty and workspace attention
@@ -64,6 +69,16 @@
 - [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement and speech in a live Minecraft session
+
+## 0.34 — Limbo research dimension
+
+- [x] Infinite X/Z terrain generation without a barrier boundary
+- [x] Bedrock foundation from Y=0 through Y=69 and white-concrete floor at Y=70
+- [x] Thin, wavy white-concrete strands generated from absolute world coordinates
+- [x] Stable clear arrival pad above the Y=70 concrete floor (entity feet at Y=71)
+- [x] Migrate legacy chunks from the old low-altitude floor
+- [x] Protect every PAC subject in Limbo from ordinary damage; command-based removal remains available
+- [ ] Verify new-chunk generation, old-chunk migration and survival/command behaviour in a live client
 
 ## 0.4 — Player-equivalent subject body
 
@@ -83,8 +98,9 @@
 
 - [x] Individual social-contact records and relationship estimates
 - [x] Speaker-specific autobiographical recall for earlier chat messages
-- [ ] Perceive nearby PAC subjects as individuals, not just players
-- [ ] Enable subject-to-subject conversation and socially grounded message exchange
+- [x] Perceive nearby PAC subjects as individuals, not just players
+- [x] Enable directed subject-to-subject greetings and one-response exchanges
+- [ ] Develop compositional, memory-grounded multi-turn conversations
 - [ ] Represent other subjects and players through persistent, changing models
 - [ ] Learn social expectations from witnessed interactions and their outcomes
 - [ ] PAC-native language encoder and decoder
