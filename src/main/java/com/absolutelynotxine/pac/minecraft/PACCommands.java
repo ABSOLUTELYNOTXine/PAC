@@ -60,10 +60,15 @@ public final class PACCommands {
             subject.moveTo(x, player.getY(), z, yaw, 0.0F);
             subject.setYHeadRot(yaw);
             subject.setYBodyRot(yaw);
-            if (level.noCollision(subject) && level.addFreshEntity(subject)
-                    && tribe.addMember(subject.getUUID())) {
-                spawned++;
+            if (!level.noCollision(subject) || !level.addFreshEntity(subject)) {
+                subject.discard();
+                break;
             }
+            if (!tribe.addMember(subject.getUUID())) {
+                subject.discard();
+                break;
+            }
+            spawned++;
         }
 
         int finalTotal = tribe.memberCount();
