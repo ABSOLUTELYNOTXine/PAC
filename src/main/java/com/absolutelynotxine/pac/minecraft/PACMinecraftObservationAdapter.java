@@ -59,6 +59,19 @@ public final class PACMinecraftObservationAdapter {
         return observation;
     }
 
+    /**
+     * Returns the motor command that was executed to produce the latest body
+     * state. Call beside capture() on the same server-thread observation point.
+     */
+    public static float[] captureAction(PACSubjectEntity subject) {
+        if (subject == null || subject.level().isClientSide
+                || !(subject.level() instanceof ServerLevel level)
+                || !level.getServer().isSameThread()) {
+            throw new IllegalArgumentException("PAC motor action must be captured on its subject's server thread");
+        }
+        return subject.brainActionSnapshot();
+    }
+
     private static void writeBodyAndInventory(
             PACSubjectEntity subject,
             ServerLevel level,
