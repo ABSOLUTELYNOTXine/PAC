@@ -5,16 +5,28 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.ArrayList;
-import java.util.List;
-
-/** Persistent 36-slot main inventory for one PAC subject. */
+/** Persistent 36-slot main inventory owned by one PAC subject. */
 public final class PACInventory {
     public static final int SLOT_COUNT = 36;
+    private final PACSubjectEntity owner;
+    private final SimpleContainer slots;
 
-    private final SimpleContainer slots = new SimpleContainer(SLOT_COUNT);
+    public PACInventory(PACSubjectEntity owner) {
+        this.owner = owner;
+        this.slots = new SimpleContainer(SLOT_COUNT) {
+            @Override
+            public boolean stillValid(Player player) {
+                return PACInventory.this.owner != null
+                        && PACInventory.this.owner.isAlive()
+                        && !PACInventory.this.owner.isRemoved()
+                        && PACInventory.this.owner.level() == player.level()
+                        && PACInventory.this.owner.distanceToSqr(player) <= 64.0D;
+            }
+        };
+    }
 
     public boolean canAccept(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
@@ -56,9 +68,14 @@ public final class PACInventory {
         return slots.getItem(slot);
     }
 
+    /** The backing container is exposed only to the server-side subject menu. */
+    SimpleContainer container() {
+        return slots;
+    }
+
     /** Compact English, registry-based inventory summary for inspection and dialogue. */
     public String describeContents() {
-        List<String> visible = new ArrayList<>();
+        java.util.List<String> visible = new java.util.ArrayList<>();
         int additional = 0;
         for (int slot = 0; slot < SLOT_COUNT; slot++) {
             ItemStack stack = slots.getItem(slot);
@@ -94,7 +111,7 @@ public final class PACInventory {
         for (int index = 0; index < list.size(); index++) {
             CompoundTag itemTag = list.getCompound(index);
             int slot = Byte.toUnsignedInt(itemTag.getByte("Slot"));
-            if (slot >= 0 && slot < SLOT_COUNT) {
+            if (slot < SLOT_COUNT) {
                 slots.setItem(slot, ItemStack.of(itemTag));
             }
         }
