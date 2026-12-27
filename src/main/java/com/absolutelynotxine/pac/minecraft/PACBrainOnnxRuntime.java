@@ -167,8 +167,12 @@ public final class PACBrainOnnxRuntime {
         }
 
         CompletableFuture<StepResult> future = enqueue(
-                () -> runStepBlocking(observationCopy, actionCopy, stateCopy));
-        future.whenComplete((ignored, failure) -> subjectsInFlight.remove(subjectId));
+                () -> runStepBlocking(subjectId, observationCopy, actionCopy, stateCopy));
+        future.whenComplete((result, failure) -> {
+            // A successful result retains the per-subject gate until its state is
+            // committed (or discarded) on the Minecraft server thread.
+            if (failure != null) subjectsInFlight.remove(subjectId);
+        });
         return future;
     }
 
@@ -256,6 +260,7 @@ public final class PACBrainOnnxRuntime {
     }
 
     private StepResult runStepBlocking(
+            UUID subjectId,
             float[] observation,
             float[] action,
             PACBrainStateData.Snapshot state
@@ -319,6 +324,7 @@ public final class PACBrainOnnxRuntime {
                 int nextCursor = readCursorOutput(outputs);
 
                 return new StepResult(
+                        this, subjectId,
                         predictedObservation, predictedLogVariance, salience, workspace, modality,
                         nextSelf, nextWorld, nextRecurrent, nextKeys, nextValues, nextValid, nextCursor
                 );
@@ -500,6 +506,9 @@ public final class PACBrainOnnxRuntime {
     }
 
     public static final class StepResult {
+        private final PACBrainOnnxRuntime owner;
+        private final UUID subjectId;
+        private final AtomicBoolean completed = new AtomicBoolean(false);
         private final float[] predictedObservation;
         private final float[] predictedLogVariance;
         private final float[] attentionSalience;
@@ -514,6 +523,8 @@ public final class PACBrainOnnxRuntime {
         private final int nextMemoryCursor;
 
         private StepResult(
+                PACBrainOnnxRuntime owner,
+                UUID subjectId,
                 float[] predictedObservation,
                 float[] predictedLogVariance,
                 float[] attentionSalience,
@@ -527,6 +538,8 @@ public final class PACBrainOnnxRuntime {
                 byte[] nextMemoryValid,
                 int nextMemoryCursor
         ) {
+            this.owner = owner;
+            this.subjectId = subjectId;
             this.predictedObservation = predictedObservation.clone();
             this.predictedLogVariance = predictedLogVariance.clone();
             this.attentionSalience = attentionSalience.clone();
@@ -549,10 +562,26 @@ public final class PACBrainOnnxRuntime {
 
         /** Call on the Minecraft server thread after re-validating the subject UUID. */
         public void commitTo(PACBrainStateData state) {
-            state.replace(
-                    nextSelfState, nextWorldState, nextRecurrentState,
-                    nextMemoryKeys, nextMemoryValues, nextMemoryValid, nextMemoryCursor
-            );
+            if (state == null) throw new IllegalArgumentException("PACBrain state is required");
+            try {
+                state.replace(
+                        nextSelfState, nextWorldState, nextRecurrentState,
+                        nextMemoryKeys, nextMemoryValues, nextMemoryValid, nextMemoryCursor
+                );
+            } finally {
+                releaseSubjectGate();
+            }
+        }
+
+        /** Call when the subject was removed or the result became stale before it could be committed. */
+        public void discard() {
+            releaseSubjectGate();
+        }
+
+        private void releaseSubjectGate() {
+            if (completed.compareAndSet(false, true)) {
+                owner.subjectsInFlight.remove(subjectId);
+            }
         }
     }
 
