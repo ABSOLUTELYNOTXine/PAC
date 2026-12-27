@@ -252,6 +252,22 @@ public final class PACSubjectEntity extends PathfinderMob {
         return inventory.canAccept(stack);
     }
 
+    public void selectHotbarSlot(int slot) {
+        inventory.selectHotbarSlot(slot);
+    }
+
+    public int selectedHotbarSlot() {
+        return inventory.selectedHotbarSlot();
+    }
+
+    public ItemStack selectedHotbarItem() {
+        return inventory.selectedStack();
+    }
+
+    public ItemStack offhandItem() {
+        return inventory.offhandStack();
+    }
+
     /** Takes only a currently visible item when the body has physically reached it. */
     public boolean pickUpVisibleItem(ItemEntity itemEntity) {
         if (level().isClientSide || itemEntity == null || itemEntity.isRemoved()
@@ -348,7 +364,7 @@ public final class PACSubjectEntity extends PathfinderMob {
                             + " | known contacts: " + state.knownRelationships()
                             + " | learned action contexts: " + mind.learnedActionContexts()
                             + " | control contexts: " + mind.learnedControlContexts()
-                            + " | inventory: " + inventoryOccupiedSlots() + "/36 slots, "
+                            + " | inventory: " + inventoryOccupiedSlots() + "/41 slots, hotbar=" + (selectedHotbarSlot() + 1) + ", "
                             + inventoryItemCount() + " items"
                             + " | carrying: " + inventory.describeContents()
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
@@ -360,8 +376,8 @@ public final class PACSubjectEntity extends PathfinderMob {
 
         serverPlayer.openMenu(new SimpleMenuProvider(
                 (containerId, playerInventory, menuPlayer) ->
-                        new ChestMenu(MenuType.GENERIC_9x4, containerId,
-                                playerInventory, inventory.container(), 4),
+                        new ChestMenu(MenuType.GENERIC_9x5, containerId,
+                                playerInventory, inventory.container(), 5),
                 Component.literal(getDisplayName().getString() + "'s Inventory")
         ));
         return InteractionResult.CONSUME;

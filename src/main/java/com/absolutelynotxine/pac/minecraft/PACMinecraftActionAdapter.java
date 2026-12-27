@@ -10,8 +10,10 @@ import net.minecraft.util.Mth;
  * entity tick. The target is then projected into the subject's actual updated
  * head-yaw basis, matching PAC Lab's order: rotate first, move second.
  *
- * Turn/look are measured from actual rotation delta. Jump, mine, place, use
- * and hotbar actions have no direct body commands yet and remain zero.
+ * Turn/look are measured from actual rotation delta. The current selected
+ * slot is encoded in the first three one-hot hotbar channels, but PACBrain
+ * does not yet choose or apply a new selection. Jump, mine, place and use
+ * actions have no direct body commands and remain zero.
  */
 public final class PACMinecraftActionAdapter {
     public static final int ACTION_SIZE = 12;
@@ -75,6 +77,8 @@ public final class PACMinecraftActionAdapter {
             return;
         }
         beginTick(subject.getYHeadRot(), subject.getXRot());
+        int hotbarChannel = hotbarActionChannel(subject.selectedHotbarSlot());
+        if (hotbarChannel >= 0) executedAction[hotbarChannel] = 1.0F;
     }
 
     /** Pure rotation-input boundary, package-visible for deterministic tests. */
@@ -156,6 +160,11 @@ public final class PACMinecraftActionAdapter {
         double strafe = Math.cos(yaw) * directionX + Math.sin(yaw) * directionZ;
         action[0] = Mth.clamp((float) forward, -1.0F, 1.0F);
         action[1] = Mth.clamp((float) strafe, -1.0F, 1.0F);
+    }
+
+    /** Schema-v2 has only three one-hot hotbar channels; later slots await schema v3. */
+    static int hotbarActionChannel(int selectedSlot) {
+        return selectedSlot >= 0 && selectedSlot < 3 ? 8 + selectedSlot : -1;
     }
 
     /** Encodes an executed Minecraft head-yaw change into PAC Lab's turn channel. */

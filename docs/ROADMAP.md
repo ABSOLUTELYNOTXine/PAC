@@ -110,6 +110,11 @@
 - [x] Drive limb cadence from actual travel distance so walking and sprinting animate at different real rates
 - [ ] Individual persistent skins and appearance variation
 - [x] Persistent 36-slot main inventory and item-stack merging
+- [x] Nine-slot hotbar with per-subject selected-slot persistence and mainhand mirroring
+- [x] Four armour slots and offhand slot mirrored to vanilla LivingEntity equipment
+- [x] Expanded 9x5 inventory menu exposing all 41 functional storage/equipment slots
+- [ ] PACBrain action-schema v3 for selecting all nine hotbar slots and using offhand directly
+- [ ] Real 2x2 crafting grid, recipe evaluation and result collection
 - [x] Expose carried item summaries in subject inspection and inventory dialogue
 - [x] Collect only currently perceived item entities after physically approaching them
 - [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session

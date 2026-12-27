@@ -109,9 +109,9 @@ public final class PACMinecraftObservationAdapter {
             observation[13 + material] =
                     clamp(subject.inventoryMaterialCount(material) / 64.0F, 0.0F, 1.0F);
         }
-        // The first motor adapter has no hotbar-selection action yet. The PAC
-        // inventory has no selected slot, so preserve the trained default slot 0.
-        observation[16] = -1.0F;
+        // Schema-v2 learned a three-choice hotbar code. The live body now has
+        // all nine slots; map the selected index continuously across [-1, 1].
+        observation[16] = clamp((subject.selectedHotbarSlot() / 8.0F) * 2.0F - 1.0F, -1.0F, 1.0F);
     }
 
     private static void writeVisualRays(
@@ -181,7 +181,7 @@ public final class PACMinecraftObservationAdapter {
             observation[116] = isOre(state) ? 1.0F : 0.0F;
         }
 
-        // The first Minecraft action adapter does not yet implement mining,
+        // The Minecraft action adapter does not yet implement mining,
         // placing or item-use actions. Those event channels remain zero until
         // actual body actions exist, rather than reporting imaginary successes.
         observation[117] = 0.0F;
