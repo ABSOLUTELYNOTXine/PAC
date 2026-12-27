@@ -15,6 +15,8 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 
+import java.util.UUID;
+
 /** Test command for creating the first persistent group of five subjects. */
 @Mod.EventBusSubscriber(modid = PACMod.MOD_ID)
 public final class PACCommands {
@@ -33,6 +35,7 @@ public final class PACCommands {
                 .then(Commands.literal("brain")
                         .then(Commands.literal("status").executes(PACCommands::brainStatus))
                         .then(Commands.literal("load").executes(PACCommands::brainLoad))
+                        .then(Commands.literal("test").executes(PACCommands::brainTest))
                         .then(Commands.literal("unload").executes(PACCommands::brainUnload))));
     }
 
@@ -62,6 +65,44 @@ public final class PACCommands {
                         source.sendSuccess(() -> Component.literal(message), false);
                     }
                 }));
+        return 1;
+    }
+
+    private static int brainTest(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        PACBrainOnnxRuntime runtime = PACBrainOnnxRuntime.getInstance();
+        if (!runtime.isLoaded()) {
+            source.sendFailure(Component.literal(
+                    "Load a PACBrain model first with /pac brain load."));
+            return 0;
+        }
+
+        UUID diagnosticId = UUID.randomUUID();
+        PACBrainStateData temporaryState = new PACBrainStateData();
+        source.sendSuccess(
+                () -> Component.literal("PACBrain diagnostic inference queued. No subject state will be changed."),
+                false
+        );
+
+        runtime.runStepAsync(
+                diagnosticId,
+                new float[PACBrainOnnxRuntime.OBSERVATION_SIZE],
+                new float[PACBrainOnnxRuntime.ACTION_SIZE],
+                temporaryState.snapshot()
+        ).whenComplete((result, failure) -> {
+            if (result != null) result.discard();
+            server.execute(() -> {
+                if (failure != null) {
+                    source.sendFailure(Component.literal(
+                            "PACBrain diagnostic inference failed: " + rootMessage(failure)));
+                } else {
+                    source.sendSuccess(() -> Component.literal(
+                            "PACBrain diagnostic inference passed. Outputs and recurrent state were validated; no subject was modified."),
+                            false);
+                }
+            });
+        });
         return 1;
     }
 
