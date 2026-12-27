@@ -2,6 +2,7 @@ package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.PACMind;
+import com.absolutelynotxine.pac.core.PACReasoningCore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -217,6 +218,9 @@ public final class PACSubjectEntity extends PathfinderMob {
                         "urgency", 0.05D
                 )
         ));
+        mind.recordWorldRelation(
+                "surface:" + supportPosition.asLong(), "has_material", context,
+                true, 0.94D, "direct_visual_ray", now);
 
         lastSeenSurfaces.remove(positionKey);
         lastSeenSurfaces.put(positionKey, new SeenSurface(context, now));
@@ -468,6 +472,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         }
         if (serverPlayer.isShiftKeyDown()) {
             PACMind.MindSnapshot state = mind.snapshot();
+            PACReasoningCore.ReasoningSnapshot cognition = mind.reasoningCore().snapshot();
             String brainDiagnostics = brainState.hasDiagnostics()
                     ? " | PACBrain memory: " + brainState.occupiedMemorySlots() + "/32"
                     + " | salience: " + String.format(java.util.Locale.ROOT, "%.3f",
@@ -478,6 +483,9 @@ public final class PACSubjectEntity extends PathfinderMob {
             serverPlayer.displayClientMessage(Component.literal(
                     getDisplayName().getString()
                             + " | memories: " + state.autobiographicalEpisodeCount()
+                            + " | beliefs: " + cognition.beliefCount()
+                            + " | hypotheses: " + cognition.hypothesisCount()
+                            + " | active cognitive goals: " + cognition.activeGoalCount()
                             + " | known contacts: " + state.knownRelationships()
                             + " | learned action contexts: " + mind.learnedActionContexts()
                             + " | control contexts: " + mind.learnedControlContexts()
