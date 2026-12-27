@@ -28,6 +28,15 @@ minecraft {
 repositories { mavenCentral() }
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
+
+    // ONNX Runtime is used only by the optional, explicitly loaded PACBrain service.
+    // minecraftLibrary supplies compile-time classes for ForgeGradle 6.
+    // Jar-in-Jar makes the CPU runtime and its native libraries available in a clean client.
+    minecraftLibrary 'com.microsoft.onnxruntime:onnxruntime:1.32.0'
+    jarJar(runtimeOnly('com.microsoft.onnxruntime:onnxruntime:1.32.0')) {
+        jarJar.ranged(it, '[1.32.0,1.33.0)')
+    }
+
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
