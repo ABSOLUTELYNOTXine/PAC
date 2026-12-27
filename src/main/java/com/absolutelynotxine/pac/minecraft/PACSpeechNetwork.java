@@ -34,12 +34,23 @@ public final class PACSpeechNetwork {
                 || !speaker.getUUID().equals(message.speakerId())) {
             return 0;
         }
+        double warmth = switch (message.act()) {
+            case GREETING, OFFER -> 0.65D;
+            case FAREWELL -> 0.55D;
+            case WARNING, DISAGREEMENT -> 0.35D;
+            default -> 0.50D;
+        };
         mind.experience(new Experience(
                 message.createdAt(),
                 Experience.Kind.COMMUNICATION,
                 "SPOKE " + message.act().name() + ": " + message.content(),
-                null,
-                Map.of("personal_relevance", 0.7D, "novelty", 0.1D)
+                message.recipientId(),
+                Map.of(
+                        "personal_relevance", 0.7D,
+                        "novelty", 0.1D,
+                        "warmth", warmth,
+                        "reliability", 0.5D
+                )
         ));
         return speak(level, speaker, message);
     }

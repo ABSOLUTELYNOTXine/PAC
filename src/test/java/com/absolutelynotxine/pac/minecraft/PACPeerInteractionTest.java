@@ -18,6 +18,14 @@ class PACPeerInteractionTest {
     }
 
     @Test
+    void eachPeerPairCanBeRetriedOnlyAfterItsCooldown() {
+        assertTrue(PACPeerInteraction.cooldownElapsed(0L, 0L));
+        assertFalse(PACPeerInteraction.cooldownElapsed(1599L, 1000L));
+        assertTrue(PACPeerInteraction.cooldownElapsed(1600L, 1000L));
+        assertFalse(PACPeerInteraction.cooldownElapsed(900L, 1000L));
+    }
+
+    @Test
     void missingIdentityCannotInitiateAConversation() {
         UUID known = UUID.randomUUID();
         assertFalse(PACPeerInteraction.shouldInitiate(null, known));

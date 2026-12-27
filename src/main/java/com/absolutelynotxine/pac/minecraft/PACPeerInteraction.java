@@ -34,7 +34,7 @@ public final class PACPeerInteraction {
 
         long now = level.getGameTime();
         long previous = subject.lastPeerConversationAt(peer.getUUID());
-        if (previous > 0L && now - previous < PER_PEER_COOLDOWN_TICKS) {
+        if (!cooldownElapsed(now, previous)) {
             return;
         }
 
@@ -62,6 +62,10 @@ public final class PACPeerInteraction {
                 && initiatorId.compareTo(recipientId) < 0;
     }
 
+    public static boolean cooldownElapsed(long now, long previous) {
+        return previous <= 0L || (now >= previous && now - previous >= PER_PEER_COOLDOWN_TICKS);
+    }
+
     private static PACSubjectEntity nearestAudiblePeer(PACSubjectEntity subject, ServerLevel level) {
         AABB area = subject.getBoundingBox().inflate(SPEECH_RADIUS);
         PACSubjectEntity nearest = null;
@@ -71,6 +75,8 @@ public final class PACPeerInteraction {
                 area,
                 other -> other != subject && other.isAlive() && !other.isRemoved()
                         && shouldInitiate(subject.getUUID(), other.getUUID())
+                        && cooldownElapsed(level.getGameTime(),
+                        subject.lastPeerConversationAt(other.getUUID()))
         )) {
             double distance = subject.distanceToSqr(candidate);
             if (distance > SPEECH_RADIUS * SPEECH_RADIUS) continue;
