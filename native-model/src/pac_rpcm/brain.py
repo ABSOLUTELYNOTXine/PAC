@@ -15,7 +15,7 @@ class PACBrainConfig:
 
     def __post_init__(self) -> None:
         if self.observation_size != 128 or self.action_size != 12:
-            raise ValueError("PAC sensory schema v1 is fixed at 128 observations and 12 actions")
+            raise ValueError("PAC Lab sensory schema v2 is fixed at 128 observations and 12 actions")
         if self.hidden_size < 16 or self.memory_slots < 2:
             raise ValueError("hidden_size must be >=16 and memory_slots >=2")
         if self.memory_temperature <= 0 or self.workspace_temperature <= 0:
