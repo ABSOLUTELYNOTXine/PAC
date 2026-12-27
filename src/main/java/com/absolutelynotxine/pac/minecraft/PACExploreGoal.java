@@ -7,7 +7,6 @@ import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -107,10 +106,16 @@ public final class PACExploreGoal extends Goal {
                 for (double sampleDistance : SAMPLE_DISTANCES) {
                     if (sampleDistance >= visibleDistance) continue;
                     Vec3 sample = eye.add(direction.scale(sampleDistance));
-                    BlockPos column = BlockPos.containing(sample.x, 0.0D, sample.z);
-                    BlockPos feet = subject.level().getHeightmapPos(
-                            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column
-                    );
+                    Vec3 groundScanEnd = sample.add(0.0D, -VISUAL_RANGE, 0.0D);
+                    BlockHitResult groundHit = subject.level().clip(new ClipContext(
+                            sample, groundScanEnd, ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE, subject
+                    ));
+                    if (groundHit.getType() != HitResult.Type.BLOCK
+                            || groundHit.getDirection() != net.minecraft.core.Direction.UP) {
+                        continue;
+                    }
+                    BlockPos feet = groundHit.getBlockPos().above();
                     Vec3 targetPoint = new Vec3(
                             feet.getX() + 0.5D, feet.getY() + 0.05D, feet.getZ() + 0.5D
                     );
