@@ -10,17 +10,18 @@ PAC is an experimental Minecraft-based environment for studying persistent, soci
 - Java 17
 - Five-subject first tribe
 - Player-equivalent humanoid body and inventory
-- Strict 80-degree visual field and visible-target-only interaction
+- Strict 80-degree visual field and central-reticle interactions
 - Individual persistent cognition and autobiographical memory
 - Local speech transport and private speech perception memory
 - Irreversible end of living-world life with active continuity in a bounded Limbo dimension
+- A PAC-native trainable recurrent predictive model, developed from scratch
 
-## Scientific boundary
+## Important implementation truth
 
-The project investigates mechanisms potentially relevant to consciousness: recurrent integration, self/world modelling, autobiographical memory, attention, affect, prediction and social cognition. These mechanisms do not by themselves prove subjective experience. PAC must be evaluated through transparent internal diagnostics and falsifiable behavioural tests; convincing dialogue is not evidence of consciousness.
+The current Java cognition is a hand-written prototype scaffold, not a trained neural network and not a language model. The native model architecture is being designed separately. The project does not claim that any existing mechanism proves subjective experience.
 
 ## First prototype scope
 
-The current code is only a cognitive substrate and initial communication/lifecycle contracts. Player-equivalent body, strict visual grounding, Limbo generation and autonomous language are specified but not yet implemented.
+The current code contains a cognitive-state scaffold, local communication, central reticle targeting primitives, and an initial finite Limbo floor/bounds/layout generator. Player-equivalent body integration, actual crafting, complete sensory grounding and autonomous language are not yet complete.
 
-See [docs/FOUNDATION.md](docs/FOUNDATION.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BODY_PERCEPTION_AND_ACTION.md](docs/BODY_PERCEPTION_AND_ACTION.md), [docs/LIMBO_WORLD.md](docs/LIMBO_WORLD.md), [docs/GRIEF_AND_LOSS.md](docs/GRIEF_AND_LOSS.md), [docs/COMMUNICATION.md](docs/COMMUNICATION.md), and [docs/ROADMAP.md](docs/ROADMAP.md).
+See [docs/FOUNDATION.md](docs/FOUNDATION.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PAC_NATIVE_MODEL.md](docs/PAC_NATIVE_MODEL.md), [docs/BODY_PERCEPTION_AND_ACTION.md](docs/BODY_PERCEPTION_AND_ACTION.md), [docs/LIMBO_WORLD.md](docs/LIMBO_WORLD.md), [docs/GRIEF_AND_LOSS.md](docs/GRIEF_AND_LOSS.md), [docs/COMMUNICATION.md](docs/COMMUNICATION.md), and [docs/ROADMAP.md](docs/ROADMAP.md).

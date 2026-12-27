@@ -18,7 +18,9 @@ public final class PACDeathHandler {
         CompoundTag data = entity.getPersistentData();
         if (!data.getBoolean("pac_subject")
                 || data.getBoolean("pac_terminal_death")
-                || !(entity.level() instanceof ServerLevel currentLevel)) return;
+                || !(entity.level() instanceof ServerLevel currentLevel)) {
+            return;
+        }
 
         ServerLevel limbo = currentLevel.getServer().getLevel(PACDimensions.LIMBO);
         if (limbo == null) {
@@ -26,8 +28,6 @@ public final class PACDeathHandler {
             return;
         }
 
-        // Preserve a compact terminal record before the active shell is moved.
-        data.putBoolean("pac_terminal_death", true);
         data.putLong("pac_terminal_death_world_time", currentLevel.getGameTime());
         data.putString("pac_terminal_death_dimension", currentLevel.dimension().location().toString());
         data.putString("pac_terminal_death_cause", event.getSource().getMsgId());
@@ -35,13 +35,16 @@ public final class PACDeathHandler {
         data.putDouble("pac_terminal_death_y", entity.getY());
         data.putDouble("pac_terminal_death_z", entity.getZ());
 
-        event.setCanceled(true);
         entity.setHealth(1.0F);
         if (!PACDimensions.transferTerminalShell(entity, limbo)) {
-            data.putBoolean("pac_terminal_transfer_failed", true);
-            entity.setInvulnerable(true);
-            entity.setNoGravity(true);
-            LOGGER.error("Could not transfer terminal PAC subject {} to Limbo", entity.getUUID());
+            LOGGER.error("Could not transfer terminal PAC subject {} to Limbo; allowing normal death",
+                    entity.getUUID());
+            data.putBoolean("pac_limbo_transfer_failed", true);
+            data.remove("pac_terminal_death");
+            data.remove("pac_limbo_resident");
+            return;
         }
+
+        event.setCanceled(true);
     }
 }

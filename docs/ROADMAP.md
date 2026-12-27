@@ -24,9 +24,12 @@
 
 ## 0.3 — Grounded perception and action
 
-- [ ] 80-degree visual cone anchored to head/look direction
-- [ ] Eye-position line-of-sight ray tests
-- [ ] Strict rule: world targets can be interacted with only while currently visible
+- [x] Pure 80-degree visual-cone geometry and unit tests
+- [x] Central reticle block ray and adjacent placement-cell calculation
+- [x] Central reticle entity targeting with block-occlusion check
+- [ ] Integrate reticle targeting with the subject body and real BlockItem placement validation
+- [ ] Eye-position line-of-sight tests for sensed entities and blocks
+- [ ] Strict rule: all world targets must be currently visible and centred before interaction
 - [ ] No hidden-entity enumeration or unseen world-state leakage into cognition
 - [ ] Hearing provides only a directional cue unless source is visually acquired
 - [ ] Local memory map from previously observed spaces; no omniscient pathfinding
@@ -34,21 +37,27 @@
 
 ## 0.4 — Limbo world
 
-- [ ] One bedrock layer beneath a white-concrete walking surface
-- [ ] Small bounded dimension, recommended initial boundary about 128 x 128
-- [ ] Compact connected liminal rooms and corridors
-- [ ] Deterministic generation with low chunk-generation cost
-- [ ] Limbo residents retain cognition and movement but cannot return to the living world
-- [ ] Local communication between Limbo residents
+- [x] One bedrock layer beneath a white-concrete walking surface
+- [x] Safe Limbo arrival position
+- [x] Server-side finite bounds and no-return travel guard
+- [x] Barrier-backed visible perimeter
+- [x] Deterministic central hall, side rooms and corridor loop for new chunks
+- [x] Limbo residents retain movement and local speech
+- [ ] Persistence and in-game transfer/movement tests
+- [ ] Verify lighting and chunk generation in a real world
 
-## 0.5 — Recurrent cognition
+## 0.5 — PAC Native Model
 
-- Build Self Model and World Model from subject-specific evidence.
-- Add predictive modelling, association and concept formation.
-- Connect perception, memory, affect, attention and social cognition recurrently.
-- Generate revisable intentions from current cognition without a library of hard-coded life goals.
+- [ ] Define RPCM tensor/state protocol and sensory/action schemas
+- [ ] Implement a minimal trainable recurrent predictive model from scratch
+- [ ] Train from controlled Minecraft action-observation sequences
+- [ ] Add prediction-error-driven attention and uncertainty calibration
+- [ ] Add subject-private recurrent state and personal adaptation
+- [ ] Add episodic memory retrieval and consolidation
+- [ ] Develop a separate PAC-native language faculty
+- [ ] Evaluate transfer to novel environments and interactions
 
-## 0.6 — Learning and cultural accumulation
+## 0.6 — Cultural accumulation
 
 - Discover tool affordances through grounded experiments.
 - Represent skills and practices as knowledge acquired through experience.

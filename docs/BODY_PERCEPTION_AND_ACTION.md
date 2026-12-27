@@ -21,12 +21,29 @@ The custom body must reproduce the relevant player contract rather than merely w
 
 The entity remains an autonomous subject with its own cognition; the body is not a fake player account.
 
+## Central reticle and block placement
+
+PAC has a player-equivalent centre reticle. It is not enough for a target to be somewhere in the 80-degree visual field.
+
+- The reticle is the centreline of the subject's current head/camera direction.
+- A server-side ray starts at the eye position and follows the look vector.
+- For blocks, the first outline hit is the only direct block target for that action.
+- For entities, a separate centre-ray entity test selects the first eligible entity that is not hidden behind a block.
+- A block hit supplies the exact block, face and hit location.
+- Placement is attempted in the adjacent cell across the hit face, using the selected BlockItem and the normal Minecraft placement context.
+- The held stack, replaceability, collision, support, orientation, reach and item rules must all be validated before a block is placed.
+- If the reticle hits air, a distant target, or an obstructed surface, there is no interaction target.
+- The system must never use a memorised or server-provided coordinate to place a block that is not currently under the reticle.
+
+Peripheral vision can notice a target, but the subject must turn and centre its aim before directly interacting with it. This applies to mining, container interaction, workstation use, and direct entity interaction.
+
+The current PACPerspective utility implements 80-degree cone geometry, central block/entity targeting primitives, and the adjacent placement-cell calculation. These are tested targeting primitives, not yet wired into a registered subject body or a complete inventory/placement pipeline.
+
 ## Human-paced action
 
 World actions have duration. The body must visibly perform the action and spend simulation time doing it.
 
 Action latency is variable and state-dependent, not a single fixed delay:
-
 - Familiar routine actions may be relatively quick.
 - Unfamiliar, multi-step or uncertain procedures take longer.
 - Crafting requires a sequence of real inventory/grid operations and a completion interval.
@@ -40,25 +57,18 @@ Deep cognition and language inference must never run synchronously on Minecraft'
 The initial visual field is an 80-degree cone centred on the subject's current head/look direction (40 degrees either side of the look vector). This is the subject's simulated vision, not a change to the human player's own FOV setting.
 
 A target is visually perceived only when all are true:
-
 1. It is inside the configured vision range.
 2. It is inside the 80-degree viewing cone.
 3. A line-of-sight ray test from the eye position reaches it without an opaque obstruction.
 4. The target is in the same dimension and currently available to the subject's senses.
 
-A world interaction can begin only against a currently visible target. This applies to mining, attacking, harvesting, opening a block container, using a workstation, picking a visible item up, or selecting a visible entity as an interaction target.
-
-The subject must turn its head/body to bring an off-axis target into view before interacting with it. No snap-targeting behind the subject.
+A world interaction can begin only against a currently visible target. A target in peripheral vision is known to be present but cannot be directly interacted with until the subject turns and centres its aim.
 
 ## No omniscient server leakage
 
 Minecraft's server necessarily has access to loaded world data for physics and collision. That information must not be passed directly into cognition.
 
-The cognitive system receives only a sensory packet built from the subject's simulated senses. It must not:
-- Enumerate all entities in a loaded chunk and expose them as known.
-- Query unseen chests, inventories, recipes in the world, or hidden block contents.
-- Use vanilla pathfinding as a source of omniscient map knowledge.
-- Select a target outside its current visual field simply because the server knows its coordinates.
+The cognitive system receives only a sensory packet built from the subject's simulated senses. It must not enumerate all entities in a loaded chunk, query unseen chests or hidden block contents, use vanilla pathfinding as omniscient map knowledge, or select a target merely because the server knows its coordinates.
 
 Collision is allowed to provide immediate physical feedback. Previously observed places may be remembered, but unobserved details remain unknown until seen or otherwise sensed. Hearing may produce a vague directional event, not exact visual information about the source.
 
