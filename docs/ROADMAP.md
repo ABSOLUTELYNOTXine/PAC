@@ -98,13 +98,13 @@
 - [x] Persistent 36-slot main inventory and item-stack merging
 - [x] Expose carried item summaries in subject inspection and inventory dialogue
 - [x] Collect only currently perceived item entities after physically approaching them
-- [ ] Verify real dropped-item collection and inventory persistence in a live session
+- [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session
 - [ ] Player-equivalent armour/offhand equipment slots
-- [ ] Item transfer between subjects and player
+- [x] Player-to-subject and subject-to-player item transfer through the openable main-inventory menu
 - [ ] Real crafting/mining/placing with human-paced action duration
 - [ ] Strict shared sensory/action adapter and central-reticle action validation
 - [ ] No unseen-world leakage to cognitive state or target selection
-- [ ] Openable inventory UI and player-to-subject item transfer
+- [x] Openable vanilla 9x4 inventory menu with subject-specific reach validation
 - [ ] Full locomotion, collision, interaction and survival behaviour
 
 ## 0.5 — Social cognition and language
