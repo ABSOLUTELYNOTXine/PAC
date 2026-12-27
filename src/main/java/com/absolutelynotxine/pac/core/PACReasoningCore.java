@@ -96,8 +96,14 @@ public final class PACReasoningCore {
 
         double novelty = clamp(experience.evidence("novelty", 0.0D), 0.0D, 1.0D);
         if (novelty >= 0.60D) {
+            String noveltyTarget = experience.concept();
+            if (experience.kind() == Experience.Kind.PERCEPTION
+                    && noveltyTarget.startsWith("visible_surface:")) {
+                int coordinate = noveltyTarget.indexOf('@');
+                if (coordinate >= 0) noveltyTarget = noveltyTarget.substring(0, coordinate);
+            }
             upsertGoal(GoalKind.UNDERSTAND_NOVEL_EXPERIENCE,
-                    experience.kind().name() + ":" + shorten(experience.concept(), 180),
+                    experience.kind().name() + ":" + shorten(noveltyTarget, 180),
                     0.25D + novelty * 0.55D,
                     "A personally experienced event was marked as novel; its significance is not yet established.",
                     experience.occurredAt());
@@ -521,6 +527,8 @@ public final class PACReasoningCore {
             item.putDouble("priorConfidence", hypothesis.priorConfidence);
             item.putInt("supportingTests", hypothesis.supportingTests);
             item.putInt("refutingTests", hypothesis.refutingTests);
+            item.putDouble("supportWeight", hypothesis.supportWeight);
+            item.putDouble("refuteWeight", hypothesis.refuteWeight);
             item.putString("status", hypothesis.status.name());
             item.putLong("createdAt", hypothesis.createdAt);
             ListTag sources = new ListTag();
@@ -640,6 +648,8 @@ public final class PACReasoningCore {
                     item.getDouble("priorConfidence"), item.getLong("createdAt"));
             state.supportingTests = Math.max(0, item.getInt("supportingTests"));
             state.refutingTests = Math.max(0, item.getInt("refutingTests"));
+            state.supportWeight = Math.max(0.0D, item.getDouble("supportWeight"));
+            state.refuteWeight = Math.max(0.0D, item.getDouble("refuteWeight"));
             state.status = parseEnum(HypothesisStatus.class, item.getString("status"),
                     HypothesisStatus.PROPOSED);
             ListTag sources = item.getList("evidenceIds", Tag.TAG_COMPOUND);
@@ -889,6 +899,8 @@ public final class PACReasoningCore {
         private final List<String> evidenceIds = new ArrayList<>();
         private int supportingTests;
         private int refutingTests;
+        private double supportWeight;
+        private double refuteWeight;
         private HypothesisStatus status = HypothesisStatus.PROPOSED;
 
         private HypothesisState(String id, String target, String proposition, String explanation,
@@ -904,12 +916,20 @@ public final class PACReasoningCore {
             }
         }
         private void evaluate(boolean supports, double confidence, String provenance, long at) {
-            if (supports) supportingTests++; else refutingTests++;
+            double evidenceWeight = Math.log(confidence / (1.0D - confidence));
+            if (supports) {
+                supportingTests++;
+                supportWeight += evidenceWeight;
+            } else {
+                refutingTests++;
+                refuteWeight += evidenceWeight;
+            }
             addEvidence(List.of(provenance + "@" + at + "#" + format(confidence)));
         }
         private double posteriorConfidence() {
-            int total = supportingTests + refutingTests;
-            return total == 0 ? priorConfidence : (supportingTests + 1.0D) / (total + 2.0D);
+            double priorLogOdds = Math.log(priorConfidence / (1.0D - priorConfidence));
+            double logOdds = clamp(priorLogOdds + supportWeight - refuteWeight, -12.0D, 12.0D);
+            return 1.0D / (1.0D + Math.exp(-logOdds));
         }
         private void updateStatus() {
             int total = supportingTests + refutingTests;
