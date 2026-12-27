@@ -68,6 +68,16 @@ public final class PACTribeData extends SavedData {
         return members.size();
     }
 
+    /** The first registered member is the stable leader of the initial tribe. */
+    public synchronized UUID leaderId() {
+        return members.isEmpty() ? null : members.get(0);
+    }
+
+    /** Returns the stable formation slot, or -1 for a non-member. */
+    public synchronized int memberIndex(UUID memberId) {
+        return memberId == null ? -1 : members.indexOf(memberId);
+    }
+
     public synchronized List<UUID> members() {
         return List.copyOf(members);
     }
