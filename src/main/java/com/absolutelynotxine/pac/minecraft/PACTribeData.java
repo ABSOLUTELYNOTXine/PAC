@@ -15,7 +15,7 @@ public final class PACTribeData extends SavedData {
     public static final int INITIAL_TRIBE_SIZE = 5;
     private static final String DATA_KEY = "pac_initial_tribe_v1";
     private static final List<String> DISPLAY_NAMES = List.of(
-            "Бублик", "Кирпич", "Пиксель", "Шнурок", "Пончик"
+            "Ash", "Flint", "Moss", "Reed", "Ember"
     );
 
     private final List<UUID> members = new ArrayList<>();
