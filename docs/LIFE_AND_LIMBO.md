@@ -4,28 +4,24 @@
 
 A subject's life in the ordinary Minecraft world ends irreversibly. It does not respawn into that world, and no replacement copy inherits its identity or memories.
 
+The transfer must happen before lethal damage is applied. The current integration intercepts the mitigated lethal hit in Forge's living-hurt phase, transfers the still-living entity, then cancels that hit. A death-event callback is too late to be the primary transfer point.
+
 ## Limbo continuity
 
-The intended Limbo is a continuing afterlife space, not a frozen archive. After transfer, the same subject keeps its identity, autobiographical memory and cognitive continuity. It can move, perceive, speak with other Limbo residents and continue its internal activity. It cannot return to the ordinary world.
+After transfer, the same subject keeps its identity, autobiographical memory, inventory and cognitive state. It remains an active entity: movement, perception, local dialogue and peer interaction continue inside Limbo.
 
-This is a deliberate separation:
-- Living-world life has ended.
-- Limbo cognition remains active.
-- The subject is no longer a living member of its former tribe in the ordinary world.
-- There is no respawn, reset, duplicate or return route.
+The terminal marker prevents return to living dimensions. It does not disable AI, gravity, movement or speech.
 
-Other living subjects do not receive a global omniscient "everyone died" notification. They learn about losses through direct observation, communication, or later evidence available to them.
+## Protection
 
-## Current implementation gap
-
-The current code is only an early placeholder and does not yet satisfy this intended behaviour. PACDimensions.transferTerminalShell currently disables mob AI, gravity and movement; the flat Limbo generator has no floor. This would leave a terminal statue, not a continuing Limbo resident.
-
-The next lifecycle revision must distinguish "cannot return to the living world" from "cannot think or act". The terminal flag must prevent return/respawn while allowing the Limbo subject's cognitive and physical runtime to continue.
-
-## Limbo geometry
-
-See BODY_PERCEPTION_AND_ACTION.md and LIMBO_WORLD.md for the player-equivalent body, floor, bounded-world and perception rules.
+PAC subjects in Limbo are invulnerable to ordinary damage. The server reasserts the protection while they tick and cancels an unexpected death event as a final safeguard. The /kill command is the intentional administrative exception.
 
 ## Failure policy
 
-If the Limbo dimension is unavailable or transfer fails, PAC must not silently duplicate the subject or claim the transition succeeded. Failure must be logged and leave a recoverable terminal record for diagnosis.
+If the Limbo dimension cannot be obtained or the entity transfer fails, the lethal hit is allowed to proceed once. The handler must not restore one health point and retry every tick, because that creates an effectively immortal subject and floods the log.
+
+A transfer failure is currently recorded in the entity's transient persistent data and logged. A separate world-persistent death-failure ledger remains future work; do not describe that ledger as implemented until it exists.
+
+## Verification status
+
+The death-transfer policy has unit tests for lethal, non-lethal, terminal and Limbo cases. Runtime verification is still required for a real lethal hit, successful transfer, Limbo protection, save/reload continuity and administrative removal.
