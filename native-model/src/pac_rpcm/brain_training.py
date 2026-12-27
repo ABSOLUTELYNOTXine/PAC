@@ -66,6 +66,19 @@ def load_trajectories(path: Path, device: torch.device) -> tuple[Tensor, Tensor]
     return torch.from_numpy(observations).to(device), torch.from_numpy(actions).to(device)
 
 
+def _load_layout_families(path: Path, episode_count: int) -> set[str] | None:
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            if "layout_families" not in data.files:
+                return None
+            families = np.asarray(data["layout_families"]).astype(str)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"could not read layout metadata from {path}: {exc}") from exc
+    if families.shape != (episode_count,) or np.any(families == ""):
+        raise ValueError(f"dataset {path} has invalid layout_families metadata")
+    return set(families.tolist())
+
+
 def _evaluate(model: PACBrain, observations: Tensor, actions: Tensor,
               indices: Tensor, batch_size: int) -> dict[str, float]:
     model.eval()
@@ -95,6 +108,7 @@ def train_brain_dataset(
     learning_rate: float = 0.0007, device_name: str = "auto",
     resume_path: Path | None = None, seed: int = 41,
     hidden_size: int = 128, memory_slots: int = 32,
+    evaluation_dataset_path: Path | None = None,
 ) -> dict[str, float]:
     if epochs < 1 or batch_size < 1 or learning_rate <= 0:
         raise ValueError("epochs/batch_size must be positive and learning_rate > 0")
@@ -104,6 +118,20 @@ def train_brain_dataset(
         raise RuntimeError("CUDA requested but unavailable")
     observations, actions = load_trajectories(dataset_path, device)
     episode_count = observations.shape[0]
+    training_layouts = _load_layout_families(dataset_path, episode_count)
+    ood_observations = ood_actions = ood_indices = None
+    ood_layouts = None
+    if evaluation_dataset_path is not None:
+        ood_observations, ood_actions = load_trajectories(evaluation_dataset_path, device)
+        ood_episode_count = ood_observations.shape[0]
+        ood_layouts = _load_layout_families(evaluation_dataset_path, ood_episode_count)
+        if training_layouts is not None:
+            if ood_layouts is None:
+                raise ValueError("OOD evaluation dataset must declare layout_families when training data does")
+            overlap = training_layouts.intersection(ood_layouts)
+            if overlap:
+                raise ValueError(f"OOD layout families overlap training data: {sorted(overlap)}")
+        ood_indices = torch.arange(ood_episode_count, device=device, dtype=torch.long)
     config = PACBrainConfig(hidden_size=hidden_size, memory_slots=memory_slots)
     torch.manual_seed(seed)
     if device.type == "cuda":
@@ -143,6 +171,10 @@ def train_brain_dataset(
         split_description = "chronological tail of one demonstration"
 
     initial_eval = _evaluate(model, eval_observations, eval_actions, eval_indices, batch_size)
+    initial_ood = (
+        _evaluate(model, ood_observations, ood_actions, ood_indices, batch_size)
+        if ood_observations is not None else None
+    )
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=2.0e-5)
     if previous is not None:
         optimizer.load_state_dict(previous["optimizer_state_dict"])
@@ -162,6 +194,10 @@ def train_brain_dataset(
             optimizer.step()
 
     final_eval = _evaluate(model, eval_observations, eval_actions, eval_indices, batch_size)
+    final_ood = (
+        _evaluate(model, ood_observations, ood_actions, ood_indices, batch_size)
+        if ood_observations is not None else None
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "brain_checkpoint_version": BRAIN_CHECKPOINT_VERSION,
@@ -174,19 +210,39 @@ def train_brain_dataset(
             "steps_per_episode": int(actions.shape[1]), "split": split_description,
             "last_training_metrics": last_metrics
         },
-        "evaluation": {"initial": initial_eval, "final": final_eval}
+        "evaluation": {
+            "initial": initial_eval,
+            "final": final_eval,
+            "out_of_distribution": (
+                {
+                    "initial": initial_ood,
+                    "final": final_ood,
+                    "layout_families": sorted(ood_layouts) if ood_layouts is not None else None,
+                    "training_layout_families": sorted(training_layouts) if training_layouts is not None else None,
+                } if final_ood is not None else None
+            ),
+        }
     }
     torch.save(payload, output_path)
     print("Evaluation split:", split_description)
     print("Before training:", initial_eval)
     print("After training:", final_eval)
+    if final_ood is not None:
+        print("OOD evaluation before training:", initial_ood)
+        print("OOD evaluation after training:", final_ood)
+        print("OOD layout families:", sorted(ood_layouts) if ood_layouts is not None else "not declared")
     print("Saved PACBrain checkpoint:", output_path)
-    return {
+    result = {
         "initial_eval_mse": initial_eval["mse"], "final_eval_mse": final_eval["mse"],
         "persistence_baseline_mse": final_eval["persistence_baseline_mse"],
         "training_mse": last_metrics.get("mse", float("nan")),
         "episodes": float(episode_count), "steps_per_episode": float(actions.shape[1])
     }
+    if final_ood is not None:
+        result["ood_initial_mse"] = initial_ood["mse"]
+        result["ood_final_mse"] = final_ood["mse"]
+        result["ood_persistence_baseline_mse"] = final_ood["persistence_baseline_mse"]
+    return result
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -201,9 +257,12 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--hidden-size", type=int, default=128)
     parser.add_argument("--memory-slots", type=int, default=32)
+    parser.add_argument("--evaluation-dataset", type=Path, default=None,
+                        help="Optional dataset from disjoint map families for out-of-distribution evaluation")
     args = parser.parse_args(argv)
     train_brain_dataset(args.dataset, args.output, args.epochs, args.batch_size, args.learning_rate,
-                        args.device, args.resume, args.seed, args.hidden_size, args.memory_slots)
+                        args.device, args.resume, args.seed, args.hidden_size, args.memory_slots,
+                        args.evaluation_dataset)
     return 0
 
 
