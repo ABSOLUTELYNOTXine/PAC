@@ -186,9 +186,12 @@ public final class PACSpeechNetwork {
         String normalized = Normalizer.normalize(content, Normalizer.Form.NFKC)
                 .toLowerCase(Locale.ROOT).strip();
 
-        if (containsAny(normalized, "сейчас я тебя убью", "я тебя убью",
-                "я убью тебя", "нападу на тебя", "сейчас я на тебя нападу",
-                "напасть на тебя", "kill you", "attack you", "i will attack")) {
+        if (containsAny(normalized,
+                "сейчас я тебя убью", "я тебя убью", "я убью тебя",
+                "сейчас убью тебя", "нападу на тебя", "сейчас я на тебя нападу",
+                "я на тебя нападу", "напасть на тебя", "я собираюсь напасть",
+                "kill you", "i will kill you", "attack you",
+                "i will attack", "i am going to attack", "i'm going to attack")) {
             return SpeechAct.WARNING;
         }
         if (containsAny(normalized, "держи", "на держи", "вот держи",
@@ -205,9 +208,29 @@ public final class PACSpeechNetwork {
 
     private static boolean containsAny(String value, String... candidates) {
         for (String candidate : candidates) {
-            if (value.contains(candidate)) return true;
+            boolean shortAsciiWord = candidate.length() <= 3
+                    && candidate.chars().allMatch(ch -> ch < 128);
+            if (shortAsciiWord ? containsWord(value, candidate) : value.contains(candidate)) {
+                return true;
+            }
         }
         return false;
+    }
+
+    private static boolean containsWord(String value, String word) {
+        int start = value.indexOf(word);
+        while (start >= 0) {
+            int end = start + word.length();
+            boolean leftBoundary = start == 0 || !isWordCharacter(value.charAt(start - 1));
+            boolean rightBoundary = end == value.length() || !isWordCharacter(value.charAt(end));
+            if (leftBoundary && rightBoundary) return true;
+            start = value.indexOf(word, start + 1);
+        }
+        return false;
+    }
+
+    private static boolean isWordCharacter(char value) {
+        return Character.isLetterOrDigit(value) || value == '_';
     }
 
     private static boolean canRespondTo(PACSubjectEntity subject,
