@@ -43,7 +43,24 @@ public final class PACCommands {
                         .then(Commands.literal("probe")
                                 .then(Commands.argument("subject", EntityArgument.entity())
                                         .executes(PACCommands::brainProbe)))
-                        .then(Commands.literal("unload").executes(PACCommands::brainUnload))));
+                        .then(Commands.literal("unload").executes(PACCommands::brainUnload)))
+                .then(Commands.literal("language")
+                        .then(Commands.literal("status").executes(PACCommands::languageStatus))
+                        .then(Commands.literal("reload").executes(PACCommands::languageReload))));
+    }
+
+    private static int languageStatus(CommandContext<CommandSourceStack> context) {
+        context.getSource().sendSuccess(
+                () -> Component.literal(PACLanguageRuntime.statusLine()),
+                false
+        );
+        return 1;
+    }
+
+    private static int languageReload(CommandContext<CommandSourceStack> context) {
+        String status = PACLanguageRuntime.reloadSettings();
+        context.getSource().sendSuccess(() -> Component.literal(status), false);
+        return 1;
     }
 
     private static int brainStatus(CommandContext<CommandSourceStack> context) {

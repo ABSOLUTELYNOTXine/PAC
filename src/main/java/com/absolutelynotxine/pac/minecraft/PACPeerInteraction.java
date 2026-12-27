@@ -2,13 +2,15 @@ package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.communication.SpeechAct;
 import com.absolutelynotxine.pac.communication.SpeechMessage;
-import com.absolutelynotxine.pac.core.Relationship;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.Map;
 import java.util.UUID;
+import java.util.Map;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import java.util.WeakHashMap;
 
 /**
@@ -21,6 +23,7 @@ public final class PACPeerInteraction {
     private static final long GLOBAL_COOLDOWN_TICKS = 100L;
     private static final int DECISION_INTERVAL_TICKS = 20;
     private static final Map<ServerLevel, Long> LAST_GLOBAL_UTTERANCE = new WeakHashMap<>();
+    private static final Logger LOGGER = LogManager.getLogger();
 
     private PACPeerInteraction() {
     }
@@ -32,7 +35,10 @@ public final class PACPeerInteraction {
         }
 
         PACSubjectEntity peer = nearestVisiblePeer(subject, level);
-        if (peer == null) return;
+        if (peer == null) {
+            tickPlayerInitiative(subject, level);
+            return;
+        }
 
         // Establish visual attention first. Speech is a later action, not a
         // broadcast emitted while the participants are facing away.
@@ -45,25 +51,98 @@ public final class PACPeerInteraction {
         long previous = subject.lastPeerConversationAt(peer.getUUID());
         if (!cooldownElapsed(now, previous) || !globalCooldownElapsed(level, now)) return;
 
-        Relationship relationship = subject.mind().relationshipWith(peer.getUUID());
-        String content = relationship.familiarity() >= 0.35D
-                ? "Hey " + peer.getDisplayName().getString() + ". What have you been up to?"
-                : "Hey " + peer.getDisplayName().getString() + ". How is it going?";
-
-        SpeechMessage greeting = SpeechMessage.create(
-                subject.getUUID(),
-                subject.getDisplayName().getString(),
-                peer.getUUID(),
-                SpeechAct.GREETING,
-                content,
-                now
+        // Consume cooldowns when generation starts. A [SILENCE] decision is
+        // a valid social outcome and must not be retried on every tick.
+        subject.markPeerConversationAt(peer.getUUID(), now);
+        peer.markPeerConversationAt(subject.getUUID(), now);
+        LAST_GLOBAL_UTTERANCE.put(level, now);
+        java.util.UUID subjectId = subject.getUUID();
+        java.util.UUID peerId = peer.getUUID();
+        PACLanguageRuntime.generateInitiative(subject, peer).whenComplete((generated, failure) ->
+                level.getServer().execute(() -> {
+                    if (failure != null) {
+                        LOGGER.warn("PAC proactive language generation failed for subject {}: {}",
+                                subjectId, rootMessage(failure));
+                        return;
+                    }
+                    if (generated == null || generated.isBlank()
+                            || generated.equalsIgnoreCase("[SILENCE]")
+                            || subject.isRemoved() || !subject.isAlive()
+                            || peer.isRemoved() || !peer.isAlive()
+                            || subject.level() != level || peer.level() != level
+                            || !PACSpeechNetwork.hasMutualContact(subject, peer)) {
+                        return;
+                    }
+                    SpeechMessage utterance = SpeechMessage.create(
+                            subjectId,
+                            subject.getDisplayName().getString(),
+                            peerId,
+                            SpeechAct.STATEMENT,
+                            generated,
+                            level.getGameTime()
+                    );
+                    PACSpeechNetwork.speak(level, subject, subject.mind(), utterance);
+                })
         );
-        int delivered = PACSpeechNetwork.speak(level, subject, subject.mind(), greeting);
-        if (delivered > 0) {
-            subject.markPeerConversationAt(peer.getUUID(), now);
-            peer.markPeerConversationAt(subject.getUUID(), now);
-            LAST_GLOBAL_UTTERANCE.put(level, now);
+    }
+
+    private static void tickPlayerInitiative(PACSubjectEntity subject, ServerLevel level) {
+        UUID playerId = subject.visiblePlayerId();
+        if (playerId == null) return;
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(playerId);
+        if (player == null || player.level() != level || !player.isAlive() || player.isSpectator()
+                || player.isCreative()
+                || !PACSpeechNetwork.hasMutualContact(subject, player)) {
+            return;
         }
+
+        long now = level.getGameTime();
+        if (!cooldownElapsed(now, subject.lastPeerConversationAt(playerId))
+                || !globalCooldownElapsed(level, now)) {
+            return;
+        }
+
+        // The subject, not a shared template, decides whether it has something
+        // worth saying. Pair and world cooldowns are reserved before inference.
+        subject.markPeerConversationAt(playerId, now);
+        LAST_GLOBAL_UTTERANCE.put(level, now);
+        UUID subjectId = subject.getUUID();
+        String playerName = player.getName().getString();
+        PACLanguageRuntime.generateInitiative(subject, playerId, playerName)
+                .whenComplete((generated, failure) -> level.getServer().execute(() -> {
+                    if (failure != null) {
+                        LOGGER.warn("PAC player-initiative generation failed for subject {}: {}",
+                                subjectId, rootMessage(failure));
+                        return;
+                    }
+                    if (generated == null || generated.isBlank()
+                            || generated.equalsIgnoreCase("[SILENCE]")
+                            || subject.isRemoved() || !subject.isAlive()
+                            || player.isRemoved() || !player.isAlive() || player.isSpectator()
+                            || player.level() != level
+                            || !PACSpeechNetwork.hasMutualContact(subject, player)) {
+                        return;
+                    }
+                    SpeechMessage utterance = SpeechMessage.create(
+                            subjectId,
+                            subject.getDisplayName().getString(),
+                            playerId,
+                            SpeechAct.STATEMENT,
+                            generated,
+                            level.getGameTime()
+                    );
+                    PACSpeechNetwork.speak(level, subject, subject.mind(), utterance);
+                }));
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        return message == null || message.isBlank()
+                ? current.getClass().getSimpleName() : message;
     }
 
     public static boolean shouldInitiate(UUID initiatorId, UUID recipientId) {

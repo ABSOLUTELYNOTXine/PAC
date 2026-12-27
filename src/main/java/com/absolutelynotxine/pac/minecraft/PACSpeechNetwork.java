@@ -18,6 +18,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /** Local voice transport with explicit addressee resolution and contact gating. */
 public final class PACSpeechNetwork {
@@ -29,6 +32,8 @@ public final class PACSpeechNetwork {
     private static final String TERMINAL_KEY = "pac_terminal_death";
     private static final String INBOX_KEY = "pac_speech_inbox";
     private static final String LAST_REPLY_TICK_KEY = "pac_last_reply_tick";
+    private static final Logger LOGGER = LogManager.getLogger();
+    private static final ConcurrentHashMap<java.util.UUID, Long> LAST_LANGUAGE_FAILURE_LOG = new ConcurrentHashMap<>();
 
     private PACSpeechNetwork() {
     }
@@ -236,31 +241,85 @@ public final class PACSpeechNetwork {
                 continue;
             }
 
-            subject.confirmConversationContact(heard.speakerId());
-            consumed++;
             long now = level.getGameTime();
             long lastReply = data.getLong(LAST_REPLY_TICK_KEY);
             if (data.contains(LAST_REPLY_TICK_KEY)
                     && now - lastReply < RESPONSE_COOLDOWN_TICKS) {
+                remaining.add(heard.save());
+                continue;
+            }
+            // Keep the utterance pending while this same subject is completing
+            // another local generation request (for example, an initiative).
+            if (PACLanguageRuntime.isSubjectBusy(subject.getUUID())) {
+                remaining.add(heard.save());
                 continue;
             }
 
-            PACDialogueEngine.Reply reply = PACDialogueEngine.respond(subject, heard);
-            if (reply == null || reply.content().isBlank()) continue;
-
+            subject.confirmConversationContact(heard.speakerId());
+            consumed++;
             data.putLong(LAST_REPLY_TICK_KEY, now);
-            SpeechMessage response = SpeechMessage.create(
-                    subject.getUUID(),
-                    subject.getDisplayName().getString(),
-                    heard.speakerId(),
-                    reply.act(),
-                    reply.content(),
-                    now
-            );
-            speak(level, subject, mind, response);
+            requestLanguageReply(subject, heard, level, now);
         }
         if (!remaining.isEmpty()) data.put(INBOX_KEY, remaining);
         return consumed;
+    }
+
+    private static void requestLanguageReply(
+            PACSubjectEntity subject,
+            SpeechMessage heard,
+            ServerLevel level,
+            long requestedAt
+    ) {
+        java.util.UUID subjectId = subject.getUUID();
+        PACLanguageRuntime.generateReply(subject, heard).whenComplete((generated, failure) ->
+                level.getServer().execute(() -> {
+                    if (failure != null) {
+                        long last = LAST_LANGUAGE_FAILURE_LOG.getOrDefault(subjectId, Long.MIN_VALUE);
+                        if (last == Long.MIN_VALUE || requestedAt - last >= 200L) {
+                            LAST_LANGUAGE_FAILURE_LOG.put(subjectId, requestedAt);
+                            LOGGER.warn("PAC local language generation failed for subject {}: {}",
+                                    subjectId, rootMessage(failure));
+                        }
+                        return;
+                    }
+                    if (generated == null || generated.isBlank()
+                            || generated.equalsIgnoreCase("[SILENCE]")
+                            || subject.isRemoved() || !subject.isAlive()
+                            || subject.level() != level) {
+                        return;
+                    }
+
+                    boolean contactStillExists;
+                    ServerPlayer player = level.getServer().getPlayerList().getPlayer(heard.speakerId());
+                    if (player != null) {
+                        contactStillExists = !player.isSpectator() && hasMutualContact(subject, player);
+                    } else {
+                        PACSubjectEntity peer = findPeer(subject, heard.speakerId(), level);
+                        contactStillExists = peer != null && hasMutualContact(subject, peer);
+                    }
+                    if (!contactStillExists) return;
+
+                    SpeechMessage response = SpeechMessage.create(
+                            subjectId,
+                            subject.getDisplayName().getString(),
+                            heard.speakerId(),
+                            SpeechAct.STATEMENT,
+                            generated,
+                            level.getGameTime()
+                    );
+                    speak(level, subject, subject.mind(), response);
+                })
+        );
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        return message == null || message.isBlank()
+                ? current.getClass().getSimpleName() : message;
     }
 
     /** Small intent triage; not a general language-understanding model. */
@@ -302,7 +361,7 @@ public final class PACSpeechNetwork {
         return peer != null && hasMutualContact(subject, peer);
     }
 
-    private static boolean hasMutualContact(LivingEntity first, LivingEntity second) {
+    static boolean hasMutualContact(LivingEntity first, LivingEntity second) {
         if (first == null || second == null || first.level() != second.level()
                 || !PACSocialContact.inRange(first.distanceToSqr(second))) {
             return false;

@@ -1,0 +1,395 @@
+package com.absolutelynotxine.pac.minecraft;
+
+import com.absolutelynotxine.pac.communication.SpeechMessage;
+import com.absolutelynotxine.pac.core.Experience;
+import com.absolutelynotxine.pac.core.Relationship;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraftforge.fml.loading.FMLPaths;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Asynchronous local language-model bridge.
+ *
+ * The mod never contacts a hosted model. It sends compact, subject-specific
+ * conversation context to a loopback llama.cpp-compatible endpoint.
+ */
+public final class PACLanguageRuntime {
+    private static final Logger LOGGER = LogManager.getLogger();
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final String SILENCE = "[SILENCE]";
+    private static final int MAX_PROMPT_MEMORY_ITEMS = 8;
+    private static final int MAX_REPLY_CHARS = SpeechMessage.MAX_CONTENT_LENGTH;
+    private static final ConcurrentMap<UUID, Boolean> ACTIVE_SUBJECTS = new ConcurrentHashMap<>();
+    private static volatile Settings settings;
+
+    private static final ThreadPoolExecutor WORKER = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(32),
+            new DaemonFactory(),
+            new ThreadPoolExecutor.AbortPolicy()
+    );
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(4))
+            .build();
+
+    private PACLanguageRuntime() {
+    }
+
+    public static CompletableFuture<String> generateReply(PACSubjectEntity subject, SpeechMessage heard) {
+        if (subject == null || heard == null || !isServerThread(subject)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("Language prompts must be captured on the subject's server thread."));
+        }
+        if (!subject.getUUID().equals(heard.recipientId())) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("A PAC subject may generate replies only for its addressed messages."));
+        }
+        return submit(subject.getUUID(), buildReplyPrompt(subject, heard));
+    }
+
+    public static CompletableFuture<String> generateInitiative(
+            PACSubjectEntity subject,
+            PACSubjectEntity peer
+    ) {
+        if (peer == null || peer == subject || !peer.isAlive()
+                || subject == null || subject.level() != peer.level()) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("Proactive peer language requires two living subjects in one server level."));
+        }
+        return generateInitiative(subject, peer.getUUID(), peer.getDisplayName().getString());
+    }
+
+    public static CompletableFuture<String> generateInitiative(
+            PACSubjectEntity subject,
+            UUID peerId,
+            String peerName
+    ) {
+        if (subject == null || peerId == null || peerId.equals(subject.getUUID())
+                || peerName == null || peerName.isBlank()
+                || !subject.isAlive() || !isServerThread(subject)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("Proactive language requires a valid nearby addressee."));
+        }
+        return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName));
+    }
+
+    private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
+        Settings current = settings();
+        if (!current.enabled()) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("PAC conversational model is disabled in config/pac/language.json."));
+        }
+        if (!isLoopbackEndpoint(current.endpoint())) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("PAC language endpoint must use localhost for privacy."));
+        }
+        if (ACTIVE_SUBJECTS.putIfAbsent(subjectId, Boolean.TRUE) != null) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("This subject already has a language request in flight."));
+        }
+
+        try {
+            CompletableFuture<String> result = CompletableFuture.supplyAsync(
+                    () -> request(current, prompt), WORKER
+            );
+            return result.whenComplete((ignored, failure) -> ACTIVE_SUBJECTS.remove(subjectId));
+        } catch (RejectedExecutionException rejected) {
+            ACTIVE_SUBJECTS.remove(subjectId);
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("PAC language request queue is full.", rejected));
+        }
+    }
+
+    private static String request(Settings current, Prompt prompt) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("model", current.model());
+        payload.addProperty("temperature", 0.75D);
+        payload.addProperty("top_p", 0.82D);
+        payload.addProperty("top_k", 20);
+        payload.addProperty("presence_penalty", 1.15D);
+        payload.addProperty("max_tokens", current.maxTokens());
+        payload.addProperty("stream", false);
+
+        JsonArray messages = new JsonArray();
+        JsonObject system = new JsonObject();
+        system.addProperty("role", "system");
+        system.addProperty("content", prompt.system());
+        JsonObject user = new JsonObject();
+        user.addProperty("role", "user");
+        user.addProperty("content", prompt.user());
+        messages.add(system);
+        messages.add(user);
+        payload.add("messages", messages);
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create(current.endpoint()))
+                .timeout(Duration.ofSeconds(current.timeoutSeconds()))
+                .header("Content-Type", "application/json; charset=utf-8")
+                .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(payload), StandardCharsets.UTF_8))
+                .build();
+        try {
+            HttpResponse<String> response = HTTP.send(
+                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IllegalStateException(
+                        "Local language server returned HTTP " + response.statusCode() + ".");
+            }
+            JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
+            String generated = root.getAsJsonArray("choices")
+                    .get(0).getAsJsonObject()
+                    .getAsJsonObject("message")
+                    .get("content").getAsString();
+            return sanitizeGeneratedText(generated);
+        } catch (IOException exception) {
+            throw new IllegalStateException(
+                    "Cannot reach the local PAC language model at " + current.endpoint()
+                            + ". Start llama.cpp with the PAC model script.", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("PAC language generation was interrupted.", exception);
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException("Invalid response from the local PAC language model.", exception);
+        }
+    }
+
+    static String sanitizeGeneratedText(String value) {
+        if (value == null) return "";
+        String cleaned = value
+                .replaceAll("(?is)<think>.*?(?:</think>|$)", " ")
+                .replaceAll("(?is)</?think>", " ")
+                .replaceAll("(?m)^\\s*(assistant|response)\\s*:\\s*", "")
+                .strip();
+        if (cleaned.isBlank()) return "";
+        if (cleaned.equalsIgnoreCase(SILENCE)
+                || cleaned.toUpperCase(Locale.ROOT).startsWith(SILENCE)) {
+            return SILENCE;
+        }
+        cleaned = cleaned.replaceAll("[\\r\\n]+", " ").replaceAll("\\s{2,}", " ").strip();
+        if (cleaned.length() > MAX_REPLY_CHARS) {
+            cleaned = cleaned.substring(0, MAX_REPLY_CHARS).stripTrailing();
+        }
+        return cleaned;
+    }
+
+    private static Prompt buildReplyPrompt(PACSubjectEntity subject, SpeechMessage heard) {
+        String identity = subject.getDisplayName().getString();
+        Relationship relationship = subject.mind().relationshipWith(heard.speakerId());
+        String system = """
+                You are %s, an autonomous person living inside a Minecraft world.
+                Speak as yourself, not as an AI assistant and never as a narrator.
+                Use concise, natural, varied conversational English. Sound like a real
+                person in casual conversation: contractions and short replies are fine.
+                Remember the conversation context below and answer the actual speaker.
+                Ask a relevant follow-up, share a thought, disagree, offer help or
+                explain what you are doing when appropriate. Do not repeat generic
+                greetings. Do not invent events, items, memories or abilities.
+                You can only claim to see things in your recorded observations.
+                You do not have to answer every statement; return exactly [SILENCE]
+                when no reply would be natural. Never output reasoning, <think> tags,
+                stage directions, speaker labels or multiple alternative responses.
+                Keep the final utterance to one or two short sentences in English.
+                """.formatted(identity);
+
+        StringBuilder context = new StringBuilder();
+        context.append("Your current activity: ")
+                .append(subject.describeCurrentAction(false)).append('\n');
+        context.append("Your current destination: ")
+                .append(subject.describeCurrentDestination(false)).append('\n');
+        context.append("Items you are carrying: ").append(subject.describeInventory()).append('\n');
+        context.append("Your relationship with ").append(heard.speakerName())
+                .append(": familiarity=").append(format(relationship.familiarity()))
+                .append(", trust=").append(format(relationship.trust()))
+                .append(", bond=").append(format(relationship.bond())).append('\n');
+        context.append("Recent personal memories:\n")
+                .append(recentMemoryText(subject));
+        context.append("\nThe speaker, ").append(heard.speakerName())
+                .append(", says: ").append(heard.content());
+        context.append("\nRespond to this specific message. /no_think");
+        return new Prompt(system, context.toString());
+    }
+
+    private static Prompt buildInitiativePrompt(
+            PACSubjectEntity subject,
+            UUID peerId,
+            String peerName
+    ) {
+        String identity = subject.getDisplayName().getString();
+        Relationship relationship = subject.mind().relationshipWith(peerId);
+        String system = """
+                You are %s, an autonomous person living inside a Minecraft world.
+                You are already standing close to %s and both of you are facing each
+                other. Decide whether you have a genuine reason to start a conversation.
+                If you do, write one natural, specific opening line or question in
+                casual English. You may mention something you personally observed,
+                ask about a shared event, offer help or share an idea. Do not reuse
+                a stock greeting. Do not invent memories or facts. If you have nothing
+                worth saying, return exactly [SILENCE]. Never write reasoning,
+                stage directions, speaker labels or multiple alternatives.
+                Keep the utterance to one short sentence. /no_think
+                """.formatted(identity, peerName);
+        String user = "Your relationship with " + peerName
+                + ": familiarity=" + format(relationship.familiarity())
+                + ", trust=" + format(relationship.trust())
+                + ", bond=" + format(relationship.bond())
+                + ".\nYour current activity: " + subject.describeCurrentAction(false)
+                + "\nYour current destination: " + subject.describeCurrentDestination(false)
+                + "\nItems you carry: " + subject.describeInventory()
+                + "\nRecent personal memories:\n" + recentMemoryText(subject)
+                + "\nChoose one natural opening or [SILENCE].";
+        return new Prompt(system, user);
+    }
+
+    private static String recentMemoryText(PACSubjectEntity subject) {
+        List<Experience> experiences = subject.mind().recentExperiences(MAX_PROMPT_MEMORY_ITEMS);
+        if (experiences.isEmpty()) return "- No significant personal memories recorded yet.\n";
+        StringBuilder result = new StringBuilder();
+        for (Experience experience : experiences) {
+            result.append("- ")
+                    .append(experience.kind().name().toLowerCase(Locale.ROOT))
+                    .append(": ")
+                    .append(shorten(experience.concept(), 180))
+                    .append('\n');
+        }
+        return result.toString();
+    }
+
+    private static String shorten(String text, int maxLength) {
+        if (text == null) return "";
+        String clean = text.replaceAll("[\\r\\n]+", " ").strip();
+        return clean.length() <= maxLength ? clean : clean.substring(0, maxLength - 3) + "...";
+    }
+
+    private static String format(double value) {
+        return String.format(Locale.ROOT, "%.2f", value);
+    }
+
+    private static boolean isServerThread(PACSubjectEntity subject) {
+        return subject.level() instanceof ServerLevel level
+                && !level.isClientSide && level.getServer().isSameThread();
+    }
+
+    static boolean isLoopbackEndpoint(String value) {
+        try {
+            URI uri = URI.create(value);
+            if (!"http".equalsIgnoreCase(uri.getScheme())
+                    && !"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            return host != null && (host.equalsIgnoreCase("localhost")
+                    || host.equals("127.0.0.1") || host.equals("::1"));
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    public static boolean isSubjectBusy(UUID subjectId) {
+        return subjectId != null && ACTIVE_SUBJECTS.containsKey(subjectId);
+    }
+
+    public static String statusLine() {
+        Settings current = settings();
+        return "PAC language model: " + (current.enabled() ? "enabled" : "disabled")
+                + " | endpoint=" + current.endpoint()
+                + " | active subjects=" + ACTIVE_SUBJECTS.size()
+                + " | queued requests=" + WORKER.getQueue().size();
+    }
+
+    public static String reloadSettings() {
+        settings = readSettings();
+        return statusLine();
+    }
+
+    private static Settings settings() {
+        Settings current = settings;
+        if (current != null) return current;
+        synchronized (PACLanguageRuntime.class) {
+            if (settings == null) settings = readSettings();
+            return settings;
+        }
+    }
+
+    private static Settings readSettings() {
+        Path path = FMLPaths.CONFIGDIR.get().resolve("pac").resolve("language.json");
+        try {
+            Files.createDirectories(path.getParent());
+            if (!Files.exists(path)) {
+                Settings defaults = new Settings(
+                        true,
+                        "http://127.0.0.1:8080/v1/chat/completions",
+                        "pac-local",
+                        96,
+                        45
+                );
+                Files.writeString(path, GSON.toJson(defaults) + System.lineSeparator(),
+                        StandardCharsets.UTF_8);
+                return defaults;
+            }
+            JsonObject json = JsonParser.parseString(
+                    Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
+            boolean enabled = json.has("enabled") && json.get("enabled").getAsBoolean();
+            String endpoint = json.has("endpoint") ? json.get("endpoint").getAsString()
+                    : "http://127.0.0.1:8080/v1/chat/completions";
+            String model = json.has("model") ? json.get("model").getAsString() : "pac-local";
+            int maxTokens = json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 96;
+            int timeout = json.has("timeoutSeconds") ? json.get("timeoutSeconds").getAsInt() : 45;
+            if (maxTokens < 24 || maxTokens > 256) maxTokens = 96;
+            if (timeout < 5 || timeout > 120) timeout = 45;
+            return new Settings(enabled, endpoint, model, maxTokens, timeout);
+        } catch (Exception exception) {
+            LOGGER.error("Could not read PAC language settings at {}: {}", path, exception.toString());
+            return new Settings(
+                    false,
+                    "http://127.0.0.1:8080/v1/chat/completions",
+                    "pac-local",
+                    96,
+                    45
+            );
+        }
+    }
+
+    private record Prompt(String system, String user) {
+    }
+
+    private record Settings(
+            boolean enabled,
+            String endpoint,
+            String model,
+            int maxTokens,
+            int timeoutSeconds
+    ) {
+    }
+
+    private static final class DaemonFactory implements ThreadFactory {
+        @Override
+        public Thread newThread(Runnable runnable) {
+            Thread thread = new Thread(runnable, "PAC-Language-Worker");
+            thread.setDaemon(true);
+            return thread;
+        }
+    }
+}

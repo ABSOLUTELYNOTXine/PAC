@@ -18,6 +18,10 @@ The Python training pipeline produces a versioned PACBrain checkpoint and a stat
 
 This infrastructure does not yet mean PACBrain controls the living subjects. A server-side Minecraft observation adapter now emits the 128-feature schema-v2 packet from the subject's body, inventory and fifteen visual rays. The motor encoder maps real MoveControl direction and sprint to channels 0, 1 and 11, and measured head-turn/pitch deltas to channels 2 and 3. Movement targets are projected using the actual post-turn head orientation, matching PAC Lab's turn-before-movement order. Jump, mine, place, use and hotbar channels remain zero until the body supports those actions. The live inference cadence and validated action-selection bridge are not connected. The current in-game controller remains the Java cognitive scaffold.
 
+## Local conversational model
+
+Player and peer conversation can use a local Qwen3-1.7B Q4_K_M language model through llama.cpp. This is separate from PACBrain's learned sensorimotor predictive model. On Windows, install llama.cpp with winget install llama.cpp and run native-model/run-language-model.ps1. The server is restricted to loopback. See docs/PAC_NATIVE_MODEL.md for setup and limits.
+
 ## First in-game demo
 
 Use /pac spawn in a Forge 1.20.1 world to create the initial group of five persistent subjects. Each subject keeps its own PACMind, 36-slot main inventory, relationship state and versioned PACBrain recurrent-state container in entity NBT. It records players and other subjects only inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local chat through distance-and-occlusion based speech transport.

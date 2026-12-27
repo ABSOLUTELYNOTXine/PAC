@@ -9,6 +9,16 @@ PAC has two distinct cognitive implementations:
 
 The predictive model is now connected to the live Forge sensory loop: the server captures a subject's own 128-feature observation and the motor command that produced its current body state, runs ONNX inference asynchronously, and commits recurrent/associative state back to the same subject UUID. The Java intention controller still owns movement and interaction; PACBrain outputs do not yet select or execute actions.
 
+## Local conversational language model
+
+Live player and peer dialogue now use a separate local language subsystem instead of the old fixed response templates. PACLanguageRuntime builds an individual prompt from the subject's own recent autobiographical memories, relationship estimate, current activity, visible destination and carried inventory. It calls an OpenAI-compatible local endpoint asynchronously and accepts only short final messages. The model may return [SILENCE] when it has nothing worth saying.
+
+The default endpoint is http://127.0.0.1:8080/v1/chat/completions. Settings are created at config/pac/language.json. The mod rejects non-loopback endpoints, bounds requests to one in-flight generation per subject and uses one bounded worker queue. No player conversation is sent to a hosted service.
+
+On Windows, install llama.cpp with winget install llama.cpp and run native-model/run-language-model.ps1. The script starts Qwen3-1.7B Q4_K_M from the bartowski GGUF repository; the quantized model file is approximately 1.28 GB. The model is not packaged in the mod JAR and is downloaded into the local llama.cpp cache on first start. Use /pac language status to inspect the adapter and /pac language reload after changing language.json.
+
+The 1.7B model is a compact local conversational baseline, not a large assistant model. Its response quality, inference latency and behavior with several subjects still require live tests on the target laptop. If generation fails, PAC logs a throttled warning and does not silently fall back to canned dialogue. All PAC-authored in-game dialogue remains English.
+
 PACBrain is not a language model and is not a claim of demonstrated machine consciousness. It is a trainable model of perspective-limited sensorimotor sequences.
 
 ## PACBrain v0.2
