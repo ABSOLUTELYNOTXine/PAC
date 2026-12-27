@@ -13,6 +13,7 @@ from pac_rpcm.sandbox import (
     ORE,
     STONE,
     VISION_HORIZONTAL_DEGREES,
+    LAYOUT_FAMILIES,
     VoxelSandbox,
     generate_dataset,
 )
@@ -88,15 +89,34 @@ class VoxelSandboxTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             world.step(bad)
 
+    def test_layout_families_have_distinct_deterministic_geometry(self):
+        worlds = {family: VoxelSandbox(seed=101, layout_family=family) for family in LAYOUT_FAMILIES}
+        for family, world in worlds.items():
+            self.assertEqual(world.layout_family, family)
+            self.assertTrue(np.all(world.world[:, 0, :] == STONE))
+            self.assertTrue(np.all(world.world[0, 1:, :] == STONE))
+        signatures = {family: world.world.tobytes() for family, world in worlds.items()}
+        self.assertEqual(len(set(signatures.values())), len(LAYOUT_FAMILIES))
+        np.testing.assert_array_equal(
+            worlds["maze"].world, VoxelSandbox(seed=101, layout_family="maze").world,
+        )
+
+    def test_unknown_layout_family_is_rejected(self):
+        with self.assertRaises(ValueError):
+            VoxelSandbox(seed=1, layout_family="not-a-layout")
+
     def test_dataset_is_versioned_and_has_aligned_transitions(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sandbox.npz"
-            result = generate_dataset(path, episodes=3, steps=5, seed=7)
+            result = generate_dataset(path, episodes=5, steps=5, seed=7,
+                                      layout_families=("divider", "cross", "rooms"))
             self.assertEqual(result["episodes"], 3)
             with np.load(path, allow_pickle=False) as data:
                 self.assertEqual(data["observations"].shape, (3, 6, OBSERVATION_SIZE))
                 self.assertEqual(data["actions"].shape, (3, 5, ACTION_SIZE))
                 self.assertEqual(int(data["schema_version"][0]), 1)
+                self.assertEqual(set(data["layout_families"].astype(str).tolist()),
+                                 {"divider", "cross", "rooms"})
 
 
 if __name__ == "__main__":
