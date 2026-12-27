@@ -2,22 +2,28 @@
 
 ## Channels
 
-Speech is local and dimension-scoped, never a global server broadcast.
+Speech is local, dimension-scoped and based on estimated audibility, not global server broadcast.
 
-- PAC-to-PAC utterances are perceived by active PAC subjects in the same dimension within 50 blocks.
-- PAC-to-player utterances in the living world are shown only to players within 50 blocks who are above ground and have sky access from their position.
-- Player chat is delivered to nearby PAC subjects only when the player is above ground and within 50 blocks.
-- Spectator players are excluded from both directions: PAC cannot receive their chat as perceived speech, and they do not receive PAC's local lines.
-- Limbo residents may communicate with other Limbo residents in their own dimension. They cannot use Limbo speech to contact the living-world tribe.
+- PAC-to-PAC utterances are heard by active PAC subjects in the same dimension when within the local speech radius and not acoustically isolated by too many solid-block obstructions.
+- PAC-to-player utterances use the same distance-and-occlusion estimate. Nearby players can hear a subject indoors or underground.
+- Player chat reaches nearby PAC subjects through the same acoustic filter. The sender and listener do not need sky access or visual line of sight.
+- The current acoustic model is deliberately simple: distance attenuates the signal, and each solid collision obstruction reduces it further. This is a gameplay-level audibility estimate, not a physical sound simulation.
+- Spectators are observers, not participants: PAC subjects do not receive their chat and they do not receive PAC local speech.
+- Limbo residents communicate only with entities in their own dimension. Messages do not bridge the living world and Limbo.
 - A subject's ordinary-world death ends its participation in the living-world speech channel, but does not disable communication inside Limbo.
 - Pending messages are stored in each listener entity's persistent NBT inbox until its cognitive runtime drains them.
+- When a player message reaches multiple subjects, only the nearest subject that can actually hear the message is eligible to answer.
 
-## Perception and memory
+## Perception, memory and social updates
 
-An utterance carries its speaker identity, optional addressee, pragmatic act and actual text. It is not automatically accepted as truth. The listener receives a communication event in its own timeline and gives it an attention value based on whether it was addressed to them and on the pragmatic act. The listener's own cognition must interpret it.
+An utterance carries its speaker identity, optional addressee, pragmatic act and actual text. It is not automatically accepted as truth. The listener receives a communication event in its own timeline, stores the speaker-specific utterance and updates its own social estimate.
 
-## Important current limitation
+Pragmatic labels provide only weak evidence. Greetings and offers may provide a small positive social signal; warnings and disagreement are not automatically treated as friendly. Reliability begins neutral and must be changed by further evidence rather than being inferred from the mere fact that someone spoke.
 
-The current implementation provides local transport and perception memory only. It does not generate autonomous language. The code has no language model, semantic parser or dialogue policy. We deliberately do not fill chat with canned phrases and call that human-like communication. A future language faculty should be shared as an inference service, called only when a subject has something worth saying, rather than one model per subject or one request per game tick.
+The first dialogue faculty can respond to a limited set of Russian and English prompts, retrieve earlier messages from the same speaker, and answer basic environment questions from recent surface observations that the subject itself perceived. It does not yet provide open-ended semantic understanding or natural-language generation.
 
-The current speech filter still treats terminal subjects as inactive; it must be revised so that Limbo residents can communicate locally without leaking messages back to the living world.
+## Current limitations
+
+The dialogue layer is still a lexical prototype with a small response policy. It is not a general language model, and a coherent reply does not by itself show understanding. The next language milestone needs compositional meaning, reference resolution to personal memories and current perceptions, and evaluation on unseen paraphrases and multi-turn conversations.
+
+Inference-heavy language processing must not block the Minecraft server tick. A future shared inference service should be invoked only when a subject has something worth saying, rather than creating one model per subject or running a language request every game tick.

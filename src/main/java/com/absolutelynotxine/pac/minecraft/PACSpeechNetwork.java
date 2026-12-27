@@ -58,6 +58,11 @@ public final class PACSpeechNetwork {
                     || listener.position().distanceToSqr(speaker.position()) > RANGE * RANGE) {
                 continue;
             }
+            double distanceSquared = listener.position().distanceToSqr(speaker.position());
+            int occluders = LocalSpeech.countOccludingBlocks(
+                    level, speaker.getEyePosition(), listener.getEyePosition()
+            );
+            if (!LocalSpeech.canHear(distanceSquared, occluders, false)) continue;
             enqueue(listener, message);
             subjectsReached++;
         }
@@ -77,9 +82,6 @@ public final class PACSpeechNetwork {
                 || !(player.level() instanceof ServerLevel level)) {
             return 0;
         }
-        boolean limbo = level.dimension().equals(PACDimensions.LIMBO);
-        if (!limbo && !level.canSeeSky(player.blockPosition())) return 0;
-
         String content = rawText.strip();
         if (content.length() > SpeechMessage.MAX_CONTENT_LENGTH) {
             content = content.substring(0, SpeechMessage.MAX_CONTENT_LENGTH);
@@ -98,8 +100,12 @@ public final class PACSpeechNetwork {
         AABB searchArea = player.getBoundingBox().inflate(RANGE);
         for (LivingEntity listener : level.getEntitiesOfClass(
                 LivingEntity.class, searchArea, PACSpeechNetwork::isActiveSubject)) {
-            if (listener.position().distanceToSqr(player.position()) > RANGE * RANGE) continue;
-            if (!limbo && !level.canSeeSky(listener.blockPosition())) continue;
+            double distanceSquared = listener.position().distanceToSqr(player.position());
+            if (distanceSquared > RANGE * RANGE) continue;
+            int occluders = LocalSpeech.countOccludingBlocks(
+                    level, player.getEyePosition(), listener.getEyePosition()
+            );
+            if (!LocalSpeech.canHear(distanceSquared, occluders, false)) continue;
             enqueue(listener, message);
             reached++;
         }
@@ -164,7 +170,12 @@ public final class PACSpeechNetwork {
         for (PACSubjectEntity candidate : level.getEntitiesOfClass(
                 PACSubjectEntity.class, area, PACSpeechNetwork::isActiveSubject)) {
             double distance = candidate.distanceToSqr(speaker);
-            if (distance <= RANGE * RANGE && distance < nearestDistance) {
+            if (distance > RANGE * RANGE) continue;
+            int occluders = LocalSpeech.countOccludingBlocks(
+                    level, speaker.getEyePosition(), candidate.getEyePosition()
+            );
+            if (!LocalSpeech.canHear(distance, occluders, false)) continue;
+            if (distance < nearestDistance) {
                 nearest = candidate;
                 nearestDistance = distance;
             }
