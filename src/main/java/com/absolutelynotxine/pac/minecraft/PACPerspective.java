@@ -141,7 +141,7 @@ public final class PACPerspective {
         }
 
         Vec3 eye = observer.getEyePosition();
-        Vec3 direction = observer.getViewVector(1.0F).normalize();
+        Vec3 direction = lookDirection(observer).normalize();
         if (direction.lengthSqr() < VECTOR_EPSILON_SQUARED) {
             return Optional.empty();
         }
