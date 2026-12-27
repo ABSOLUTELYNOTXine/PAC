@@ -61,8 +61,8 @@ public final class PACExploreGoal extends Goal {
         nextEvaluationTick = subject.tickCount + EVALUATION_INTERVAL_TICKS;
 
         Candidate best = null;
-        double curiosity = subject.mind().motivationSnapshot().curiosity();
         List<BlockPos> visibleGround = visibleGroundCandidates();
+        double curiosity = subject.mind().motivationSnapshot().curiosity();
         int candidateLimit = Math.min(visibleGround.size(), MAX_PATH_CANDIDATES);
         for (int index = 0; index < candidateLimit; index++) {
             Candidate candidate = evaluateCandidate(visibleGround.get(index), curiosity);
@@ -138,6 +138,7 @@ public final class PACExploreGoal extends Goal {
                             || !subject.level().getBlockState(feet.above()).isAir()) {
                         continue;
                     }
+                    subject.rememberVisibleSurface(support, groundContext(supportState));
                     candidates.add(feet.immutable());
                 }
             }
@@ -248,7 +249,7 @@ public final class PACExploreGoal extends Goal {
                 destination.getY(), destination.getZ() + 0.5D);
     }
 
-    private static String groundContext(BlockState state) {
+    static String groundContext(BlockState state) {
         if (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT)
                 || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
                 || state.is(Blocks.MUD)) {

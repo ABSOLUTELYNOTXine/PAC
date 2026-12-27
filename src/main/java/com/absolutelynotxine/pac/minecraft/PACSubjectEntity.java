@@ -2,7 +2,9 @@ package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.PACMind;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
@@ -25,6 +27,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraftforge.network.NetworkHooks;
 
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,9 +40,12 @@ public final class PACSubjectEntity extends PathfinderMob {
     private static final double PERCEPTION_RANGE = 32.0D;
     private static final long MEMORY_REPEAT_TICKS = 100L;
     private static final int MAX_TRACKED_CONTACTS = 128;
+    private static final int MAX_TRACKED_VISIBLE_SURFACES = 128;
+    private static final long SURFACE_REPEAT_TICKS = 600L;
 
     private PACMind mind;
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
+    private final LinkedHashMap<Long, SeenSurface> lastSeenSurfaces = new LinkedHashMap<>();
 
     public PACSubjectEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -125,6 +132,50 @@ public final class PACSubjectEntity extends PathfinderMob {
         }
     }
 
+    /**
+     * Stores only a surface that has already passed the subject's visual-ray
+     * and line-of-sight checks. The bounded location cache prevents repeated
+     * identical rays from flooding autobiographical memory.
+     */
+    void rememberVisibleSurface(BlockPos supportPosition, String context) {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)
+                || supportPosition == null || context == null || context.isBlank()) {
+            return;
+        }
+
+        long positionKey = supportPosition.asLong();
+        long now = serverLevel.getGameTime();
+        SeenSurface previous = lastSeenSurfaces.get(positionKey);
+        if (previous != null && previous.context.equals(context)
+                && now - previous.lastSeenAt < SURFACE_REPEAT_TICKS) {
+            return;
+        }
+
+        boolean newOrChanged = previous == null || !previous.context.equals(context);
+        double novelty = newOrChanged ? 0.85D : 0.18D;
+        mind.experience(new Experience(
+                now,
+                Experience.Kind.PERCEPTION,
+                "visible_surface:" + context + "@" + supportPosition.getX()
+                        + "," + supportPosition.getY() + "," + supportPosition.getZ(),
+                null,
+                Map.of(
+                        "novelty", novelty,
+                        "personal_relevance", 0.35D,
+                        "urgency", 0.05D
+                )
+        ));
+
+        lastSeenSurfaces.remove(positionKey);
+        lastSeenSurfaces.put(positionKey, new SeenSurface(context, now));
+        while (lastSeenSurfaces.size() > MAX_TRACKED_VISIBLE_SURFACES) {
+            Iterator<Long> iterator = lastSeenSurfaces.keySet().iterator();
+            if (!iterator.hasNext()) break;
+            iterator.next();
+            iterator.remove();
+        }
+    }
+
     private void rememberContactTime(UUID playerId, long gameTime) {
         if (!lastPerceivedAt.containsKey(playerId)
                 && lastPerceivedAt.size() >= MAX_TRACKED_CONTACTS) {
@@ -163,6 +214,16 @@ public final class PACSubjectEntity extends PathfinderMob {
         CompoundTag contactTimes = new CompoundTag();
         lastPerceivedAt.forEach((id, time) -> contactTimes.putLong(id.toString(), time));
         tag.put("pac_last_perceived_at", contactTimes);
+
+        ListTag visibleSurfaces = new ListTag();
+        lastSeenSurfaces.forEach((position, seen) -> {
+            CompoundTag item = new CompoundTag();
+            item.putLong("position", position);
+            item.putString("context", seen.context);
+            item.putLong("lastSeenAt", seen.lastSeenAt);
+            visibleSurfaces.add(item);
+        });
+        tag.put("pac_visible_surfaces", visibleSurfaces);
     }
 
     @Override
@@ -183,6 +244,17 @@ public final class PACSubjectEntity extends PathfinderMob {
                 // Ignore malformed legacy contact keys without discarding the mind.
             }
         }
+        lastSeenSurfaces.clear();
+        ListTag visibleSurfaces = tag.getList("pac_visible_surfaces", Tag.TAG_COMPOUND);
+        for (int index = 0; index < visibleSurfaces.size()
+                && lastSeenSurfaces.size() < MAX_TRACKED_VISIBLE_SURFACES; index++) {
+            CompoundTag item = visibleSurfaces.getCompound(index);
+            String context = item.getString("context");
+            if (context.isBlank()) continue;
+            lastSeenSurfaces.put(item.getLong("position"),
+                    new SeenSurface(context, item.getLong("lastSeenAt")));
+        }
+
         getPersistentData().putBoolean("pac_subject", true);
         if (getCustomName() == null && level() instanceof ServerLevel serverLevel) {
             String restoredName = PACTribeData.get(serverLevel.getServer()).displayName(getUUID());
@@ -200,5 +272,8 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     public PACMind mind() {
         return mind;
+    }
+
+    private record SeenSurface(String context, long lastSeenAt) {
     }
 }

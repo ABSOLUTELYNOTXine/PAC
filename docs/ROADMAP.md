@@ -45,6 +45,8 @@
 
 - [x] Initial autonomous locomotion goal with bounded evaluation cadence
 - [x] Candidate movement targets sampled from clear visual rays inside the 80-degree field of view
+- [x] Local downward visual ray to find walkable surfaces in open areas and caves without remote heightmap lookup
+- [x] Remember recently observed surface types and positions in bounded per-subject state
 - [x] Visible destination and line-of-sight validation before navigation
 - [x] Use Minecraft pathfinding as a body locomotion service only after a visible target is selected
 - [x] Separate action outcomes from randomized no-action control outcomes
