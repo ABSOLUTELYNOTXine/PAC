@@ -62,16 +62,18 @@ Mining, placing and item-use feedback remain zero because those actions are not 
 
 ## Motor packet
 
-The initial `PACMinecraftActionAdapter` records the real directional target passed to `MoveControl`:
+The `PACMinecraftActionAdapter` records the real directional target passed to `MoveControl` and seals it as the action that produced the following observation:
 - channel 0: forward/backward projection;
 - channel 1: left/right strafe projection;
+- channel 2: measured head-yaw change, scaled to PAC Lab's 0.12-radian action step;
+- channel 3: measured head-pitch change, sign-adjusted and scaled to PAC Lab's 0.08-radian action step;
 - channel 11: sprint request.
 
-The directional projections are calculated against the subject's current head-yaw basis and normalized to [-1, 1]. Stopping the motor clears the packet. Channels 2–10 remain zero until the matching turn/look, jump, mining, placement, use and hotbar commands exist. This is deliberately a partial encoder, not full player motor parity.
+The directional projections are calculated against the subject's current head-yaw basis and normalized to [-1, 1]. Rotation channels use actual head orientation deltas after vanilla entity ticking. Stopping the motor clears pending movement and sprint output. Channels 4–10 remain zero until jump, mining, placement, use and hotbar commands exist. This is deliberately a partial encoder, not full player motor parity.
 
 ## Remaining integration work
 
-1. Add real turn/look, jump, mine, place, use and hotbar commands before assigning those motor channels.
+1. Add real jump, mine, place, use and hotbar commands before assigning those motor channels.
 2. Replace the hunger/selected-slot placeholders with real individual body state, or retrain the model on a revised schema.
 3. Define an observation/action cadence so each model step receives the observation that follows the action it is paired with.
 4. Submit observation, last executed motor action and that subject's private NBT recurrent state to the asynchronous ONNX worker.
