@@ -18,8 +18,8 @@ class PACInventoryTest {
     @Test
     void insertedStacksMergeAndRemainInspectable() {
         PACInventory inventory = new PACInventory();
-        assertEquals(3, inventory.insert(new ItemStack(Items.STONE, 2)));
-        assertEquals(4, inventory.insert(new ItemStack(Items.STONE, 2)) + 1);
+        assertEquals(2, inventory.insert(new ItemStack(Items.STONE, 2)));
+        assertEquals(2, inventory.insert(new ItemStack(Items.STONE, 2)));
         assertEquals(4, inventory.itemCount());
         assertEquals(1, inventory.occupiedSlots());
         assertTrue(inventory.describeContents().contains("4 stone"));
