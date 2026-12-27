@@ -39,6 +39,7 @@ config/pac/pac_brain_step.onnx
 Then use:
 - `/pac brain status` to inspect whether the model is loaded;
 - `/pac brain load` to load it asynchronously on the CPU worker;
+- `/pac brain test` to run one synthetic inference step without changing any subject;
 - `/pac brain unload` to release the native session.
 
 The Forge JAR includes the ONNX Runtime CPU dependency and native runtime libraries. No separate Java or Python installation is required for the in-game loader. The ONNX model itself must be copied from the `pac-brain-checkpoint` GitHub Actions artifact produced by the `PAC Brain Training` workflow.
