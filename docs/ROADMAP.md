@@ -52,6 +52,8 @@
 - [x] Initial Russian/English lexical responses to greetings, identity and simple social prompts
 - [x] Arbitrate one nearby subject to answer instead of broadcasting duplicate replies
 - [x] Retrieve earlier messages from the same speaker's personal autobiographical history
+- [x] Derive curiosity and social-approach drives from individual uncertainty, affect, novelty and workspace attention
+- [x] Allow socially motivated approach only toward a currently perceived player
 - [ ] Replace phrase-matching dialogue with grounded language encoding, compositional meaning and response generation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement and speech in a live Minecraft session

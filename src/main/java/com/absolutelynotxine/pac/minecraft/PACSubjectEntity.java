@@ -57,6 +57,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(4, new PACSocialApproachGoal(this));
         goalSelector.addGoal(5, new PACExploreGoal(this));
         goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 12.0F, 0.02F, false));
         goalSelector.addGoal(7, new RandomLookAroundGoal(this));

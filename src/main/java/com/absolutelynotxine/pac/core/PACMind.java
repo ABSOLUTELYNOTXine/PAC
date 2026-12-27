@@ -204,6 +204,27 @@ public final class PACMind {
         }
     }
 
+    /**
+     * Operational drive estimates for goal arbitration. They are derived from
+     * individually learned state and recent experience; they are not claims
+     * about subjective feelings.
+     */
+    public synchronized MotivationSnapshot motivationSnapshot() {
+        List<Experience> recent = memory.recent(10);
+        double novelty = recent.isEmpty() ? 0.0D
+                : recent.stream().mapToDouble(item -> item.evidence("novelty", 0.0D)).average().orElse(0.0D);
+        List<WorkspaceEntry> attended = workspace.snapshot();
+        double attention = attended.isEmpty() ? 0.0D : attended.get(0).activation();
+        String focus = attended.isEmpty() ? "idle" : attended.get(0).concept();
+
+        double curiosity = clamp(
+                0.15D + 0.55D * affect.uncertainty() + 0.20D * novelty + 0.10D * attention,
+                0.0D, 1.0D
+        );
+        double socialApproach = clamp(1.0D - affect.socialBelonging(), 0.0D, 1.0D);
+        return new MotivationSnapshot(curiosity, socialApproach, attention, focus);
+    }
+
     public synchronized MindSnapshot snapshot() {
         return new MindSnapshot(subjectId, alive, affect, memory.size(),
                 socialModel.knownRelationshipCount(), socialModel.livingKnownRelationshipCount(),
@@ -344,6 +365,10 @@ public final class PACMind {
 
     private static double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    public record MotivationSnapshot(double curiosity, double socialApproach,
+                                      double attentionActivation, String attendedConcept) {
     }
 
     public record MindSnapshot(UUID subjectId, boolean alive, AffectState affect,

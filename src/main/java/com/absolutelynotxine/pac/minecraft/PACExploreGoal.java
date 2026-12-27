@@ -62,10 +62,11 @@ public final class PACExploreGoal extends Goal {
         nextEvaluationTick = subject.tickCount + EVALUATION_INTERVAL_TICKS;
 
         Candidate best = null;
+        double curiosity = subject.mind().motivationSnapshot().curiosity();
         List<BlockPos> visibleGround = visibleGroundCandidates();
         int candidateLimit = Math.min(visibleGround.size(), MAX_PATH_CANDIDATES);
         for (int index = 0; index < candidateLimit; index++) {
-            Candidate candidate = evaluateCandidate(visibleGround.get(index));
+            Candidate candidate = evaluateCandidate(visibleGround.get(index), curiosity);
             if (candidate != null && (best == null || candidate.score > best.score)) {
                 best = candidate;
             }
@@ -149,7 +150,7 @@ public final class PACExploreGoal extends Goal {
         return shuffled;
     }
 
-    private Candidate evaluateCandidate(BlockPos feet) {
+    private Candidate evaluateCandidate(BlockPos feet, double curiosity) {
         BlockState supportState = subject.level().getBlockState(feet.below());
         var path = navigation.createPath(feet, 0);
         if (path == null || !path.canReach() || path.getNodeCount() < 2) return null;
@@ -165,7 +166,7 @@ public final class PACExploreGoal extends Goal {
         double distancePreference = Math.min(1.0D, distance / VISUAL_RANGE);
         double uncertaintyBonus = (1.0D - candidatePrediction.confidence()) * 0.12D;
         double score = candidatePrediction.expectedEffect() * 0.65D
-                + uncertaintyBonus + distancePreference * 0.10D
+                + uncertaintyBonus * curiosity + distancePreference * 0.10D
                 + subject.getRandom().nextDouble() * 0.06D;
         return new Candidate(feet, candidateContext, candidatePrediction, score);
     }
