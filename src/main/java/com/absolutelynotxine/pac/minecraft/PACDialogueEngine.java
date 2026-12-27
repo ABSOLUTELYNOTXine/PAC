@@ -8,7 +8,6 @@ import com.absolutelynotxine.pac.core.Relationship;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * First subject-side dialogue faculty.
@@ -131,15 +130,28 @@ public final class PACDialogueEngine {
     private static boolean containsAny(String value, String... candidates) {
         for (String candidate : candidates) {
             if (candidate.length() <= 3 && candidate.chars().allMatch(ch -> ch < 128)) {
-                String wordPattern = ".*(?<![\\\\p{L}\\\\p{N}_])"
-                        + Pattern.quote(candidate)
-                        + "(?![\\\\p{L}\\\\p{N}_]).*";
-                if (value.matches(wordPattern)) return true;
+                if (containsWord(value, candidate)) return true;
             } else if (value.contains(candidate)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean containsWord(String value, String word) {
+        int start = value.indexOf(word);
+        while (start >= 0) {
+            int end = start + word.length();
+            boolean leftBoundary = start == 0 || !isWordCharacter(value.charAt(start - 1));
+            boolean rightBoundary = end == value.length() || !isWordCharacter(value.charAt(end));
+            if (leftBoundary && rightBoundary) return true;
+            start = value.indexOf(word, start + 1);
+        }
+        return false;
+    }
+
+    private static boolean isWordCharacter(char value) {
+        return Character.isLetterOrDigit(value) || value == '_';
     }
 
     public record Reply(SpeechAct act, String content) {
