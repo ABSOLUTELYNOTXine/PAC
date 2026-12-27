@@ -16,7 +16,7 @@ The repository contains the original RPCM predictive model and the newer integra
 
 The Python training pipeline produces a versioned PACBrain checkpoint and a stateful ONNX inference step. The Forge mod now includes the ONNX Runtime CPU dependency, a bounded asynchronous inference service, explicit load/status/unload commands, and independent NBT storage for each subject's recurrent and associative state.
 
-This infrastructure does not yet mean PACBrain controls the living subjects. A server-side Minecraft observation adapter now emits the 128-feature schema-v2 packet from the subject's body, inventory and fifteen visual rays. The 12-feature motor/action encoder, live inference cadence and validated action-selection bridge are not connected. The current in-game controller remains the Java cognitive scaffold.
+This infrastructure does not yet mean PACBrain controls the living subjects. A server-side Minecraft observation adapter now emits the 128-feature schema-v2 packet from the subject's body, inventory and fifteen visual rays. The motor encoder currently maps real MoveControl direction and sprint commands to channels 0, 1 and 11; other motor channels remain zero until the body supports those actions. The live inference cadence and validated action-selection bridge are not connected. The current in-game controller remains the Java cognitive scaffold.
 
 ## First in-game demo
 
