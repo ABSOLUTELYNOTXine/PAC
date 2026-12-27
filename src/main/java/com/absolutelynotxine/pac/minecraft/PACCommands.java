@@ -1,23 +1,25 @@
 package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.PACMod;
-import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
-import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 
 /** Test command for creating the first persistent group of five subjects. */
 @Mod.EventBusSubscriber(modid = PACMod.MOD_ID)
 public final class PACCommands {
     private static final int TRIBE_SIZE = PACTribeData.INITIAL_TRIBE_SIZE;
-    private static final double SPAWN_RADIUS = 4.0D;
+    private static final int POSITION_ATTEMPTS_PER_SUBJECT = 35;
+    private static final double BASE_SPAWN_RADIUS = 4.0D;
+    private static final double RING_SPACING = 1.35D;
 
     private PACCommands() {
     }
@@ -42,41 +44,107 @@ public final class PACCommands {
         int existing = tribe.memberCount();
         if (existing >= TRIBE_SIZE) {
             context.getSource().sendSuccess(
-                    () -> Component.literal("The initial five PAC subjects are already registered in this world."), false);
+                    () -> Component.literal("The initial five PAC subjects are already registered in this world."),
+                    false);
             return TRIBE_SIZE;
         }
 
         int spawned = 0;
+        int factoryFailures = 0;
+        int noSafePosition = 0;
+        int entityAddFailures = 0;
+        int membershipFailures = 0;
+
         for (int index = existing; index < TRIBE_SIZE; index++) {
-            double angle = (Math.PI * 2.0D * index) / TRIBE_SIZE;
-            double x = player.getX() + Math.cos(angle) * SPAWN_RADIUS;
-            double z = player.getZ() + Math.sin(angle) * SPAWN_RADIUS;
             PACSubjectEntity subject = PACEntities.SUBJECT.get().create(level);
             if (subject == null) {
+                factoryFailures++;
                 continue;
             }
 
-            float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - z, player.getX() - x)) - 90.0D);
-            subject.moveTo(x, player.getY(), z, yaw, 0.0F);
-            subject.setYHeadRot(yaw);
-            subject.setYBodyRot(yaw);
-            if (!level.noCollision(subject) || !level.addFreshEntity(subject)) {
+            double baseAngle = (Math.PI * 2.0D * index) / TRIBE_SIZE;
+            float yaw = (float) (Math.toDegrees(baseAngle + Math.PI) - 90.0D);
+            if (!placeAtSafeSurface(level, player, subject, index, yaw)) {
                 subject.discard();
-                break;
+                noSafePosition++;
+                continue;
             }
+
+            if (!level.addFreshEntity(subject)) {
+                subject.discard();
+                entityAddFailures++;
+                continue;
+            }
+
             if (!tribe.addMember(subject.getUUID())) {
                 subject.discard();
+                membershipFailures++;
                 break;
             }
             spawned++;
         }
 
         int finalTotal = tribe.memberCount();
+        String details = "spawned=" + spawned
+                + ", factory=" + factoryFailures
+                + ", no_safe_surface=" + noSafePosition
+                + ", add_entity=" + entityAddFailures
+                + ", membership=" + membershipFailures;
         context.getSource().sendSuccess(
                 () -> Component.literal("PAC tribe: " + finalTotal + "/" + TRIBE_SIZE
-                        + " persistent members registered for this world. Subjects record only players inside their 80-degree view and line of sight."),
+                        + " | " + details),
                 false
         );
         return spawned;
+    }
+
+    /**
+     * Searches several rings around the player and uses the terrain heightmap.
+     * Each candidate is checked with the actual subject bounding box before it
+     * is committed to the world, so uneven ground and nearby blocks are handled.
+     */
+    private static boolean placeAtSafeSurface(
+            ServerLevel level,
+            ServerPlayer player,
+            PACSubjectEntity subject,
+            int tribeIndex,
+            float yaw
+    ) {
+        for (int attempt = 0; attempt < POSITION_ATTEMPTS_PER_SUBJECT; attempt++) {
+            int ring = attempt / 5;
+            int slot = attempt % 5;
+            double radius = BASE_SPAWN_RADIUS + ring * RING_SPACING;
+            double angle = (Math.PI * 2.0D * (tribeIndex + slot * 0.2D)) / TRIBE_SIZE
+                    + (ring % 2 == 0 ? 0.0D : 0.16D);
+
+            int blockX = net.minecraft.util.Mth.floor(player.getX() + Math.cos(angle) * radius);
+            int blockZ = net.minecraft.util.Mth.floor(player.getZ() + Math.sin(angle) * radius);
+            BlockPos surface = level.getHeightmapPos(
+                    Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    new BlockPos(blockX, player.blockPosition().getY(), blockZ)
+            );
+
+            if (surface.getY() <= level.getMinBuildHeight()
+                    || surface.getY() + 1 >= level.getMaxBuildHeight()) {
+                continue;
+            }
+            if (!level.getFluidState(surface).isEmpty()
+                    || !level.getFluidState(surface.above()).isEmpty()) {
+                continue;
+            }
+
+            BlockPos support = surface.below();
+            if (!level.getBlockState(support).isSolidRender(level, support)) {
+                continue;
+            }
+
+            subject.moveTo(blockX + 0.5D, surface.getY(), blockZ + 0.5D, yaw, 0.0F);
+            subject.setYHeadRot(yaw);
+            subject.setYBodyRot(yaw);
+            if (level.noCollision(subject)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
