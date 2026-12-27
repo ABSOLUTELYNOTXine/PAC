@@ -54,9 +54,10 @@
 - [x] Direct movement through MoveControl with collision/progress feedback; no pathfinding or remote route lookup
 - [x] Separate action outcomes from randomized no-action control outcomes
 - [x] Persist action/control estimates independently for every subject
-- [x] Initial Russian/English lexical responses to greetings, identity and simple social prompts
+- [x] Limited English/Russian input-phrase recognition for greetings, identity, action, destination, inventory, and social prompts; all PAC-authored responses are English
 - [x] Report current action and coarse destination from the live motor intention
 - [x] Classify obvious offers and threat-like statements into distinct communication acts with different urgency
+- [x] Give warning and offer intents priority over greeting tokens in mixed messages
 - [ ] Ground threat assessment in perceived context and learn an appropriate protective response
 - [x] Arbitrate one nearby subject to answer instead of broadcasting duplicate replies
 - [x] UUID-addressed PAC-to-PAC greetings and one-response peer exchanges with pairwise cooldowns
@@ -80,7 +81,11 @@
 - [x] Stable clear arrival pad above the Y=70 concrete floor (entity feet at Y=71)
 - [x] Migrate legacy chunks from the old low-altitude floor
 - [x] Protect every PAC subject in Limbo from ordinary damage; command-based removal remains available
-- [ ] Verify new-chunk generation, old-chunk migration and survival/command behaviour in a live client
+- [x] Keep thin white-concrete strands above the walking corridor
+- [x] Intercept lethal damage before health reaches zero and attempt transfer to Limbo
+- [x] Add regression tests for first lethal hit, non-lethal hit, already-terminal and Limbo cases
+- [ ] Verify a real lethal-hit transfer, Limbo protection, save/reload and command removal in a live client
+- [ ] Verify new-chunk generation and old-chunk migration in a live client
 
 ## 0.4 — Player-equivalent subject body
 
@@ -91,12 +96,15 @@
 - [x] Drive limb cadence from actual travel distance so walking and sprinting animate at different real rates
 - [ ] Individual persistent skins and appearance variation
 - [x] Persistent 36-slot main inventory and item-stack merging
+- [x] Expose carried item summaries in subject inspection and inventory dialogue
 - [x] Collect only currently perceived item entities after physically approaching them
+- [ ] Verify real dropped-item collection and inventory persistence in a live session
 - [ ] Player-equivalent armour/offhand equipment slots
 - [ ] Item transfer between subjects and player
 - [ ] Real crafting/mining/placing with human-paced action duration
 - [ ] Strict shared sensory/action adapter and central-reticle action validation
 - [ ] No unseen-world leakage to cognitive state or target selection
+- [ ] Openable inventory UI and player-to-subject item transfer
 - [ ] Full locomotion, collision, interaction and survival behaviour
 
 ## 0.5 — Social cognition and language
