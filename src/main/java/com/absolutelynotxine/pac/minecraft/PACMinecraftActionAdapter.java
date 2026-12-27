@@ -130,6 +130,7 @@ public final class PACMinecraftActionAdapter {
             boolean sprint
     ) {
         float[] action = new float[ACTION_SIZE];
+        action[11] = sprint ? 1.0F : 0.0F;
         double lengthSquared = deltaX * deltaX + deltaZ * deltaZ;
         if (Double.isFinite(lengthSquared) && lengthSquared >= VECTOR_EPSILON_SQUARED) {
             double inverseLength = 1.0D / Math.sqrt(lengthSquared);
@@ -139,7 +140,6 @@ public final class PACMinecraftActionAdapter {
                     headYawDegrees,
                     action
             );
-            action[11] = sprint ? 1.0F : 0.0F;
         }
         return action;
     }
