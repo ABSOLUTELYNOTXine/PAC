@@ -133,6 +133,16 @@ public final class PACMind {
         return memory.recent(limit);
     }
 
+    /** Searches the complete bounded autobiographical store, not only its recent tail. */
+    public synchronized boolean hasExperienceConceptPrefix(
+            Experience.Kind kind,
+            String prefix
+    ) {
+        if (kind == null || prefix == null || prefix.isBlank()) return false;
+        return memory.snapshot().stream().anyMatch(experience ->
+                experience.kind() == kind && experience.concept().startsWith(prefix));
+    }
+
     public synchronized Relationship relationshipWith(UUID other) {
         return socialModel.relationshipWith(other);
     }

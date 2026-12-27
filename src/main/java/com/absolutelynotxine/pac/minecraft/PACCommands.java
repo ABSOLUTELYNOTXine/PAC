@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -50,7 +51,11 @@ public final class PACCommands {
                         .then(Commands.literal("reload").executes(PACCommands::languageReload))
                         .then(Commands.literal("set")
                                 .then(Commands.argument("language", StringArgumentType.word())
-                                        .executes(PACCommands::languageSet)))));
+                                        .executes(PACCommands::languageSet))))
+                .then(Commands.literal("craft")
+                        .then(Commands.argument("subject", EntityArgument.entity())
+                                .then(Commands.argument("recipe", StringArgumentType.word())
+                                        .executes(PACCommands::craftLearnedRecipe))));
     }
 
     private static int languageStatus(CommandContext<CommandSourceStack> context) {
@@ -77,6 +82,44 @@ public final class PACCommands {
             context.getSource().sendFailure(Component.literal(exception.getMessage()));
             return 0;
         }
+    }
+
+    private static int craftLearnedRecipe(CommandContext<CommandSourceStack> context)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        Entity selected = EntityArgument.getEntity(context, "subject");
+        if (!(selected instanceof PACSubjectEntity subject)
+                || !(subject.level() instanceof ServerLevel level)
+                || level.getServer() != source.getServer()) {
+            source.sendFailure(Component.literal("The selected entity must be a PAC subject in this server."));
+            return 0;
+        }
+
+        if (source.getEntity() instanceof ServerPlayer invokingPlayer
+                && (invokingPlayer.level() != level
+                || invokingPlayer.distanceToSqr(subject) > 64.0D)) {
+            source.sendFailure(Component.literal("Move within eight blocks of the PAC subject before using its workbench."));
+            return 0;
+        }
+
+        String rawId = StringArgumentType.getString(context, "recipe");
+        ResourceLocation recipeId = ResourceLocation.tryParse(rawId);
+        if (recipeId == null) {
+            source.sendFailure(Component.literal("Invalid recipe identifier: " + rawId));
+            return 0;
+        }
+
+        PACCraftingService.CraftResult result =
+                PACCraftingService.craftLearnedRecipe(subject, recipeId);
+        if (!result.crafted()) {
+            source.sendFailure(Component.literal(
+                    subject.getDisplayName().getString() + ": " + result.message()));
+            return 0;
+        }
+
+        source.sendSuccess(() -> Component.literal(
+                subject.getDisplayName().getString() + " " + result.message()), false);
+        return 1;
     }
 
     private static int brainStatus(CommandContext<CommandSourceStack> context) {

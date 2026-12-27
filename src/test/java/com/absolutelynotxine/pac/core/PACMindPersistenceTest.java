@@ -10,6 +10,29 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PACMindPersistenceTest {
     @Test
+    void learnedRecipeKnowledgeSurvivesSaveAndLoadAndIsIndividual() {
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        PACMind first = new PACMind(firstId);
+        PACMind second = new PACMind(secondId);
+        String recipeConcept = "learned_crafting_recipe:minecraft:crafting_table|result:minecraft:crafting_table";
+
+        first.experience(new Experience(50L, Experience.Kind.DISCOVERY,
+                recipeConcept, null, Map.of("novelty", 0.9D)));
+
+        assertTrue(first.hasExperienceConceptPrefix(
+                Experience.Kind.DISCOVERY, "learned_crafting_recipe:minecraft:crafting_table|"));
+        assertFalse(second.hasExperienceConceptPrefix(
+                Experience.Kind.DISCOVERY, "learned_crafting_recipe:minecraft:crafting_table|"));
+
+        PACMind restored = PACMind.load(first.save());
+        assertTrue(restored.hasExperienceConceptPrefix(
+                Experience.Kind.DISCOVERY, "learned_crafting_recipe:minecraft:crafting_table|"));
+        assertFalse(restored.hasExperienceConceptPrefix(
+                Experience.Kind.DISCOVERY, "learned_crafting_recipe:minecraft:stone_pickaxe|"));
+    }
+
+    @Test
     void saveAndLoadKeepsIdentityMemoryRelationshipsAndAffect() {
         UUID self = UUID.randomUUID();
         UUID companion = UUID.randomUUID();

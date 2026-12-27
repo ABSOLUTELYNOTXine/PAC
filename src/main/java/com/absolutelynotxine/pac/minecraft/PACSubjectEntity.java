@@ -333,9 +333,28 @@ public final class PACSubjectEntity extends PathfinderMob {
     public boolean hasLearnedCraftingRecipe(ResourceLocation recipeId) {
         if (recipeId == null) return false;
         String prefix = "learned_crafting_recipe:" + recipeId + "|";
-        return mind.recentExperiences(512).stream()
-                .anyMatch(experience -> experience.kind() == Experience.Kind.DISCOVERY
-                        && experience.concept().startsWith(prefix));
+        return mind.hasExperienceConceptPrefix(Experience.Kind.DISCOVERY, prefix);
+    }
+
+    void recordCraftedRecipeUse(ResourceLocation recipeId, ItemStack result) {
+        if (level().isClientSide || recipeId == null || result == null || result.isEmpty()
+                || !(level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(result.getItem()).toString();
+        mind.experience(new Experience(
+                serverLevel.getGameTime(),
+                Experience.Kind.DISCOVERY,
+                "crafted_learned_recipe:" + recipeId + "|result:" + itemId,
+                null,
+                Map.of(
+                        "novelty", 0.35D,
+                        "personal_relevance", 0.7D,
+                        "reliability", 0.95D,
+                        "quantity", (double) result.getCount()
+                )
+        ));
     }
 
     public boolean canStoreItem(ItemStack stack) {
