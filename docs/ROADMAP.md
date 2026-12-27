@@ -6,8 +6,10 @@
 - [x] Relationship records and continuous affect scaffold
 - [x] Local speech transport and private speech-memory events
 - [x] Spectator exclusion at current visual-target and local-speech boundaries
-- [ ] Registered subject entity and complete mind persistence integration
-- [ ] End-to-end Forge runtime verification
+- [x] Registered observation-only subject entity with an independent PACMind saved in entity NBT
+- [x] `/pac spawn` command creates up to five persistent subjects; initial client renderer registered
+- [ ] End-to-end Forge runtime verification in a live client/server world
+- [ ] Complete player-equivalent mind persistence integration with trained PACBrain state
 
 ## 0.2 — PAC Lab and RPCM
 
