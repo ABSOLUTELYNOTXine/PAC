@@ -39,8 +39,9 @@
 - [x] Per-subject recurrent/memory state export and restore
 - [x] Training against PAC Lab and comparison with persistence baseline
 - [x] First map-family generalisation evaluation
-- [ ] Export a versioned inference package for the Forge runtime
+- [x] Export a versioned ONNX inference package with manifest and PyTorch/ONNX Runtime parity checks
 - [x] Add versioned per-subject recurrent/associative state storage to entity NBT
+- [x] Add optional asynchronous ONNX Runtime loading, strict tensor-contract validation and per-subject inference gating
 - [ ] Implement and verify a matching Minecraft sensory/action adapter
 - [ ] Integrate persistent per-subject PACBrain state into live decisions
 - [ ] Build goal-conditioned action selection from predicted outcomes
