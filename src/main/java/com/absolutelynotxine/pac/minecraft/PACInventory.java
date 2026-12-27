@@ -1,10 +1,14 @@
 package com.absolutelynotxine.pac.minecraft;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** Persistent 36-slot main inventory for one PAC subject. */
 public final class PACInventory {
@@ -50,6 +54,26 @@ public final class PACInventory {
 
     public ItemStack getItem(int slot) {
         return slots.getItem(slot);
+    }
+
+    /** Compact English, registry-based inventory summary for inspection and dialogue. */
+    public String describeContents() {
+        List<String> visible = new ArrayList<>();
+        int additional = 0;
+        for (int slot = 0; slot < SLOT_COUNT; slot++) {
+            ItemStack stack = slots.getItem(slot);
+            if (stack.isEmpty()) continue;
+            if (visible.size() >= 5) {
+                additional++;
+                continue;
+            }
+            String itemName = BuiltInRegistries.ITEM.getKey(stack.getItem())
+                    .getPath().replace('_', ' ');
+            visible.add(stack.getCount() + " " + itemName);
+        }
+        if (visible.isEmpty()) return "empty";
+        String summary = String.join(", ", visible);
+        return additional > 0 ? summary + ", and " + additional + " more stacks" : summary;
     }
 
     public void save(CompoundTag entityTag) {
