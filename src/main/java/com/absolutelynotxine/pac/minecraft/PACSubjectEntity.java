@@ -397,6 +397,14 @@ public final class PACSubjectEntity extends PathfinderMob {
         return mind;
     }
 
+    public String describeCurrentAction(boolean russian) {
+        return behaviorController.describeCurrentAction(russian);
+    }
+
+    public String describeCurrentDestination(boolean russian) {
+        return behaviorController.describeCurrentDestination(russian);
+    }
+
     UUID visiblePlayerId() {
         return visiblePlayerId;
     }

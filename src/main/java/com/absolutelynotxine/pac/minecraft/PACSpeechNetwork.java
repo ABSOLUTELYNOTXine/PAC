@@ -12,6 +12,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 
+import java.text.Normalizer;
+import java.util.Locale;
 import java.util.Map;
 
 /** Local voice transport and single-speaker conversation arbitration. */
@@ -102,7 +104,7 @@ public final class PACSpeechNetwork {
                 player.getUUID(),
                 player.getName().getString(),
                 null,
-                SpeechAct.STATEMENT,
+                classifyPlayerUtterance(content),
                 content,
                 level.getGameTime()
         );
@@ -173,6 +175,39 @@ public final class PACSpeechNetwork {
             speak(level, subject, mind, response);
         }
         return consumed;
+    }
+
+    /**
+     * Small intent triage for incoming player speech. It changes urgency and
+     * the response faculty, but is not a general language-understanding model.
+     */
+    static SpeechAct classifyPlayerUtterance(String content) {
+        if (content == null || content.isBlank()) return SpeechAct.STATEMENT;
+        String normalized = Normalizer.normalize(content, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).strip();
+
+        if (containsAny(normalized, "сейчас я тебя убью", "я тебя убью",
+                "я убью тебя", "нападу на тебя", "сейчас я на тебя нападу",
+                "напасть на тебя", "kill you", "attack you", "i will attack")) {
+            return SpeechAct.WARNING;
+        }
+        if (containsAny(normalized, "держи", "на держи", "вот держи",
+                "take this", "here you go")) {
+            return SpeechAct.OFFER;
+        }
+        if (containsAny(normalized, "привет", "здравств", "доброе утро",
+                "добрый день", "добрый вечер", "hello", "hey", "hi")) {
+            return SpeechAct.GREETING;
+        }
+        if (normalized.endsWith("?")) return SpeechAct.QUESTION;
+        return SpeechAct.STATEMENT;
+    }
+
+    private static boolean containsAny(String value, String... candidates) {
+        for (String candidate : candidates) {
+            if (value.contains(candidate)) return true;
+        }
+        return false;
     }
 
     private static boolean canRespondTo(PACSubjectEntity subject,

@@ -45,6 +45,28 @@ public final class PACDialogueEngine {
             return new Reply(SpeechAct.GREETING, response);
         }
 
+        if (containsAny(normalized, "что ты делаешь", "что сейчас делаешь",
+                "чем занимаешься", "what are you doing", "what are you doing right now")) {
+            return new Reply(SpeechAct.STATEMENT, subject.describeCurrentAction(russian));
+        }
+
+        if (containsAny(normalized, "куда ты идешь", "куда ты идёшь",
+                "куда направляешься", "where are you going", "where are you heading")) {
+            return new Reply(SpeechAct.STATEMENT, subject.describeCurrentDestination(russian));
+        }
+
+        if (heard.act() == SpeechAct.WARNING) {
+            return new Reply(SpeechAct.STATEMENT, russian
+                    ? "Я услышал угрозу и сохранил её как предупреждение. Пока я ещё не умею надёжно оценивать опасность и выбирать защитное действие."
+                    : "I heard the threat and stored it as a warning. I cannot yet reliably assess danger or choose a defensive action.");
+        }
+
+        if (heard.act() == SpeechAct.OFFER) {
+            return new Reply(SpeechAct.STATEMENT, russian
+                    ? "Я понял, что ты предлагаешь мне что-то. Я попробую подобрать предмет, если замечу его рядом и смогу до него добраться."
+                    : "I understand that you are offering me something. I will try to collect it if I notice it nearby and can reach it.");
+        }
+
         if (containsAny(normalized, "как тебя зовут", "твое имя", "твоё имя",
                 "what is your name", "what's your name", "your name")) {
             return new Reply(SpeechAct.EXPLANATION, russian

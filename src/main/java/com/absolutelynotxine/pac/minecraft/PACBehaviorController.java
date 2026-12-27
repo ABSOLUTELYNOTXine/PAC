@@ -448,6 +448,56 @@ public final class PACBehaviorController {
         return player;
     }
 
+    /** Describes only the currently selected intention, not a hidden route plan. */
+    public String describeCurrentAction(boolean russian) {
+        return switch (intent) {
+            case NONE -> russian
+                    ? "Сейчас у меня нет активного действия. Я осматриваю то, что находится вокруг."
+                    : "I do not have an active action right now. I am looking around at what is nearby.";
+            case EXPLORE_VISIBLE_SURFACE -> russian
+                    ? "Я исследую участок поверхности, который сейчас вижу."
+                    : "I am exploring a patch of ground that I can currently see.";
+            case APPROACH_VISIBLE_PLAYER -> russian
+                    ? "Я приближаюсь к игроку, которого сейчас вижу."
+                    : "I am approaching a player that I can currently see.";
+            case COLLECT_VISIBLE_ITEM -> russian
+                    ? "Я пытаюсь подобрать предмет, который заметил рядом."
+                    : "I am trying to collect an item that I noticed nearby.";
+        };
+    }
+
+    /** Gives a coarse direction from the live visible target, never a remembered remote coordinate. */
+    public String describeCurrentDestination(boolean russian) {
+        return switch (intent) {
+            case EXPLORE_VISIBLE_SURFACE -> {
+                String direction = coarseTargetDirection();
+                yield russian
+                        ? "Я направляюсь к видимому участку " + direction + "."
+                        : "I am heading toward a visible patch " + direction + ".";
+            }
+            case APPROACH_VISIBLE_PLAYER -> russian
+                    ? "Я иду к игроку, которого сейчас вижу."
+                    : "I am moving toward the player I can currently see.";
+            case COLLECT_VISIBLE_ITEM -> russian
+                    ? "Я направляюсь к предмету, который сейчас вижу."
+                    : "I am heading toward an item I can currently see.";
+            case NONE -> russian
+                    ? "Пока я никуда конкретно не направляюсь. Я осматриваюсь и выбираю, что исследовать."
+                    : "I am not heading anywhere specific. I am looking around and deciding what to explore.";
+        };
+    }
+
+    private String coarseTargetDirection() {
+        if (destinationPoint == null) return "перед собой";
+        double dx = destinationPoint.x - (destination.getX() + 0.5D);
+        double dz = destinationPoint.z - (destination.getZ() + 0.5D);
+        double yawToTarget = Math.toDegrees(Math.atan2(-dx, dz));
+        double relativeYaw = net.minecraft.util.Mth.wrapDegrees(yawToTarget);
+        if (Math.abs(relativeYaw) < 35.0D) return "впереди";
+        if (relativeYaw > 0.0D) return "правее";
+        return "левее";
+    }
+
     private void updateIdleAttention(PACSubjectEntity subject, ServerPlayer visiblePlayer) {
         if (visiblePlayer != null) {
             subject.getLookControl().setLookAt(visiblePlayer, 7.0F, 4.0F);
