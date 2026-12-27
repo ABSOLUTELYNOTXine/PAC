@@ -104,7 +104,7 @@ jobs:
           if [ -f resume/pac_brain_checkpoint.pt ]; then
             PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size 128 --memory-slots 32 --evaluation-dataset artifacts/pac_ood_evaluation.npz --resume resume/pac_brain_checkpoint.pt
           else
-            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size "$HIDDEN_SIZE" --memory-slots "$MEMORY_SLOTS" --evaluation-dataset artifacts/pac_ood_evaluation.npz
+            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size 128 --memory-slots 32 --evaluation-dataset artifacts/pac_ood_evaluation.npz
           fi
       - name: Export and verify stateful PACBrain ONNX inference
         working-directory: native-model
