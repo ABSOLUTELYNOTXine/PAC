@@ -39,6 +39,13 @@ public final class PACCommands {
             return 0;
         }
 
+        if (player.isSpectator()) {
+            context.getSource().sendFailure(Component.literal(
+                    "PAC subjects cannot perceive spectators. Switch to Survival, Adventure or Creative before spawning."
+            ));
+            return 0;
+        }
+
         ServerLevel level = player.serverLevel();
         PACTribeData tribe = PACTribeData.get(player.getServer());
         int existing = tribe.memberCount();
