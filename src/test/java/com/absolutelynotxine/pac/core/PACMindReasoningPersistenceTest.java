@@ -9,6 +9,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PACMindReasoningPersistenceTest {
     @Test
+    void selfModelUsesActionEffectRelativeToNoActionControl() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.observeControlOutcome("stone_corridor", 0.35D, 100L);
+        mind.observeActionOutcome("walk_to", "stone_corridor", 0.15D, 0.55D, 110L);
+
+        PACReasoningCore.SelfModelSnapshot self = mind.reasoningCore().selfModel();
+        PACReasoningCore.CapabilitySnapshot walking = self.capabilities().get("walk_to");
+
+        assertNotNull(walking);
+        assertEquals(0.20D, walking.meanObservedEffect(), 1.0E-9D);
+        assertEquals(1, walking.trials());
+        assertEquals(1, self.totalActionTrials());
+        assertFalse(self.capabilities().containsKey("no_action_control"));
+    }
+
+    @Test
     void mindSaveAndLoadPreservesItsPrivateReasoningState() {
         UUID subjectId = UUID.randomUUID();
         PACMind original = new PACMind(subjectId);
