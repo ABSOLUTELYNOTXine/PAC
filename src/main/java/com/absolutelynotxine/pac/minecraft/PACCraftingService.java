@@ -8,9 +8,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.inventory.CraftingContainer;
-import net.minecraft.world.inventory.StackedContents;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.crafting.IShapedRecipe;
+import net.minecraftforge.common.crafting.SimpleCraftingContainer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -46,7 +46,7 @@ public final class PACCraftingService {
         }
 
         SimpleContainer inventory = subject.craftingInventoryContainer();
-        CraftingGrid grid = new CraftingGrid();
+        CraftingContainer grid = new SimpleCraftingContainer(2, 2);
         int[] sourceSlots = new int[4];
         java.util.Arrays.fill(sourceSlots, -1);
 
@@ -227,29 +227,6 @@ public final class PACCraftingService {
     }
 
     private record Placement(int gridIndex, Ingredient ingredient, int candidateCount) {
-    }
-
-    private static final class CraftingGrid extends SimpleContainer implements CraftingContainer {
-        private CraftingGrid() {
-            super(4);
-        }
-
-        @Override
-        public int getWidth() {
-            return 2;
-        }
-
-        @Override
-        public int getHeight() {
-            return 2;
-        }
-
-        @Override
-        public void fillStackedContents(StackedContents contents) {
-            for (ItemStack stack : getItems()) {
-                contents.accountStack(stack);
-            }
-        }
     }
 
     public record CraftResult(boolean crafted, ResourceLocation recipeId, ItemStack output, String message) {
