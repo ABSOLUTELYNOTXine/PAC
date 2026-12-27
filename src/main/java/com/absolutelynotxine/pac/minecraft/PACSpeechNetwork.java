@@ -103,6 +103,10 @@ public final class PACSpeechNetwork {
             if (listener.position().distanceToSqr(player.position()) > RANGE * RANGE) {
                 continue;
             }
+            // Open-air speech requires the listener to be outside enclosed underground spaces too.
+            if (!limbo && !level.canSeeSky(listener.blockPosition())) {
+                continue;
+            }
             enqueue(listener, message);
             reached++;
         }
