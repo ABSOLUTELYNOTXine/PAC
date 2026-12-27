@@ -22,6 +22,28 @@ class PACMindCommunicationTest {
         assertEquals(speaker, remembered.relatedSubject());
         assertTrue(remembered.concept().contains("Have you seen the river?"));
         assertEquals(1, mind.snapshot().knownRelationships());
+        Relationship relationship = mind.relationshipWith(speaker);
+        assertEquals(1L, relationship.sharedEpisodes());
+        assertTrue(relationship.familiarity() > 0.0D);
+        assertTrue(relationship.trust() > 0.0D);
+    }
+
+    @Test
+    void greetingsProvideSmallSupportiveSignalButWarningsDoNot() {
+        UUID subjectId = UUID.randomUUID();
+        UUID speakerId = UUID.randomUUID();
+        PACMind greeted = new PACMind(subjectId);
+        PACMind warned = new PACMind(UUID.randomUUID());
+
+        greeted.hear(SpeechMessage.create(speakerId, "Player", null, SpeechAct.GREETING,
+                "Hello", 10L));
+        warned.hear(SpeechMessage.create(speakerId, "Player", null, SpeechAct.WARNING,
+                "Watch out", 10L));
+
+        assertTrue(greeted.snapshot().affect().socialBelonging() > 0.5D);
+        assertEquals(0.5D, warned.snapshot().affect().socialBelonging(), 1.0e-9);
+        assertTrue(greeted.relationshipWith(speakerId).bond()
+                > warned.relationshipWith(speakerId).bond());
     }
 
     @Test

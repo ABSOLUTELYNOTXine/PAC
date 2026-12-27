@@ -53,15 +53,27 @@ public final class PACMind {
             case QUESTION -> 0.40D;
             default -> 0.20D;
         };
-        if (!message.speakerId().equals(subjectId)) {
-            socialModel.observePresence(message.speakerId(), 0.2D, message.createdAt());
-        }
+        double warmth = switch (message.act()) {
+            case GREETING -> 0.65D;
+            case OFFER -> 0.60D;
+            case FAREWELL -> 0.55D;
+            case WARNING, DISAGREEMENT -> 0.25D;
+            default -> 0.50D;
+        };
+        // Reliability remains neutral until the subject has evidence from outcomes.
+        // A pragmatic label alone must not make a speaker trusted or distrusted.
         experience(new Experience(
                 message.createdAt(),
                 Experience.Kind.COMMUNICATION,
                 message.act().name() + " from " + message.speakerName() + ": " + message.content(),
                 message.speakerId(),
-                Map.of("personal_relevance", personalRelevance, "urgency", urgency, "novelty", 0.2D)
+                Map.of(
+                        "personal_relevance", personalRelevance,
+                        "urgency", urgency,
+                        "novelty", 0.2D,
+                        "warmth", warmth,
+                        "reliability", 0.5D
+                )
         ));
     }
 
@@ -196,6 +208,16 @@ public final class PACMind {
             socialModel.observeInteraction(experience.relatedSubject(), warmth, reliability,
                     experience.occurredAt());
             affect = affect.afterSupportiveContact((warmth + reliability) / 2.0D);
+        } else if (experience.kind() == Experience.Kind.COMMUNICATION
+                && experience.relatedSubject() != null) {
+            double warmth = experience.evidence("warmth", 0.5D);
+            double reliability = experience.evidence("reliability", 0.5D);
+            socialModel.observeInteraction(experience.relatedSubject(), warmth, reliability,
+                    experience.occurredAt());
+            double supportiveSignal = clamp((warmth - 0.5D) * 2.0D, 0.0D, 1.0D);
+            if (supportiveSignal > 0.0D) {
+                affect = affect.afterSupportiveContact(supportiveSignal);
+            }
         } else if (experience.kind() == Experience.Kind.SOCIAL_OBSERVATION
                 && experience.relatedSubject() != null) {
             double familiarity = experience.evidence("familiarity", 0.25D);
