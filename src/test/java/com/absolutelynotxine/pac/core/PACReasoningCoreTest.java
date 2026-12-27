@@ -116,6 +116,21 @@ final class PACReasoningCoreTest {
     }
 
     @Test
+    void repeatedSurfaceObservationsShareOneSemanticNoveltyGoal() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.observe(new Experience(1L, Experience.Kind.PERCEPTION,
+                "visible_surface:sand@1,64,1", null, java.util.Map.of("novelty", 0.85D)));
+        core.observe(new Experience(2L, Experience.Kind.PERCEPTION,
+                "visible_surface:sand@18,64,27", null, java.util.Map.of("novelty", 0.85D)));
+
+        long matchingGoals = core.snapshot().activeGoals().stream()
+                .filter(goal -> goal.kind() == PACReasoningCore.GoalKind.UNDERSTAND_NOVEL_EXPERIENCE)
+                .filter(goal -> goal.target().equals("PERCEPTION:visible_surface:sand"))
+                .count();
+        assertEquals(1L, matchingGoals);
+    }
+
+    @Test
     void cognitiveGoalsAreNotMotorCommands() {
         PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
         core.observe(new Experience(5L, Experience.Kind.DISCOVERY,
