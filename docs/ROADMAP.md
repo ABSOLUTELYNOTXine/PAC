@@ -19,6 +19,7 @@
 - [x] Held-out evaluation and versioned checkpoint/optimizer resume
 - [x] PAC Lab training workflow and checkpoint artifacts
 - [ ] Transfer tests on unseen sandbox layouts and material distributions
+- [x] Procedural multi-family maps and disjoint-family evaluation pipeline (new generalisation results pending CI)
 
 ## 0.3 — PACBrain integrated architecture
 
@@ -32,7 +33,7 @@
 - [x] Counterfactual candidate-action prediction interface
 - [x] Per-subject recurrent/memory state export and restore
 - [x] Train PACBrain against PAC Lab and compare with persistence baseline (48 × 64 actions, 12 epochs; held-out MSE 0.029475 vs persistence 0.034804)
-- [ ] Evaluate generalisation to unseen maps and action sequences
+- [ ] Evaluate generalisation to unseen maps and action sequences (pipeline separates maze/open from divider/cross/rooms training)
 - [ ] Build safe learned action selection from counterfactual predictions
 
 ## 0.4 — Player-equivalent subject body
