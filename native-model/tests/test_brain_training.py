@@ -38,6 +38,55 @@ class PACBrainTrainingTests(unittest.TestCase):
             saved = torch.load(second, map_location="cpu", weights_only=True)
             self.assertEqual(saved["training"]["total_epochs"], 2)
 
+    def test_disjoint_layout_evaluation_is_saved_and_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rng = np.random.default_rng(12)
+
+            def write_dataset(path, families):
+                episodes, steps = 4, 5
+                observations = rng.uniform(-1, 1, size=(episodes, steps + 1, 128)).astype(np.float32)
+                actions = rng.uniform(-1, 1, size=(episodes, steps, 12)).astype(np.float32)
+                np.savez_compressed(
+                    path, observations=observations, actions=actions,
+                    schema_version=np.array([1]), layout_families=np.asarray(families, dtype="U16"),
+                )
+
+            train, ood = root / "train.npz", root / "ood.npz"
+            write_dataset(train, ["divider", "cross", "divider", "cross"])
+            write_dataset(ood, ["maze", "open", "maze", "open"])
+            checkpoint = root / "brain.pt"
+            metrics = train_brain_dataset(
+                train, checkpoint, epochs=1, batch_size=2, device_name="cpu",
+                hidden_size=32, memory_slots=8, seed=5, evaluation_dataset_path=ood,
+            )
+            saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            report = saved["evaluation"]["out_of_distribution"]
+            self.assertEqual(report["training_layout_families"], ["cross", "divider"])
+            self.assertEqual(report["layout_families"], ["maze", "open"])
+            self.assertGreaterEqual(metrics["ood_final_mse"], 0.0)
+            self.assertGreaterEqual(metrics["ood_persistence_baseline_mse"], 0.0)
+
+    def test_overlapping_layout_families_cannot_be_called_ood(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def write(path, family):
+                np.savez_compressed(
+                    path, observations=np.zeros((2, 4, 128), dtype=np.float32),
+                    actions=np.zeros((2, 3, 12), dtype=np.float32),
+                    schema_version=np.array([1]), layout_families=np.asarray([family, family], dtype="U16"),
+                )
+
+            train, evaluation = root / "train.npz", root / "evaluation.npz"
+            write(train, "rooms")
+            write(evaluation, "rooms")
+            with self.assertRaisesRegex(ValueError, "overlap training data"):
+                train_brain_dataset(
+                    train, root / "out.pt", epochs=1, device_name="cpu",
+                    hidden_size=32, memory_slots=8, evaluation_dataset_path=evaluation,
+                )
+
     def test_wrong_model_dimensions_cannot_be_resumed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
