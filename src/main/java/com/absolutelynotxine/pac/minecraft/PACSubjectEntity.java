@@ -49,6 +49,7 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     private PACMind mind;
     private final PACBrainStateData brainState = new PACBrainStateData();
+    private final PACMinecraftActionAdapter brainAction = new PACMinecraftActionAdapter();
     private final PACInventory inventory;
     private final PACBehaviorController behaviorController = new PACBehaviorController();
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
@@ -438,6 +439,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         getMoveControl().setWantedPosition(
                 x, y, z, PACMovementPolicy.PLAYER_WALK_MOVE_MODIFIER
         );
+        brainAction.recordMoveTarget(this, x, z, useSprint);
     }
 
     /** Stops motor output and removes the sprint modifier immediately. */
@@ -447,6 +449,12 @@ public final class PACSubjectEntity extends PathfinderMob {
         }
         setSpeed(0.0F);
         getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0D);
+        brainAction.recordStop();
+    }
+
+    /** Snapshot of the last motor command actually issued by the Java controller. */
+    public float[] brainActionSnapshot() {
+        return brainAction.snapshot();
     }
 
     public PACMind mind() {
