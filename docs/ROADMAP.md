@@ -22,7 +22,9 @@
 - [x] Held-out evaluation and versioned checkpoint/optimizer resume
 - [x] PAC Lab training workflow and checkpoint artifacts
 - [x] Procedural multi-family maps and disjoint-family evaluation pipeline
-- [x] OOD evaluation: train on divider/cross/rooms; evaluate on excluded maze/open families (MSE 0.024044 vs persistence 0.027477, about 12.5% lower)
+- [x] Schema v1 OOD evaluation completed historically on divider/cross/rooms vs maze/open (MSE 0.024044 vs persistence 0.027477; old ray encoding, not comparable with v2)
+- [x] Schema v2 fixes independent material/distance ray channels and rejects v1 datasets/checkpoints
+- [ ] Retrain and repeat held-out/OOD evaluation using schema v2 before claiming a current PACBrain benchmark
 
 ## 0.3 — PACBrain predictive architecture
 

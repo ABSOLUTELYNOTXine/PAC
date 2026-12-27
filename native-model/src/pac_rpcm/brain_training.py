@@ -8,8 +8,8 @@ from torch import Tensor
 from torch.nn import functional as F
 from .brain import PACBrain, PACBrainConfig
 
-DATASET_SCHEMA_VERSION = 1
-BRAIN_CHECKPOINT_VERSION = 2
+DATASET_SCHEMA_VERSION = 2
+BRAIN_CHECKPOINT_VERSION = 3
 
 
 def _modality_error(error: Tensor) -> Tensor:
@@ -54,15 +54,15 @@ def load_trajectories(path: Path, device: torch.device) -> tuple[Tensor, Tensor]
     if observations.ndim != 3 or actions.ndim != 3:
         raise ValueError("observations/actions must be rank-3 arrays")
     if observations.shape[0] < 1 or observations.shape[1] < 3 or observations.shape[2] != 128:
-        raise ValueError("schema v1 requires episodes with two transitions and 128 observation features")
+        raise ValueError("schema v2 requires episodes with two transitions and 128 observation features")
     if actions.shape[0] != observations.shape[0] or actions.shape[2] != 12:
-        raise ValueError("schema v1 actions must align with episodes and have 12 features")
+        raise ValueError("schema v2 actions must align with episodes and have 12 features")
     if observations.shape[1] != actions.shape[1] + 1:
         raise ValueError("each action must connect one observation to the next")
     if not np.isfinite(observations).all() or not np.isfinite(actions).all():
         raise ValueError("dataset contains NaN or infinite values")
     if np.max(np.abs(observations)) > 1.0001 or np.max(np.abs(actions)) > 1.0001:
-        raise ValueError("schema v1 features must be normalized to [-1,1]")
+        raise ValueError("schema v2 features must be normalized to [-1,1]")
     return torch.from_numpy(observations).to(device), torch.from_numpy(actions).to(device)
 
 

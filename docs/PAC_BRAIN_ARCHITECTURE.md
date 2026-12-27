@@ -8,9 +8,9 @@ This architecture is a research implementation. It is not proof or a claim of de
 
 ## Sensory decomposition
 
-PAC Lab schema v1 carries 128 values:
+PAC Lab schema v2 carries 128 values:
 - 0–16: body/self state and inventory;
-- 17–106: ray samples across an 80-degree horizontal field, with per-ray material and distance features;
+- 17–106: fifteen six-value ray samples across an 80-degree horizontal field; each ray has five one-hot flags (no hit, stone, wood, sand, ore) and an independent normalized distance;
 - 107–116: central reticle hit, distance, face and target category;
 - 117–127: immediate action feedback and local state flags.
 
@@ -84,7 +84,8 @@ The shared base weights are frozen during ordinary world simulation. Personal ad
 
 ## What is still missing
 
-- The Forge sensory/action adapter; PACBrain currently learns from PAC Lab schema v1.
+- The Forge sensory/action adapter; PACBrain currently learns from PAC Lab schema v2.
+- Schema v1 checkpoints/demonstrations are intentionally incompatible with v2 and must be regenerated.
 - A player-equivalent body and full player inventory/action parity in Minecraft.
 - Reliable model-based action selection from counterfactual candidates.
 - Long-term episodic consolidation and memory interference controls.

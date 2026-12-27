@@ -16,9 +16,9 @@ This is a research prototype of integrated cognitive mechanisms. It does not pro
 
 The headless 3D voxel sandbox provides approximate player-like movement, collision, an 80-degree horizontal visual field, occlusion-aware rays, a central reticle, a small inventory, multi-step mining and face-based block placement.
 
-The versioned sensory schema contains 128 observation features and 12 motor features. The simulator's full world array is never sent to the learner.
+The PAC Lab sensory schema v2 contains 128 observation features and 12 motor features. Each six-value ray uses five mutually exclusive flags (no hit, stone, wood, sand, ore) followed by a separate normalized distance. In schema v1, the ORE flag shared the distance slot; v1 datasets and checkpoints are therefore rejected and must be regenerated. The simulator's full world array is never sent to the learner.
 
-PAC Lab now supports five geometry families: divider, cross, rooms, maze and open. The standard workflow trains on divider/cross/rooms (48 episodes × 64 actions) and evaluates on maze/open (20 episodes × 64 actions), with family identities stored in dataset metadata. The first 12-epoch run reduced held-out MSE from the persistence baseline 0.027477 to 0.024044 on excluded families (about 12.5%). This is an out-of-family geometry result within the same simplified simulator, not proof of broad generalisation or Minecraft transfer.
+PAC Lab now supports five geometry families: divider, cross, rooms, maze and open. The standard workflow trains on divider/cross/rooms (48 episodes × 64 actions) and evaluates on maze/open (20 episodes × 64 actions), with family identities stored in dataset metadata. The earlier schema v1 run reported OOD MSE 0.024044 against a persistence baseline of 0.027477. That measurement belongs to the old ray encoding and must not be treated as a result for schema v2. A fresh v2 run is required before making a new performance claim.
 
 ## Run tests
 

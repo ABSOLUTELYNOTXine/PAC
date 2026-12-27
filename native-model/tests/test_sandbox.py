@@ -11,7 +11,9 @@ from pac_rpcm.sandbox import (
     ACTION_SIZE,
     OBSERVATION_SIZE,
     ORE,
+    SAND,
     STONE,
+    WOOD,
     VISION_HORIZONTAL_DEGREES,
     LAYOUT_FAMILIES,
     VoxelSandbox,
@@ -43,6 +45,30 @@ class VoxelSandboxTests(unittest.TestCase):
         self.assertIsNotNone(hit)
         self.assertEqual(hit.block, STONE)
         self.assertEqual(hit.cell, (2, 2, 4))
+
+    def test_each_ray_keeps_material_class_separate_from_distance(self):
+        for material in (STONE, WOOD, SAND, ORE):
+            world = VoxelSandbox(seed=19)
+            world.world.fill(0)
+            world.world[2, 2, 5] = material
+            observation = world.observe()
+
+            # The centre ray is the middle vertical row, straight ahead.
+            ray_offset = 17 + 7 * 6
+            material_flags = observation[ray_offset:ray_offset + 5]
+            self.assertEqual(float(material_flags[material]), 1.0)
+            self.assertEqual(float(np.sum(material_flags)), 1.0)
+            self.assertGreater(float(observation[ray_offset + 5]), 0.0)
+            self.assertLess(float(observation[ray_offset + 5]), 1.0)
+
+    def test_no_hit_ray_uses_none_flag_and_maximum_distance(self):
+        world = VoxelSandbox(seed=23)
+        world.world.fill(0)
+        observation = world.observe()
+        ray_offset = 17 + 7 * 6
+        self.assertEqual(float(observation[ray_offset]), 1.0)
+        self.assertEqual(float(np.sum(observation[ray_offset:ray_offset + 5])), 1.0)
+        self.assertEqual(float(observation[ray_offset + 5]), 1.0)
 
     def test_hidden_world_data_behind_a_wall_does_not_change_observation(self):
         first = VoxelSandbox(seed=29)
@@ -114,7 +140,7 @@ class VoxelSandboxTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as data:
                 self.assertEqual(data["observations"].shape, (5, 6, OBSERVATION_SIZE))
                 self.assertEqual(data["actions"].shape, (5, 5, ACTION_SIZE))
-                self.assertEqual(int(data["schema_version"][0]), 1)
+                self.assertEqual(int(data["schema_version"][0]), 2)
                 self.assertEqual(set(data["layout_families"].astype(str).tolist()),
                                  {"divider", "cross", "rooms"})
 

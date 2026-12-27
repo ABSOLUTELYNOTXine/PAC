@@ -12,7 +12,7 @@ from .sandbox import ACTION_SIZE, SCHEMA_VERSION, VoxelSandbox
 def load_brain(path: Path) -> tuple[PACBrain, dict]:
     try:
         payload = torch.load(path, map_location="cpu", weights_only=True)
-        if payload.get("model_family") != "PACBrain" or payload.get("brain_checkpoint_version") != 2:
+        if payload.get("model_family") != "PACBrain" or payload.get("brain_checkpoint_version") != 3:
             raise ValueError("file is not a compatible PACBrain checkpoint")
         if payload.get("observation_schema_version") != SCHEMA_VERSION:
             raise ValueError("checkpoint observation schema does not match PAC Lab")

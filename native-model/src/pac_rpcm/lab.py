@@ -62,8 +62,10 @@ def command_to_action(command: str) -> tuple[np.ndarray, int]:
 def load_checkpoint(path: Path) -> tuple[RecurrentPredictiveCore, torch.device]:
     try:
         payload = torch.load(path, map_location="cpu", weights_only=True)
-        if payload.get("checkpoint_schema_version") != 1:
-            raise ValueError("unsupported checkpoint schema")
+        if payload.get("checkpoint_schema_version") != 2:
+            raise ValueError("unsupported RPCM checkpoint schema")
+        if payload.get("observation_schema_version") != SCHEMA_VERSION:
+            raise ValueError("RPCM checkpoint observation schema does not match PAC Lab")
         config = RPCMConfig(**payload["config"])
         model = RecurrentPredictiveCore(config)
         model.load_state_dict(payload["state_dict"])

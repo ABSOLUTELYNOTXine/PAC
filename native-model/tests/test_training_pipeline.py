@@ -55,7 +55,7 @@ class SandboxTrainingTests(unittest.TestCase):
                 dataset,
                 observations=observations,
                 actions=actions,
-                schema_version=np.array([1], dtype=np.int32),
+                schema_version=np.array([2], dtype=np.int32),
             )
 
             result = train_dataset(

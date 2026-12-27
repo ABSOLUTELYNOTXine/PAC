@@ -12,8 +12,8 @@ from torch.nn import functional as F
 from .model import RPCMConfig, RecurrentPredictiveCore
 
 
-DATASET_SCHEMA_VERSION = 1
-CHECKPOINT_SCHEMA_VERSION = 1
+DATASET_SCHEMA_VERSION = 2
+CHECKPOINT_SCHEMA_VERSION = 2
 
 
 def predictive_objective(
@@ -111,7 +111,7 @@ def load_trajectories(path: Path, device: torch.device) -> tuple[Tensor, Tensor]
     if observations.ndim != 3 or actions.ndim != 3:
         raise ValueError("dataset arrays must have shapes [N,T+1,O] and [N,T,A]")
     if observations.shape[0] < 1 or observations.shape[1] < 3 or observations.shape[2] != 128:
-        raise ValueError("schema v1 needs at least one episode with 128 features and two or more transitions")
+        raise ValueError("schema v2 needs at least one episode with 128 features and two or more transitions")
     if actions.shape[2] != 12 or observations.shape[0] != actions.shape[0]:
         raise ValueError("dataset sample/action dimensions do not align")
     if observations.shape[1] != actions.shape[1] + 1:

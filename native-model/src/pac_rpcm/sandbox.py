@@ -10,7 +10,7 @@ import numpy as np
 
 OBSERVATION_SIZE = 128
 ACTION_SIZE = 12
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 LAYOUT_FAMILIES = ("divider", "cross", "rooms", "maze", "open")
 VISION_HORIZONTAL_DEGREES = (-40.0, -20.0, 0.0, 20.0, 40.0)
 VISION_VERTICAL_DEGREES = (-10.0, 0.0, 10.0)
@@ -232,7 +232,9 @@ class VoxelSandbox:
                     observation[offset + 5] = 1.0
                 else:
                     material_index = min(max(hit.block, 0), 4)
-                    observation[offset + 1 + material_index] = 1.0
+                    # v2: five material flags are independent from distance.
+                    # In v1 the ORE class shared offset+5 and was overwritten here.
+                    observation[offset + material_index] = 1.0
                     observation[offset + 5] = min(1.0, hit.distance / VISION_RANGE)
                 if horizontal == 0.0 and vertical == 0.0:
                     centre_hit = hit

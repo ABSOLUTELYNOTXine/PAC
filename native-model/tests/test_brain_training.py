@@ -26,7 +26,7 @@ class PACBrainTrainingTests(unittest.TestCase):
             rng = np.random.default_rng(7)
             obs = rng.uniform(-1, 1, size=(4, 8, 128)).astype(np.float32)
             acts = rng.uniform(-1, 1, size=(4, 7, 12)).astype(np.float32)
-            np.savez_compressed(data, observations=obs, actions=acts, schema_version=np.array([1]))
+            np.savez_compressed(data, observations=obs, actions=acts, schema_version=np.array([2]))
             first = root / "brain.pt"
             metrics = train_brain_dataset(data, first, epochs=1, batch_size=2, device_name="cpu",
                                           hidden_size=32, memory_slots=8, seed=9)
@@ -49,7 +49,7 @@ class PACBrainTrainingTests(unittest.TestCase):
                 actions = rng.uniform(-1, 1, size=(episodes, steps, 12)).astype(np.float32)
                 np.savez_compressed(
                     path, observations=observations, actions=actions,
-                    schema_version=np.array([1]), layout_families=np.asarray(families, dtype="U16"),
+                    schema_version=np.array([2]), layout_families=np.asarray(families, dtype="U16"),
                 )
 
             train, ood = root / "train.npz", root / "ood.npz"
@@ -75,7 +75,7 @@ class PACBrainTrainingTests(unittest.TestCase):
                 np.savez_compressed(
                     path, observations=np.zeros((2, 4, 128), dtype=np.float32),
                     actions=np.zeros((2, 3, 12), dtype=np.float32),
-                    schema_version=np.array([1]), layout_families=np.asarray([family, family], dtype="U16"),
+                    schema_version=np.array([2]), layout_families=np.asarray([family, family], dtype="U16"),
                 )
 
             train, evaluation = root / "train.npz", root / "evaluation.npz"
@@ -87,14 +87,38 @@ class PACBrainTrainingTests(unittest.TestCase):
                     hidden_size=32, memory_slots=8, evaluation_dataset_path=evaluation,
                 )
 
+    def test_v1_checkpoint_is_rejected_after_sensor_schema_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "v2-data.npz"
+            observations = np.zeros((2, 4, 128), dtype=np.float32)
+            actions = np.zeros((2, 3, 12), dtype=np.float32)
+            np.savez_compressed(
+                data, observations=observations, actions=actions,
+                schema_version=np.array([2]),
+            )
+            old_checkpoint = root / "v1-brain.pt"
+            torch.save({
+                "brain_checkpoint_version": 2,
+                "observation_schema_version": 1,
+                "config": {"hidden_size": 32, "memory_slots": 8},
+                "state_dict": {},
+                "optimizer_state_dict": {},
+            }, old_checkpoint)
+            with self.assertRaisesRegex(ValueError, "compatible PACBrain"):
+                train_brain_dataset(
+                    data, root / "out.pt", epochs=1, device_name="cpu",
+                    resume_path=old_checkpoint, hidden_size=32, memory_slots=8,
+                )
+
     def test_wrong_model_dimensions_cannot_be_resumed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data = root / "data.npz"
             np.savez_compressed(data, observations=np.zeros((2, 4, 128), dtype=np.float32),
-                                actions=np.zeros((2, 3, 12), dtype=np.float32), schema_version=np.array([1]))
+                                actions=np.zeros((2, 3, 12), dtype=np.float32), schema_version=np.array([2]))
             bad = root / "bad.pt"
-            torch.save({"brain_checkpoint_version": 2, "observation_schema_version": 1,
+            torch.save({"brain_checkpoint_version": 3, "observation_schema_version": 2,
                         "config": {"hidden_size": 64}, "state_dict": {},
                         "optimizer_state_dict": {}}, bad)
             with self.assertRaises(ValueError):
