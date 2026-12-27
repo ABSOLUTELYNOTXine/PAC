@@ -557,11 +557,8 @@ public final class PACBrainOnnxRuntime {
     }
 
     private static void closeQuietly(OrtSession.SessionOptions options) {
-        if (options == null) return;
-        try {
+        if (options != null) {
             options.close();
-        } catch (OrtException ignored) {
-            // A closed session no longer references its options.
         }
     }
 
