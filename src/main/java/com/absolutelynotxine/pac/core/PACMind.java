@@ -22,6 +22,7 @@ public final class PACMind {
     private final GlobalWorkspace workspace;
     private AffectState affect;
     private boolean alive = true;
+    private long cognitiveClockMillis;
 
     public PACMind(UUID subjectId) {
         this(subjectId, new PACMemory(), new SocialModel(), new GlobalWorkspace(), AffectState.neutral());
@@ -38,6 +39,7 @@ public final class PACMind {
 
     public synchronized void experience(Experience experience) {
         if (!alive) return;
+        cognitiveClockMillis = Math.max(cognitiveClockMillis, experience.occurredAt());
         memory.remember(experience);
 
         if (experience.kind() == Experience.Kind.SOCIAL_INTERACTION
@@ -47,6 +49,11 @@ public final class PACMind {
             socialModel.observeInteraction(experience.relatedSubject(), warmth, reliability,
                     experience.occurredAt());
             affect = affect.afterSupportiveContact((warmth + reliability) / 2.0);
+        } else if (experience.kind() == Experience.Kind.SOCIAL_OBSERVATION
+                && experience.relatedSubject() != null) {
+            double familiarity = experience.evidence("familiarity", 0.25);
+            socialModel.observePresence(experience.relatedSubject(), familiarity, experience.occurredAt());
+            affect = affect.afterSocialPresence(familiarity);
         } else if (experience.kind() == Experience.Kind.SOCIAL_LOSS
                 && experience.relatedSubject() != null) {
             UUID lostSubject = experience.relatedSubject();
@@ -64,9 +71,17 @@ public final class PACMind {
     }
 
     public synchronized void advance(double elapsedSeconds) {
-        if (!alive) return;
+        if (!alive || elapsedSeconds <= 0.0) return;
         affect = affect.advance(elapsedSeconds);
         workspace.advance(elapsedSeconds);
+        cognitiveClockMillis += Math.round(elapsedSeconds * 1000.0);
+
+        // This is an internal relevance signal, not a command or a goal object.
+        double socialPressure = 1.0 - affect.socialBelonging();
+        if (socialPressure > 0.45) {
+            workspace.admit("social_connection_tension", Experience.Kind.SOCIAL_OBSERVATION,
+                    clamp((socialPressure - 0.35) * 0.55), cognitiveClockMillis);
+        }
     }
 
     public synchronized MindSnapshot snapshot() {
@@ -84,6 +99,7 @@ public final class PACMind {
         CompoundTag root = new CompoundTag();
         root.putUUID("subjectId", subjectId);
         root.putBoolean("alive", alive);
+        root.putLong("cognitiveClockMillis", cognitiveClockMillis);
 
         CompoundTag affectTag = new CompoundTag();
         affectTag.putDouble("valence", affect.valence());
@@ -99,9 +115,7 @@ public final class PACMind {
             item.putLong("occurredAt", experience.occurredAt());
             item.putString("kind", experience.kind().name());
             item.putString("concept", experience.concept());
-            if (experience.relatedSubject() != null) {
-                item.putUUID("relatedSubject", experience.relatedSubject());
-            }
+            if (experience.relatedSubject() != null) item.putUUID("relatedSubject", experience.relatedSubject());
             CompoundTag evidence = new CompoundTag();
             experience.evidence().forEach(evidence::putDouble);
             item.put("evidence", evidence);
@@ -145,10 +159,8 @@ public final class PACMind {
 
         CompoundTag affectTag = root.getCompound("affect");
         AffectState affect = new AffectState(
-                affectTag.getDouble("valence"),
-                affectTag.getDouble("arousal"),
-                affectTag.getDouble("socialBelonging"),
-                affectTag.getDouble("griefLoad"),
+                affectTag.getDouble("valence"), affectTag.getDouble("arousal"),
+                affectTag.getDouble("socialBelonging"), affectTag.getDouble("griefLoad"),
                 affectTag.getDouble("uncertainty")
         );
 
@@ -159,9 +171,7 @@ public final class PACMind {
             UUID related = item.hasUUID("relatedSubject") ? item.getUUID("relatedSubject") : null;
             Map<String, Double> evidence = new HashMap<>();
             CompoundTag evidenceTag = item.getCompound("evidence");
-            for (String key : evidenceTag.getAllKeys()) {
-                evidence.put(key, evidenceTag.getDouble(key));
-            }
+            for (String key : evidenceTag.getAllKeys()) evidence.put(key, evidenceTag.getDouble(key));
             memory.remember(new Experience(item.getLong("occurredAt"), kind,
                     item.getString("concept"), related, evidence));
         }
@@ -171,11 +181,8 @@ public final class PACMind {
             CompoundTag item = relationships.getCompound(i);
             if (!item.hasUUID("other")) continue;
             social.restore(item.getUUID("other"), new Relationship(
-                    item.getDouble("familiarity"),
-                    item.getDouble("bond"),
-                    item.getDouble("trust"),
-                    item.getLong("sharedEpisodes"),
-                    item.getLong("lastContactAt"),
+                    item.getDouble("familiarity"), item.getDouble("bond"), item.getDouble("trust"),
+                    item.getLong("sharedEpisodes"), item.getLong("lastContactAt"),
                     item.getBoolean("deceased")
             ));
         }
@@ -183,16 +190,14 @@ public final class PACMind {
         ListTag workspaceItems = root.getList("workspace", Tag.TAG_COMPOUND);
         for (int i = 0; i < workspaceItems.size(); i++) {
             CompoundTag item = workspaceItems.getCompound(i);
-            workspace.restore(new WorkspaceEntry(
-                    item.getString("concept"),
-                    parseKind(item.getString("source")),
-                    item.getDouble("activation"),
-                    item.getLong("lastUpdated")
-            ));
+            workspace.restore(new WorkspaceEntry(item.getString("concept"),
+                    parseKind(item.getString("source")), item.getDouble("activation"),
+                    item.getLong("lastUpdated")));
         }
 
         PACMind restored = new PACMind(id, memory, social, workspace, affect);
         restored.alive = !root.contains("alive") || root.getBoolean("alive");
+        restored.cognitiveClockMillis = root.getLong("cognitiveClockMillis");
         return restored;
     }
 
@@ -201,7 +206,8 @@ public final class PACMind {
         double urgency = experience.evidence("urgency", 0.0);
         double personalRelevance = experience.evidence("personal_relevance", 0.25);
         double affectiveWeight = Math.abs(affect.valence()) * 0.15
-                + affect.arousal() * 0.10 + affect.griefLoad() * 0.10;
+                + affect.arousal() * 0.10 + affect.griefLoad() * 0.10
+                + (1.0 - affect.socialBelonging()) * 0.10;
         return clamp(0.25 * personalRelevance + 0.35 * novelty + 0.30 * urgency + affectiveWeight);
     }
 

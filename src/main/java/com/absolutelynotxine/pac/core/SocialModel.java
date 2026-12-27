@@ -23,6 +23,15 @@ public final class SocialModel {
         ));
     }
 
+    public synchronized void observePresence(UUID other, double familiarity, long occurredAt) {
+        Relationship old = relationships.getOrDefault(other, Relationship.unknown());
+        if (old.deceased()) return;
+        relationships.put(other, new Relationship(
+                approach(old.familiarity(), Math.max(old.familiarity(), clamp(familiarity)), 0.03),
+                old.bond(), old.trust(), old.sharedEpisodes(), occurredAt, false
+        ));
+    }
+
     public synchronized Relationship relationshipWith(UUID other) {
         return relationships.getOrDefault(other, Relationship.unknown());
     }

@@ -33,6 +33,17 @@ public record AffectState(double valence, double arousal, double socialBelonging
         );
     }
 
+    public AffectState afterSocialPresence(double familiarity) {
+        double presence = clamp(familiarity);
+        return new AffectState(
+                clampSigned(valence + 0.025),
+                arousal,
+                clamp(socialBelonging + 0.06 + 0.04 * presence),
+                griefLoad,
+                uncertainty
+        );
+    }
+
     public AffectState afterReminder(double relevance) {
         double reminder = clamp(relevance);
         return new AffectState(
@@ -44,7 +55,11 @@ public record AffectState(double valence, double arousal, double socialBelonging
         );
     }
 
-    /** Advances latent state in simulation seconds. Loss-related state decays slowly. */
+    /**
+     * Advances latent state in simulation seconds. Grief decays slowly.
+     * Social belonging also declines gradually without contact; this creates
+     * a pressure signal rather than a scripted "find someone" command.
+     */
     public AffectState advance(double elapsedSeconds) {
         if (elapsedSeconds <= 0.0) return this;
         double griefRetention = Math.exp(-Math.log(2.0) * elapsedSeconds / 28_800.0);
@@ -54,7 +69,7 @@ public record AffectState(double valence, double arousal, double socialBelonging
         return new AffectState(
                 valence * moodRetention,
                 0.15 + (arousal - 0.15) * arousalRetention,
-                0.5 + (socialBelonging - 0.5) * belongingRetention,
+                clamp(socialBelonging * belongingRetention),
                 griefLoad * griefRetention,
                 0.25 + (uncertainty - 0.25) * moodRetention
         );

@@ -29,4 +29,11 @@ class AffectStateTest {
         assertTrue(supported.griefLoad() > 0.0);
         assertTrue(supported.griefLoad() < afterLoss.griefLoad());
     }
+
+    @Test
+    void prolongedIsolationGraduallyReducesSocialBelonging() {
+        AffectState isolated = AffectState.neutral().advance(21_600.0);
+        assertEquals(0.25, isolated.socialBelonging(), 1.0e-9);
+        assertTrue(isolated.socialBelonging() < AffectState.neutral().socialBelonging());
+    }
 }
