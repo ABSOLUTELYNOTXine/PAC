@@ -30,16 +30,16 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Optional, shared ONNX Runtime service for PACBrain.
+ * Shared ONNX Runtime service for PACBrain.
  *
- * The service is deliberately not called from an entity tick. Callers submit
- * immutable sensory/action arrays and one subject's private recurrent state.
- * Inference runs on a single bounded worker and returns plain Java arrays.
- * The caller must return to the Minecraft server thread, re-check the subject
- * UUID/liveness, and only then commit the returned state.
+ * PACBrainInferenceCoordinator captures immutable sensory/action arrays and
+ * each subject's private recurrent state on the server thread. Native inference
+ * runs on one bounded worker. Results return to the server thread and commit
+ * only to the originating live subject UUID.
  *
- * This class does not create observations, select actions or claim live AI
- * integration. The Forge 128/12 sensory/action adapter is still a separate task.
+ * Recurrent state is updated continuously while a model is loaded. The model
+ * does not currently select or apply movement/actions; the Java behavior
+ * controller remains the sole owner of the embodied motor system.
  */
 public final class PACBrainOnnxRuntime {
     public static final int OBSERVATION_SIZE = 128;
@@ -279,7 +279,7 @@ public final class PACBrainOnnxRuntime {
             closeQuietly(previousSession);
             closeQuietly(previousOptions);
             return "PACBrain ONNX model loaded: " + absolutePath
-                    + " | inference remains diagnostic until the Forge sensory/action adapter is connected.";
+                    + " | continuous per-subject recurrent inference is active; Java still controls movement.";
         } finally {
             if (!committed) {
                 closeQuietly(candidateSession);
