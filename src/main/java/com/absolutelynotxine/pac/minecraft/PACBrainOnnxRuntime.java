@@ -622,11 +622,22 @@ public final class PACBrainOnnxRuntime {
         public float[] workspaceWeights() { return workspaceWeights.clone(); }
         public float[] modalitySurprise() { return modalitySurprise.clone(); }
 
-        /** Call on the Minecraft server thread after re-validating the subject UUID. */
-        public void commitTo(PACBrainStateData state) {
-            if (state == null) throw new IllegalArgumentException("PACBrain state is required");
+        /**
+         * Commits only to the same live subject that submitted this step.
+         * Must be invoked on that subject's Minecraft server thread.
+         */
+        public void commitTo(PACSubjectEntity subject) {
             try {
-                state.replace(
+                if (subject == null
+                        || !subjectId.equals(subject.getUUID())
+                        || !subject.isAlive()
+                        || subject.isRemoved()
+                        || !(subject.level() instanceof net.minecraft.server.level.ServerLevel serverLevel)
+                        || !serverLevel.getServer().isSameThread()) {
+                    throw new IllegalStateException(
+                            "PACBrain result is stale or is not being committed to its owning server subject");
+                }
+                subject.brainState().replace(
                         nextSelfState, nextWorldState, nextRecurrentState,
                         nextMemoryKeys, nextMemoryValues, nextMemoryValid, nextMemoryCursor
                 );
