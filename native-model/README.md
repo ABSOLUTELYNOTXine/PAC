@@ -8,9 +8,9 @@ PACBrain contains separate learned encoders and recurrent states for self/body, 
 
 Four streams compete for a limited global workspace. A bounded differentiable associative memory stores and retrieves latent episodes. Separate recurrent processes maintain self, world and integrated state. Prediction, uncertainty and surprise/salience heads learn from next-observation outcomes. Counterfactual prediction can compare several candidate motor actions without committing the subject's memory state.
 
-The prediction head is residual: it starts at the persistence baseline and learns changes from action-conditioned evidence. Each subject receives an independent recurrent state and associative memory. The Forge entity now contains a versioned NBT state container for these seven tensors, ready for ONNX data exchange; the actual Forge inference bridge remains unimplemented. Model weights may be shared as an initial capability, but autobiographical state and personal experience remain private.
+The prediction head is residual: it starts at the persistence baseline and learns changes from action-conditioned evidence. Each subject receives an independent recurrent state and associative memory. Model weights may be shared as an initial capability, but autobiographical state and personal experience remain private.
 
-This is a research prototype. It does not prove subjective consciousness, does not generate natural-language text, and does not yet make the live Minecraft subjects use PACBrain.
+This is a research prototype. It does not prove subjective consciousness, does not generate natural-language text, and does not yet make the live Minecraft subjects use PACBrain for decisions.
 
 ## PAC Lab
 
@@ -56,7 +56,25 @@ The ONNX graph accepts a single subject's current observation/action and its sev
 
 The exporter validates the ONNX graph and compares ONNX Runtime outputs with PyTorch over several sequential steps. The workflow uploads the checkpoint, ONNX model, manifest and experience datasets as one versioned artifact.
 
-**This ONNX package is not yet loaded by the Forge mod.** Live inference still requires the matching Minecraft 128/12 sensory/action adapter, per-subject state persistence in Java, asynchronous ONNX Runtime calls and a verified action-selection bridge. The live mod continues to use its Java cognitive scaffold and intention controller.
+## Load the model in Forge
+
+The Forge build bundles the ONNX Runtime CPU Java dependency and native libraries. The ONNX file remains separate from the JAR. Copy `pac_brain_step.onnx` from the `pac-brain-checkpoint` artifact into:
+
+```text
+config/pac/pac_brain_step.onnx
+```
+
+In a world, run:
+
+```text
+/pac brain status
+/pac brain load
+/pac brain unload
+```
+
+Model loading is asynchronous on one bounded CPU worker. The runtime checks schema-v2 input/output node names and keeps per-subject recurrent state separate. One subject cannot have two pending inference steps at once; the lock is released only after the result is committed to that subject's NBT state or discarded as stale.
+
+**Loading the model is not the same as running it as the NPC brain.** The current runtime has a callable asynchronous step API, but the Forge 128-feature sensory adapter, 12-feature action encoder and validated action-selection bridge are not yet connected to entity ticks. The existing Java cognitive scaffold remains responsible for movement and dialogue.
 
 ## Interact and demonstrate
 
