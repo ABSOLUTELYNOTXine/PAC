@@ -50,7 +50,7 @@ class PACMinecraftActionAdapterTest {
     @Test
     void executedActionSnapshotIsDefensiveAndMovementIsPairedWithNextTick() {
         PACMinecraftActionAdapter adapter = new PACMinecraftActionAdapter();
-        adapter.recordMoveTarget(0.0D, 1.0D, 0.0F, true);
+        adapter.recordMoveTarget(0.0D, 1.0D, true);
         adapter.beginTick(0.0F, 0.0F);
         float[] snapshot = adapter.snapshot();
         assertEquals(1.0F, snapshot[0]);
@@ -64,6 +64,24 @@ class PACMinecraftActionAdapterTest {
         assertEquals(0.0F, stopped[0]);
         assertEquals(0.0F, stopped[1]);
         assertEquals(0.0F, stopped[11]);
+    }
+
+    @Test
+    void movementUsesThePostTurnYawBasisLikePacLab() {
+        PACMinecraftActionAdapter adapter = new PACMinecraftActionAdapter();
+        adapter.beginTick(0.0F, 0.0F);
+
+        double turnRadians = 0.12D;
+        double movementX = -Math.sin(turnRadians);
+        double movementZ = Math.cos(turnRadians);
+        adapter.recordMoveTarget(movementX, movementZ, true);
+        adapter.beginTick((float) Math.toDegrees(turnRadians), 0.0F);
+
+        float[] action = adapter.snapshot();
+        assertEquals(1.0F, action[0], 1.0e-5F);
+        assertEquals(0.0F, action[1], 1.0e-5F);
+        assertEquals(1.0F, action[2], 1.0e-5F);
+        assertEquals(1.0F, action[11], 1.0e-6F);
     }
 
     @Test
