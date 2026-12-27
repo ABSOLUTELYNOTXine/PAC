@@ -319,6 +319,13 @@ public final class PACSubjectEntity extends PathfinderMob {
 
         if (serverPlayer.isShiftKeyDown()) {
             PACMind.MindSnapshot state = mind.snapshot();
+            String brainDiagnostics = brainState.hasDiagnostics()
+                    ? " | PACBrain memory: " + brainState.occupiedMemorySlots() + "/32"
+                    + " | salience: " + String.format(java.util.Locale.ROOT, "%.3f",
+                            brainState.attentionSalience())
+                    + " | workspace [self, vision, reticle, feedback]: "
+                    + formatWorkspace(brainState.workspaceWeights())
+                    : " | PACBrain: not probed";
             serverPlayer.displayClientMessage(Component.literal(
                     getDisplayName().getString()
                             + " | memories: " + state.autobiographicalEpisodeCount()
@@ -330,6 +337,7 @@ public final class PACSubjectEntity extends PathfinderMob {
                             + " | carrying: " + inventory.describeContents()
                             + " | uncertainty: " + String.format(java.util.Locale.ROOT, "%.2f",
                             state.affect().uncertainty())
+                            + brainDiagnostics
             ), false);
             return InteractionResult.CONSUME;
         }
@@ -341,6 +349,11 @@ public final class PACSubjectEntity extends PathfinderMob {
                 Component.literal(getDisplayName().getString() + "'s Inventory")
         ));
         return InteractionResult.CONSUME;
+    }
+
+    private static String formatWorkspace(float[] weights) {
+        return String.format(java.util.Locale.ROOT, "[%.2f, %.2f, %.2f, %.2f]",
+                weights[0], weights[1], weights[2], weights[3]);
     }
 
     @Override
