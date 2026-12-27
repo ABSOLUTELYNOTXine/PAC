@@ -4,20 +4,34 @@ import com.absolutelynotxine.pac.core.PACCausalModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
- * A small embodied exploration policy. It evaluates reachable destinations
- * using the subject's own action/outcome history, then records what happened.
- * It does not give the subject player-equivalent capabilities.
+ * First bounded exploration policy for one embodied PAC subject.
+ *
+ * Candidate ground positions are sampled only along clear rays inside the
+ * subject's visual cone. Minecraft navigation is used only after a visible
+ * destination has been selected, as a locomotion/collision service.
  */
 public final class PACExploreGoal extends Goal {
-    private static final int CANDIDATE_COUNT = 12;
+    private static final double[] HORIZONTAL_OFFSETS = {-36.0D, -18.0D, 0.0D, 18.0D, 36.0D};
+    private static final float[] DOWNWARD_PITCHES = {8.0F, 18.0F, 28.0F};
+    private static final double[] SAMPLE_DISTANCES = {4.0D, 7.5D, 11.0D};
+    private static final double VISUAL_RANGE = 12.0D;
+    private static final int MAX_PATH_CANDIDATES = 10;
+    private static final int EVALUATION_INTERVAL_TICKS = 20;
     private static final int MAX_TRAVEL_TICKS = 220;
     private static final int CONTROL_TRIAL_TICKS = 40;
     private static final int CONTROL_TRIAL_ONE_IN = 8;
@@ -30,6 +44,7 @@ public final class PACExploreGoal extends Goal {
     private PACCausalModel.Prediction prediction;
     private double startingDistance;
     private int startedAt;
+    private int nextEvaluationTick;
     private boolean controlTrial;
 
     public PACExploreGoal(PACSubjectEntity subject) {
@@ -41,16 +56,20 @@ public final class PACExploreGoal extends Goal {
     @Override
     public boolean canUse() {
         if (!subject.isAlive() || subject.isPassenger() || subject.getTarget() != null
-                || !navigation.isDone()) {
+                || !navigation.isDone() || subject.tickCount < nextEvaluationTick) {
             return false;
         }
+        nextEvaluationTick = subject.tickCount + EVALUATION_INTERVAL_TICKS;
+
         Candidate best = null;
-        for (int index = 0; index < CANDIDATE_COUNT; index++) {
-            Candidate candidate = createCandidate();
-            if (candidate == null) continue;
-            if (best == null || candidate.score > best.score) best = candidate;
+        for (BlockPos visibleGround : visibleGroundCandidates()) {
+            Candidate candidate = evaluateCandidate(visibleGround);
+            if (candidate != null && (best == null || candidate.score > best.score)) {
+                best = candidate;
+            }
         }
         if (best == null) return false;
+
         destination = best.position;
         context = best.context;
         prediction = best.prediction;
@@ -58,36 +77,95 @@ public final class PACExploreGoal extends Goal {
         return true;
     }
 
-    private Candidate createCandidate() {
-        int dx = subject.getRandom().nextInt(25) - 12;
-        int dz = subject.getRandom().nextInt(25) - 12;
-        int distanceSquared = dx * dx + dz * dz;
-        if (distanceSquared < 36 || distanceSquared > 256) return null;
+    /**
+     * Samples only ground positions lying on clear visual rays. This prevents
+     * random heightmap queries from becoming an unseen-world target oracle.
+     */
+    private List<BlockPos> visibleGroundCandidates() {
+        Vec3 eye = subject.getEyePosition();
+        Set<BlockPos> candidates = new HashSet<>();
 
-        BlockPos column = new BlockPos(subject.getBlockX() + dx, 0, subject.getBlockZ() + dz);
-        BlockPos feet = subject.level().getHeightmapPos(
-                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
-        BlockPos support = feet.below();
-        BlockState supportState = subject.level().getBlockState(support);
-        if (!supportState.blocksMotion()
-                || !subject.level().getBlockState(feet).isAir()
-                || !subject.level().getBlockState(feet.above()).isAir()) {
-            return null;
+        for (double yawOffset : HORIZONTAL_OFFSETS) {
+            for (float pitch : DOWNWARD_PITCHES) {
+                Vec3 direction = Vec3.directionFromRotation(
+                        pitch, subject.getYHeadRot() + (float) yawOffset
+                ).normalize();
+                Vec3 rayEnd = eye.add(direction.scale(VISUAL_RANGE));
+                BlockHitResult obstruction = subject.level().clip(new ClipContext(
+                        eye, rayEnd, ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, subject
+                ));
+
+                double visibleDistance = VISUAL_RANGE;
+                if (obstruction.getType() == HitResult.Type.BLOCK) {
+                    visibleDistance = Math.sqrt(eye.distanceToSqr(obstruction.getLocation())) - 0.45D;
+                }
+
+                for (double sampleDistance : SAMPLE_DISTANCES) {
+                    if (sampleDistance >= visibleDistance) continue;
+                    Vec3 sample = eye.add(direction.scale(sampleDistance));
+                    BlockPos column = BlockPos.containing(sample.x, 0.0D, sample.z);
+                    BlockPos feet = subject.level().getHeightmapPos(
+                            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column
+                    );
+                    Vec3 targetPoint = new Vec3(
+                            feet.getX() + 0.5D, feet.getY() + 0.05D, feet.getZ() + 0.5D
+                    );
+
+                    if (!PACPerspective.isInsideVisualRange(subject, targetPoint, VISUAL_RANGE)
+                            || !PACPerspective.hasClearLineOfSight(subject.level(), subject, targetPoint)) {
+                        continue;
+                    }
+                    if (subject.distanceToSqr(targetPoint) < 12.25D
+                            || subject.distanceToSqr(targetPoint) > VISUAL_RANGE * VISUAL_RANGE) {
+                        continue;
+                    }
+
+                    BlockPos support = feet.below();
+                    BlockState supportState = subject.level().getBlockState(support);
+                    if (!supportState.blocksMotion()
+                            || !subject.level().getFluidState(feet).isEmpty()
+                            || !subject.level().getFluidState(feet.above()).isEmpty()
+                            || !subject.level().getBlockState(feet).isAir()
+                            || !subject.level().getBlockState(feet.above()).isAir()) {
+                        continue;
+                    }
+                    candidates.add(feet.immutable());
+                }
+            }
         }
 
-        Path path = navigation.createPath(feet, 0);
+        List<BlockPos> shuffled = new ArrayList<>(candidates);
+        // Randomize path-query order so the first few candidates are not always
+        // biased toward the leftmost ray in the field of view.
+        for (int index = shuffled.size() - 1; index > 0; index--) {
+            int swap = subject.getRandom().nextInt(index + 1);
+            BlockPos item = shuffled.get(index);
+            shuffled.set(index, shuffled.get(swap));
+            shuffled.set(swap, item);
+        }
+        return shuffled;
+    }
+
+    private Candidate evaluateCandidate(BlockPos feet) {
+        BlockState supportState = subject.level().getBlockState(feet.below());
+        var path = navigation.createPath(feet, 0);
         if (path == null || !path.canReach() || path.getNodeCount() < 2) return null;
 
-        String candidateContext = groundContext(supportState);
+        String candidateContext = groundContext(supportState)
+                + "|path_" + Math.min(4, path.getNodeCount() / 4);
         PACCausalModel.Prediction candidatePrediction =
                 subject.mind().predictActionOutcome("walk_to", candidateContext);
-        double distancePreference = Math.min(1.0D, Math.sqrt(distanceSquared) / 16.0D);
+        double distance = Math.sqrt(subject.distanceToSqr(
+                feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D
+        ));
+        double distancePreference = Math.min(1.0D, distance / VISUAL_RANGE);
         double uncertaintyBonus = (1.0D - candidatePrediction.confidence()) * 0.12D;
-        double pathPenalty = Math.min(0.18D, path.getNodeCount() * 0.004D);
+        double pathPenalty = Math.min(0.20D, path.getNodeCount() * 0.006D);
         double score = candidatePrediction.expectedEffect() * 0.65D
-                + uncertaintyBonus + distancePreference * 0.12D
-                - pathPenalty + subject.getRandom().nextDouble() * 0.08D;
-        return new Candidate(feet, candidateContext, candidatePrediction, score, path);
+                + uncertaintyBonus + distancePreference * 0.10D
+                - pathPenalty + subject.getRandom().nextDouble() * 0.06D;
+        return new Candidate(feet, candidateContext, candidatePrediction, score);
     }
 
     @Override
@@ -121,26 +199,30 @@ public final class PACExploreGoal extends Goal {
         }
 
         double finalDistance = distanceToDestination();
-        boolean reached = distanceToDestinationSquared() <= 3.0D;
         double observedEffect;
-        if (reached) {
-            observedEffect = 1.0D;
-        } else if (startingDistance <= 0.001D) {
-            observedEffect = -0.25D;
-        } else {
-            observedEffect = clamp((startingDistance - finalDistance) / startingDistance, -1.0D, 1.0D);
-        }
-
         if (controlTrial) {
+            observedEffect = startingDistance <= 0.001D ? 0.0D
+                    : clamp((startingDistance - finalDistance) / startingDistance, -1.0D, 1.0D);
             subject.mind().observeControlOutcome(
                     context, observedEffect, subject.level().getGameTime()
             );
         } else {
+            boolean reached = distanceToDestinationSquared() <= 3.0D;
+            if (reached) {
+                observedEffect = 1.0D;
+            } else if (startingDistance <= 0.001D) {
+                observedEffect = -0.25D;
+            } else {
+                observedEffect = clamp(
+                        (startingDistance - finalDistance) / startingDistance, -1.0D, 1.0D
+                );
+            }
             subject.mind().observeActionOutcome(
                     "walk_to", context, prediction.expectedEffect(), observedEffect,
                     subject.level().getGameTime()
             );
         }
+
         navigation.stop();
         destination = null;
         context = null;
@@ -175,7 +257,6 @@ public final class PACExploreGoal extends Goal {
     }
 
     private record Candidate(BlockPos position, String context,
-                             PACCausalModel.Prediction prediction,
-                             double score, Path path) {
+                             PACCausalModel.Prediction prediction, double score) {
     }
 }
