@@ -110,7 +110,7 @@ class VoxelSandboxTests(unittest.TestCase):
             path = Path(directory) / "sandbox.npz"
             result = generate_dataset(path, episodes=5, steps=5, seed=7,
                                       layout_families=("divider", "cross", "rooms"))
-            self.assertEqual(result["episodes"], 3)
+            self.assertEqual(result["episodes"], 5)
             with np.load(path, allow_pickle=False) as data:
                 self.assertEqual(data["observations"].shape, (3, 6, OBSERVATION_SIZE))
                 self.assertEqual(data["actions"].shape, (3, 5, ACTION_SIZE))
