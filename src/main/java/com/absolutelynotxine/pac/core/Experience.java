@@ -20,6 +20,6 @@ public record Experience(long occurredAt, Kind kind, String concept,
 
     public enum Kind {
         PERCEPTION, ACTION_OUTCOME, DISCOVERY, THREAT, SOCIAL_INTERACTION,
-        SOCIAL_LOSS, SOCIAL_OBSERVATION, MEMORY_CUE, REFLECTION
+        SOCIAL_LOSS, SOCIAL_OBSERVATION, MEMORY_CUE, REFLECTION, COMMUNICATION
     }
 }

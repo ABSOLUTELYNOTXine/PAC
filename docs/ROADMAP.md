@@ -10,7 +10,11 @@
 - [x] Irreversible lifecycle contract
 - [x] Empty Limbo dimension data
 - [x] Local speech recipient filter
+- [x] Local PAC-to-PAC and player-to-PAC speech transport
+- [x] Per-listener persistent speech inbox
+- [x] Incoming utterances enter individual autobiographical memory
 - [ ] Subject entity and persistence integration
+- [ ] Connect cognitive tick to inbox draining and outgoing speech production
 - [ ] In-game sensory adapter
 - [ ] End-to-end Forge runtime test
 

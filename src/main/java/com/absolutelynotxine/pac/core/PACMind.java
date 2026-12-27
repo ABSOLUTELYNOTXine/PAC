@@ -1,5 +1,6 @@
 package com.absolutelynotxine.pac.core;
 
+import com.absolutelynotxine.pac.communication.SpeechMessage;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -35,6 +36,32 @@ public final class PACMind {
         this.socialModel = Objects.requireNonNull(socialModel, "socialModel");
         this.workspace = Objects.requireNonNull(workspace, "workspace");
         this.affect = Objects.requireNonNull(initialAffect, "initialAffect");
+    }
+
+    /** Converts a heard utterance into this subject's own remembered experience. */
+    public synchronized void hear(SpeechMessage message) {
+        if (message == null || !alive) return;
+        double personalRelevance = message.isAddressedTo(subjectId) ? 0.9 : 0.4;
+        double urgency = switch (message.act()) {
+            case WARNING -> 0.85;
+            case REQUEST -> 0.55;
+            case QUESTION -> 0.40;
+            default -> 0.20;
+        };
+        if (!message.speakerId().equals(subjectId)) {
+            socialModel.observePresence(message.speakerId(), 0.2, message.createdAt());
+        }
+        experience(new Experience(
+                message.createdAt(),
+                Experience.Kind.COMMUNICATION,
+                message.act().name() + " from " + message.speakerName() + ": " + message.content(),
+                message.speakerId(),
+                Map.of("personal_relevance", personalRelevance, "urgency", urgency, "novelty", 0.2)
+        ));
+    }
+
+    public synchronized List<Experience> recentExperiences(int limit) {
+        return memory.recent(limit);
     }
 
     public synchronized void experience(Experience experience) {
