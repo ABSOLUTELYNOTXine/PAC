@@ -60,6 +60,8 @@ public final class PACBehaviorController {
     private UUID itemTargetId;
     private boolean controlTrial;
     private boolean followingTribeLeader;
+    private UUID followingPlayerId;
+    private boolean explicitlyStopped;
     private int actionStartedAt;
     private int nextDecisionTick;
     private int nextLookChangeTick;
@@ -112,6 +114,13 @@ public final class PACBehaviorController {
         if (tickTribeCohesion(subject, level)) {
             return;
         }
+        if (tickExplicitPlayerFollow(subject, level)) {
+            return;
+        }
+        if (explicitlyStopped) {
+            stopMotor(subject);
+            return;
+        }
         if (intent != Intent.NONE) {
             executeCurrentIntent(subject, level);
             return;
@@ -149,6 +158,8 @@ public final class PACBehaviorController {
             return;
         }
         pendingSocialTargetId = target.getUUID();
+        followingPlayerId = null;
+        explicitlyStopped = false;
         followingTribeLeader = false;
         subject.getLookControl().setLookAt(target, 10.0F, 8.0F);
         if (intent != Intent.APPROACH_VISIBLE_PLAYER
@@ -288,6 +299,74 @@ public final class PACBehaviorController {
             return new ArrayList<>(candidates.subList(0, MAX_VISIBLE_TARGETS));
         }
         return candidates;
+    }
+
+    public void applyLanguageIntent(
+            PACSubjectEntity subject,
+            ServerLevel level,
+            UUID speakerId,
+            PACLanguageRuntime.ActionIntent action
+    ) {
+        if (action == null || action == PACLanguageRuntime.ActionIntent.NONE
+                || subject == null || level == null || speakerId == null) return;
+        ServerPlayer speaker = level.getServer().getPlayerList().getPlayer(speakerId);
+        if (speaker == null || speaker.level() != level || speaker.isSpectator()
+                || !PACSpeechNetwork.hasMutualContact(subject, speaker)) return;
+
+        switch (action) {
+            case FOLLOW_SPEAKER -> {
+                interruptCurrentIntent(subject);
+                followingTribeLeader = false;
+                explicitlyStopped = false;
+                followingPlayerId = speakerId;
+                pendingSocialTargetId = null;
+            }
+            case STOP -> {
+                interruptCurrentIntent(subject);
+                followingPlayerId = null;
+                followingTribeLeader = false;
+                pendingSocialTargetId = null;
+                explicitlyStopped = true;
+            }
+            case COLLECT_VISIBLE_ITEM -> {
+                ItemEntity item = currentlyVisibleItem(subject, level);
+                followingPlayerId = null;
+                explicitlyStopped = false;
+                if (item != null) {
+                    interruptCurrentIntent(subject);
+                    beginItemCollection(subject, item);
+                }
+            }
+            case NONE -> {
+            }
+        }
+    }
+
+    private boolean tickExplicitPlayerFollow(PACSubjectEntity subject, ServerLevel level) {
+        if (followingPlayerId == null) return false;
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(followingPlayerId);
+        if (player == null || player.level() != level || player.isSpectator()) {
+            followingPlayerId = null;
+            subject.stopPlayerMovement();
+            return true;
+        }
+
+        subject.getLookControl().setLookAt(player, 9.0F, 7.0F);
+        if (!PACPerspective.canPerceiveEntity(subject, player, 48.0D)) {
+            subject.stopPlayerMovement();
+            return true;
+        }
+        double distanceSquared = subject.distanceToSqr(player);
+        if (distanceSquared <= 16.0D) {
+            subject.stopPlayerMovement();
+            return true;
+        }
+
+        Vec3 target = player.position();
+        boolean sprint = distanceSquared >= 144.0D && subject.onGround();
+        subject.tryJumpForVisibleObstacle(player.getEyePosition());
+        subject.moveWithPlayerPace(target.x, target.y, target.z, sprint);
+        return true;
     }
 
     private boolean tickTribeCohesion(PACSubjectEntity subject, ServerLevel level) {

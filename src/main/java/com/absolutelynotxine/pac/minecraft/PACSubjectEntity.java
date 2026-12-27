@@ -259,6 +259,11 @@ public final class PACSubjectEntity extends PathfinderMob {
         return behaviorController.hasPendingSocialContact();
     }
 
+    public void applyLanguageIntent(UUID speakerId, PACLanguageRuntime.ActionIntent action) {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return;
+        behaviorController.applyLanguageIntent(this, serverLevel, speakerId, action);
+    }
+
     /**
      * Accepts a directly offered held stack after face-to-face contact.
      * Only the player's active hand is considered; a full inventory leaves
