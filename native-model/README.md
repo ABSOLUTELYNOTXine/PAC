@@ -1,55 +1,49 @@
-# PAC Native RPCM and PAC Lab
+# PAC Native Cognitive Architecture
 
-This package contains PAC's first trainable predictive model and its initial headless 3D voxel laboratory.
+This package contains PACBrain, the integrated recurrent cognitive architecture, PAC Lab, and the reproducible training pipeline.
 
-## What is trained
+## PACBrain v0.2
 
-RPCM receives the subject's own normalized sensory observations and the motor action taken from each observation. It recurrently integrates the sequence and predicts the next observation. It also estimates predictive uncertainty and a salience signal based on prediction surprise.
+PACBrain contains separate learned encoders and recurrent states for self/body, visible world, central reticle and immediate action feedback.
 
-The network starts from random weights. It does not load third-party pretrained weights and is not a language model. It is a learned predictive component, not a complete agent and not evidence of consciousness.
+Four streams compete for a limited global workspace. A bounded differentiable associative memory stores and retrieves latent episodes. Separate recurrent processes maintain self, world and integrated state. Prediction, uncertainty and surprise/salience heads learn from next-observation outcomes. Counterfactual prediction can compare several candidate motor actions without committing the subject's memory state.
+
+The model supports export/restore of an individual subject's recurrent state and associative memory. Every subject receives a separate state object. Weights may be shared as a starting architecture, but autobiographical state and personal experience remain private.
+
+This is a research prototype of integrated cognitive mechanisms. It does not prove subjective consciousness and does not yet have a language model or autonomous high-level intentions.
 
 ## PAC Lab
 
-The sandbox provides a small 3D voxel world with:
-- approximate first-person-like body movement, gravity and collision;
-- an 80-degree horizontal visual field with line-of-sight ray samples;
-- a central reticle ray used for mining and block placement;
-- a small inventory and selected hotbar slot;
-- destructible blocks with different action durations;
-- placement against the face hit by the central reticle.
+The headless 3D voxel sandbox provides approximate player-like movement, collision, an 80-degree horizontal visual field, occlusion-aware rays, a central reticle, a small inventory, multi-step mining and face-based block placement.
 
-The observation packet is 128 floats and the motor/action packet is 12 floats. The schema is versioned. The simulator's full voxel array is never copied into the observation; the model receives only proprioception, current visual rays, central reticle information, inventory and local action feedback.
+The versioned sensory schema contains 128 observation features and 12 motor features. The simulator's full world array is never sent to the learner.
 
-This is a training laboratory, not a full Minecraft emulator. It can teach generic sensorimotor regularities and prediction of simplified voxel dynamics. Minecraft-specific learning must later come from trajectories collected through the real Forge sensory adapter.
+## Run tests
+
+    PYTHONPATH=src python -m unittest discover -s tests -v
 
 ## Generate experience
 
-From this directory:
+    PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes 48 --steps 64 --seed 43
 
-    PYTHONPATH=src python -m pac_rpcm.sandbox --output data/sandbox_experience.npz --episodes 48 --steps 64 --seed 23
+## Train PACBrain
 
-The generator creates independent episodes and records each observation/action/next-observation transition. It uses a simple exploratory data-collection policy that reads only the current observation; it does not have access to the full map when selecting actions.
+    PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs 6 --batch-size 6 --device cpu
 
-## Train and evaluate
+Training holds out complete episodes where possible and reports both model MSE and a simple persistence baseline. The checkpoint includes weights, optimiser state, dimensions, schema version, training metadata and evaluation metrics. A later run can resume both weights and optimiser state.
 
-    PYTHONPATH=src python -m pac_rpcm.training --dataset data/sandbox_experience.npz --output artifacts/rpcm_checkpoint.pt --epochs 4 --batch-size 8 --device cpu
+A falling training loss is not sufficient evidence of generalisation. Evaluate with unseen seeds and layouts.
 
-Training holds out whole episodes for evaluation, reports pre-training and post-training evaluation metrics, and saves model dimensions, weights and experiment metadata. An optional --resume checkpoint continues training from previously saved weights.
+## Interact and demonstrate
 
-A single human demonstration is accepted as well; in that case the final chronological portion is held out. This is weaker than a separate-episode test and is clearly marked in the checkpoint metadata.
+    PYTHONPATH=src python -m pac_rpcm.brain_lab --checkpoint artifacts/pac_brain_checkpoint.pt --output datasets/brain_demo.npz
 
-The PAC Native Model GitHub Actions workflow runs tests, generates sandbox experience, trains RPCM, evaluates it and uploads the checkpoint/data as a separate artifact. A manual run can continue a previous checkpoint by providing the ID of a successful earlier workflow run. Gradle compilation never trains or silently changes model weights.
+The console accepts structured actions and reports prediction error, workspace allocations, recalled-memory magnitude and predictions for alternative actions. It is not natural-language conversation. The current model has no tokenizer, semantic language parser or text-generation head.
 
-## Structured human demonstrations
+Commit recorded demonstrations inside native-model/datasets/ and pass the repository path to the PAC Brain Training workflow.
 
-Run:
+## Training workflow
 
-    PYTHONPATH=src python -m pac_rpcm.lab --checkpoint artifacts/rpcm_checkpoint.pt --output datasets/human_demo.npz
+The separate workflow runs unit tests, generates or loads perspective-limited experience, trains PACBrain, evaluates it on held-out episodes, and uploads a versioned checkpoint plus dataset as a 30-day artifact.
 
-The console lets a human direct the simulated body through observed movement, turning, mining and block placement. When a checkpoint is supplied, it also reports the model's prediction error and salience after each action. The resulting trajectory can be committed under native-model/datasets/ and selected in the manual GitHub Actions workflow using its repository-relative dataset path. The workflow validates that the path stays inside native-model/datasets/ before training.
-
-This is not natural-language conversation. RPCM has no tokenizer, semantic language encoder or text-generation head. Commands are a structured way to demonstrate sensorimotor experience, not a pretend chatbot.
-
-## Tests
-
-    python -m unittest discover -s tests -v
+Gradle compilation does not train or silently change model weights.

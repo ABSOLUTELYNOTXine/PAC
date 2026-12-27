@@ -1,4 +1,4 @@
-name: PAC Native Model
+name: PAC Brain Training
 
 on:
   push:
@@ -25,10 +25,20 @@ on:
       epochs:
         description: "Training epochs"
         required: true
-        default: "4"
+        default: "6"
+        type: string
+      hidden_size:
+        description: "Recurrent representation width"
+        required: true
+        default: "128"
+        type: string
+      memory_slots:
+        description: "Associative memory capacity"
+        required: true
+        default: "32"
         type: string
       resume_run_id:
-        description: "Previous successful workflow run ID containing pac-rpcm-checkpoint (optional)"
+        description: "Previous successful run ID containing pac-brain-checkpoint (optional)"
         required: false
         default: ""
         type: string
@@ -43,9 +53,9 @@ permissions:
   actions: read
 
 jobs:
-  rpcm-tests-and-training:
+  brain-tests-and-training:
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -58,14 +68,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install numpy
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - name: Run native-model and sandbox tests
+      - name: Run PACBrain and PAC Lab tests
         working-directory: native-model
-        run: python -m unittest discover -s tests -v
-      - name: Download previous model checkpoint when requested
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Download previous brain checkpoint when requested
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_id != '' }}
         uses: actions/download-artifact@v4
         with:
-          name: pac-rpcm-checkpoint
+          name: pac-brain-checkpoint
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: native-model/resume
@@ -86,26 +96,28 @@ jobs:
               echo "Requested demonstration dataset does not exist: $DATASET_PATH"
               exit 1
             fi
-            cp "$GITHUB_WORKSPACE/$DATASET_PATH" artifacts/sandbox_experience.npz
+            cp "$GITHUB_WORKSPACE/$DATASET_PATH" artifacts/pac_experience.npz
           else
-            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/sandbox_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 23
+            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 43
           fi
-      - name: Train or resume RPCM
+      - name: Train or resume PACBrain
         working-directory: native-model
         env:
-          EPOCHS: ${{ inputs.epochs || '4' }}
+          EPOCHS: ${{ inputs.epochs || '6' }}
+          HIDDEN_SIZE: ${{ inputs.hidden_size || '128' }}
+          MEMORY_SLOTS: ${{ inputs.memory_slots || '32' }}
         run: |
-          if [ -f resume/rpcm_checkpoint.pt ]; then
-            PYTHONPATH=src python -m pac_rpcm.training --dataset artifacts/sandbox_experience.npz --output artifacts/rpcm_checkpoint.pt --epochs "$EPOCHS" --batch-size 8 --device cpu --resume resume/rpcm_checkpoint.pt
+          if [ -f resume/pac_brain_checkpoint.pt ]; then
+            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size "$HIDDEN_SIZE" --memory-slots "$MEMORY_SLOTS" --resume resume/pac_brain_checkpoint.pt
           else
-            PYTHONPATH=src python -m pac_rpcm.training --dataset artifacts/sandbox_experience.npz --output artifacts/rpcm_checkpoint.pt --epochs "$EPOCHS" --batch-size 8 --device cpu
+            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size "$HIDDEN_SIZE" --memory-slots "$MEMORY_SLOTS"
           fi
-      - name: Upload trained checkpoint and experience data
+      - name: Upload trained PACBrain checkpoint and experience data
         uses: actions/upload-artifact@v4
         with:
-          name: pac-rpcm-checkpoint
+          name: pac-brain-checkpoint
           path: |
-            native-model/artifacts/rpcm_checkpoint.pt
-            native-model/artifacts/sandbox_experience.npz
+            native-model/artifacts/pac_brain_checkpoint.pt
+            native-model/artifacts/pac_experience.npz
           if-no-files-found: error
           retention-days: 30

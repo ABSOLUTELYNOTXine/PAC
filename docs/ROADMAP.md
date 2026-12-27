@@ -1,81 +1,67 @@
-# Prototype roadmap
+# PAC development roadmap
 
 ## 0.1 — Cognitive substrate and communication
 
-- [x] Persistent individual identity
-- [x] Structured autobiographical episodes
-- [x] Relationship learning from interactions
-- [x] Continuous affect and history-dependent loss
-- [x] Limited global workspace with competition and decay
-- [x] Irreversible living-world death contract
-- [x] Local speech transport and individual speech memory
-- [x] Spectator exclusion at visual-target and local-speech boundaries
-- [ ] Subject entity and full mind persistence integration
-- [ ] End-to-end Forge runtime test
+- [x] Persistent identity and structured autobiographical scaffold
+- [x] Relationship records and continuous affect scaffold
+- [x] Local speech transport and private speech-memory events
+- [x] Spectator exclusion at current visual-target and local-speech boundaries
+- [ ] Registered subject entity and complete mind persistence integration
+- [ ] End-to-end Forge runtime verification
 
-## 0.2 — Player-equivalent subject body
+## 0.2 — PAC Lab and RPCM
+
+- [x] Versioned 128-feature observation / 12-feature motor schema
+- [x] 80-degree voxel ray vision and occlusion
+- [x] Central reticle, multi-step mining and face-based placement
+- [x] Sensorimotor episode generator and human demonstration console
+- [x] First trainable recurrent predictive model
+- [x] Held-out evaluation and versioned checkpoint/optimizer resume
+- [x] PAC Lab training workflow and checkpoint artifacts
+- [ ] Transfer tests on unseen sandbox layouts and material distributions
+
+## 0.3 — PACBrain integrated architecture
+
+- [x] Separate learned self/body and visible-world encoders
+- [x] Central reticle and action-feedback encoders
+- [x] Competitive four-channel global workspace
+- [x] Bounded associative episodic key/value memory
+- [x] Separate recurrent self, world and integrated states
+- [x] Predictive uncertainty and surprise heads
+- [x] Modality-surprise allocation objective
+- [x] Counterfactual candidate-action prediction interface
+- [x] Per-subject recurrent/memory state export and restore
+- [ ] Train PACBrain against PAC Lab and compare with persistence baseline
+- [ ] Evaluate generalisation to unseen maps and action sequences
+- [ ] Build safe learned action selection from counterfactual predictions
+
+## 0.4 — Player-equivalent subject body
 
 - [ ] Exactly five subjects in the first tribe
-- [ ] Custom humanoid body with player-like model, animations and skin rendering
-- [ ] Player-equivalent inventory: hotbar, main inventory, armour and offhand
-- [ ] Health, hunger, saturation, armour, item durability and item-use parity
-- [ ] Real crafting operations with human-paced action duration
-- [ ] Variable cognitive/action latency and interruptible ongoing actions
-- [ ] Persistent unique skin assignment per subject
+- [ ] Custom humanoid body with player-like model, animations and persistent skin
+- [ ] Player-equivalent inventory, equipment, health and food state
+- [ ] Real crafting/mining/placing with human-paced action duration
+- [ ] Strict 80-degree sensory adapter and central-reticle action validation
+- [ ] No unseen-world leakage to cognition
+- [ ] Forge adapter implementing sensory schema v1 or a versioned successor
 
-## 0.3 — Grounded perception and action
+## 0.5 — Social cognition and language
 
-- [x] Pure 80-degree visual-cone geometry and unit tests
-- [x] Central reticle block ray and adjacent placement-cell calculation
-- [x] Central reticle entity targeting with block-occlusion check
-- [x] Spectator entities rejected by perceptual eligibility
-- [ ] Integrate reticle targeting with the subject body and real BlockItem placement validation
-- [ ] Eye-position line-of-sight tests for all sensed entities and blocks
-- [ ] Strict rule: all world targets must be currently visible and centred before interaction
-- [ ] No hidden-entity enumeration or unseen world-state leakage into cognition
-- [ ] Hearing provides only a directional cue unless source is visually acquired
-- [ ] Local memory map from previously observed spaces; no omniscient pathfinding
-- [ ] All world actions validated on the server thread
+- [ ] Individual representations of other perceived subjects and players
+- [ ] Social memory and relationship change from witnessed interactions
+- [ ] PAC-native language encoder and text decoder
+- [ ] Grounded reference: words link to personally perceived experiences
+- [ ] Demonstration and communication-based knowledge transfer
+- [ ] No shared private memory or hive-mind synchronisation
 
-## 0.4 — Limbo world
+## 0.6 — Cultural accumulation and research
 
-- [x] One bedrock layer beneath a white-concrete walking surface
-- [x] Safe Limbo arrival position
-- [x] Server-side finite bounds and no-return travel guard
-- [x] Barrier-backed visible perimeter
-- [x] Deterministic central hall, side rooms and corridor loop for new chunks
-- [x] Limbo residents retain movement and local speech
-- [ ] Persistence and in-game transfer/movement tests
-- [ ] Verify lighting and chunk generation in a real world
-
-## 0.5 — PAC Native Model
-
-- [x] First trainable recurrent predictive core initialized from random weights
-- [x] Action-conditioned next-observation prediction
-- [x] Predictive uncertainty and surprise/salience heads
-- [x] Synthetic learning smoke test showing reduced prediction error
-- [x] Versioned 128-feature observation and 12-feature action schema
-- [x] Headless 3D voxel PAC Lab with 80-degree vision and line-of-sight ray samples
-- [x] Central-reticle mining and block placement in the sandbox
-- [x] Perspective-limited sensorimotor episode generator
-- [x] Held-out evaluation and versioned model checkpoint
-- [x] Training workflow with checkpoint artifact and resume support
-- [x] Structured human demonstration console
-- [ ] Validate learning across held-out seeds and unseen sandbox layouts
-- [ ] Build the real Forge sensory/action adapter using the same schema
-- [ ] Add subject-private recurrent runtime state and personal adaptation
-- [ ] Add associative episodic memory retrieval and consolidation
-- [ ] Add counterfactual action-outcome prediction without a hard-coded goal tree
-- [ ] Develop a separate PAC-native language faculty
-- [ ] Evaluate transfer to novel environments and interactions
-
-## 0.6 — Cultural accumulation
-
-- Discover tool affordances through grounded experiments.
-- Represent skills and practices as knowledge acquired from experience.
-- Share knowledge through observation, demonstration and language.
-- Preserve individual differences; never synchronise the tribe's minds.
+- Discover affordances and procedures through grounded experimentation.
+- Learn tool and material regularities from observation and outcomes.
+- Share practices through demonstration and speech.
+- Evaluate transfer, uncertainty, memory consolidation and individual differences.
+- Keep scientific claims about subjective experience separate from engineering milestones.
 
 ## Research gate
 
-A successful build, fluent speech, or survival performance does not prove subjective experience. Every cognitive milestone needs reproducible tests, internal diagnostics and explicit evidence limits.
+A successful build, fluent speech or survival performance does not prove subjective experience. Every milestone requires reproducible tests, held-out evaluation and explicit evidence limits.
