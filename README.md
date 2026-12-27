@@ -4,10 +4,10 @@
 
 ## Target
 - Minecraft Forge 1.20.1, Java 17
-- Five persistent subjects with player-equivalent bodies
+- Five persistent subjects with player-like bodies and individually saved cognition
 - Strict 80-degree vision, central-reticle interaction and spectator invisibility
-- Individual memory, affect and social learning
-- Local communication and a bounded post-death Limbo dimension
+- Individual autobiographical memory, affect, relationships and social learning
+- Local communication and an unbounded post-death Limbo dimension
 - PAC-native trainable recurrent cognitive architecture
 
 ## Cognitive architecture
@@ -18,9 +18,19 @@ Individual recurrent and memory state can be exported/restored independently. Mo
 
 ## First in-game demo
 
-The prototype now registers a persistent observation-only subject entity. Use `/pac spawn` in a Forge 1.20.1 world to create up to five subjects near the player. Each subject keeps its own `PACMind` state in entity NBT, records players only when they are inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local player chat through the existing 50-block open-air speech transport. Right-click a subject to inspect its memory and relationship counters.
+Use /pac spawn in a Forge 1.20.1 world to create the initial group of five persistent subjects. Each subject keeps its own PACMind, inventory and relationship state in entity NBT. It records players and other subjects only inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local chat through distance-and-occlusion based speech transport.
 
-This is a perception, communication and persistence demo only. Subjects do not yet navigate, mine, place blocks, craft, use a full player inventory, or run PACBrain as their in-game decision system. Their temporary renderer uses the vanilla Steve skin.
+The current embodied controller can explore visible walkable surfaces, approach a currently perceived player when its individual social drive is high, and approach visible dropped items for collection. Each subject has a persistent 36-slot main inventory. Right-click a subject to inspect its memories, relationships, learned action contexts and inventory contents.
+
+PAC-generated names, UI labels and dialogue are English-only. The first dialogue faculty recognises a limited set of English and Russian input phrases, but it is still a small lexical response policy rather than an open-domain language model.
+
+This is not yet full player parity. General pathfinding, mining, block placement, crafting, armour/offhand equipment, player-to-subject item transfer and a complete inventory interaction screen remain future work. PACBrain is not yet the live in-game decision system; the Java cognitive scaffold currently drives the first movement and conversation experiments.
+
+## Limbo
+
+Limbo uses bedrock from Y=0 through Y=69, a white-concrete floor at Y=70, and thin wavy white-concrete strands floating above the walking corridor. Its terrain is generated from absolute coordinates and has no barrier perimeter. Subjects arrive with their feet at Y=71 on a clear central pad and are protected from ordinary damage; /kill remains the explicit administrative removal command.
+
+The transfer policy and Limbo geometry have automated tests. A live session is still required to verify lethal-hit transfer, long-distance chunk generation, movement out of the arrival pad and save/reload continuity.
 
 ## PAC Lab
 
@@ -28,7 +38,7 @@ The headless voxel sandbox supplies perspective-limited experience: player-like 
 
 The sandbox is not a full Minecraft emulator. The full 128-feature Minecraft sensory/action adapter and player-equivalent body are still future work.
 
-## Truth about status
+## Research boundary
 
 PACBrain is a trainable architecture prototype, not a complete agent, language model or proof of subjective consciousness. It currently learns from simplified voxel trajectories. Its counterfactual interface predicts action outcomes but does not yet provide autonomous high-level decision-making.
 
