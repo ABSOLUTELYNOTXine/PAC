@@ -248,7 +248,11 @@ public final class PACMind {
                 0.15D + 0.55D * affect.uncertainty() + 0.20D * novelty + 0.10D * attention,
                 0.0D, 1.0D
         );
-        double socialApproach = clamp(1.0D - affect.socialBelonging(), 0.0D, 1.0D);
+        // Neutral belonging should still permit initial social approach.
+        // Sustained supportive contact lowers the drive; social loss raises it.
+        double socialApproach = clamp(
+                0.25D + (1.0D - affect.socialBelonging()) * 0.75D, 0.0D, 1.0D
+        );
         return new MotivationSnapshot(curiosity, socialApproach, attention, focus);
     }
 

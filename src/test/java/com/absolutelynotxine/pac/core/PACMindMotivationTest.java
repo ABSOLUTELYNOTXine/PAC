@@ -9,6 +9,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PACMindMotivationTest {
     @Test
+    void neutralSubjectHasEnoughSocialDriveToApproachAVisiblePlayer() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        assertTrue(mind.motivationSnapshot().socialApproach() >= 0.54D);
+    }
+
+    @Test
     void newUnexpectedExperienceRaisesCuriosityDrive() {
         PACMind mind = new PACMind(UUID.randomUUID());
         double before = mind.motivationSnapshot().curiosity();
