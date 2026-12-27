@@ -129,10 +129,12 @@ public final class PACReasoningCore {
                 "absolute_prediction_error", Math.abs(predicted - observed)), 0.0D, 2.0D);
         double modelConfidence = clamp(experience.evidence("model_confidence", 0.0D), 0.0D, 1.0D);
 
-        CapabilityState capability = capabilities.computeIfAbsent(action,
-                ignored -> new CapabilityState(action));
-        capability.observe(predicted, observed, error, experience.occurredAt());
-        revision++;
+        CapabilityState capability = null;
+        if (!"no_action_control".equals(action)) {
+            capability = capabilities.computeIfAbsent(action, ignored -> new CapabilityState(action));
+            capability.observe(predicted, observed, error, experience.occurredAt());
+            revision++;
+        }
 
         String outcome = observed > 0.05D ? "positive_progress"
                 : observed < -0.05D ? "negative_progress" : "no_clear_progress";
@@ -164,7 +166,7 @@ public final class PACReasoningCore {
                     "Compare the prediction with the observed result and distinguish competing explanations.",
                     experience.occurredAt());
         }
-        if (capability.trials >= 3 && capability.successRate() < 0.40D) {
+        if (capability != null && capability.trials >= 3 && capability.successRate() < 0.40D) {
             upsertGoal(GoalKind.IMPROVE_CAPABILITY, action,
                     clamp(0.35D + (1.0D - capability.successRate()) * 0.40D, 0.0D, 1.0D),
                     "Repeated outcomes show that this action has not reliably achieved its expected effect.",
