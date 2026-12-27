@@ -18,7 +18,7 @@ The headless 3D voxel sandbox provides approximate player-like movement, collisi
 
 The versioned sensory schema contains 128 observation features and 12 motor features. The simulator's full world array is never sent to the learner.
 
-PAC Lab now supports five geometry families: divider, cross, rooms, maze and open. The standard workflow trains on divider/cross/rooms and evaluates on maze/open, with family identities stored in dataset metadata. This is an out-of-family geometry test within the same simplified simulator, not proof of broad generalisation or Minecraft transfer.
+PAC Lab now supports five geometry families: divider, cross, rooms, maze and open. The standard workflow trains on divider/cross/rooms (48 episodes × 64 actions) and evaluates on maze/open (20 episodes × 64 actions), with family identities stored in dataset metadata. The first 12-epoch run reduced held-out MSE from the persistence baseline 0.027477 to 0.024044 on excluded families (about 12.5%). This is an out-of-family geometry result within the same simplified simulator, not proof of broad generalisation or Minecraft transfer.
 
 ## Run tests
 
