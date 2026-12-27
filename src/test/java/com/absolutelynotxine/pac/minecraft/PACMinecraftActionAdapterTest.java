@@ -48,16 +48,40 @@ class PACMinecraftActionAdapterTest {
     }
 
     @Test
-    void snapshotIsDefensiveAndStopClearsAllChannels() {
+    void executedActionSnapshotIsDefensiveAndMovementIsPairedWithNextTick() {
         PACMinecraftActionAdapter adapter = new PACMinecraftActionAdapter();
         adapter.recordMoveTarget(0.0D, 1.0D, 0.0F, true);
+        adapter.beginTick(0.0F, 0.0F);
         float[] snapshot = adapter.snapshot();
         assertEquals(1.0F, snapshot[0]);
+        assertEquals(1.0F, snapshot[11]);
         snapshot[0] = -99.0F;
         assertEquals(1.0F, adapter.snapshot()[0]);
 
         adapter.recordStop();
+        adapter.beginTick(0.0F, 0.0F);
         float[] stopped = adapter.snapshot();
-        for (float value : stopped) assertEquals(0.0F, value);
+        assertEquals(0.0F, stopped[0]);
+        assertEquals(0.0F, stopped[1]);
+        assertEquals(0.0F, stopped[11]);
+    }
+
+    @Test
+    void actualHeadRotationIsEncodedAsTurnAndLookAction() {
+        PACMinecraftActionAdapter adapter = new PACMinecraftActionAdapter();
+        adapter.beginTick(0.0F, 0.0F);
+        adapter.beginTick((float) Math.toDegrees(0.12D),
+                (float) -Math.toDegrees(0.08D));
+        float[] action = adapter.snapshot();
+        assertEquals(1.0F, action[2], 1.0e-5F);
+        assertEquals(1.0F, action[3], 1.0e-5F);
+    }
+
+    @Test
+    void turnAndPitchEncodersClampToTheTrainedActionRange() {
+        assertEquals(1.0F, PACMinecraftActionAdapter.encodeYawDelta(90.0F));
+        assertEquals(-1.0F, PACMinecraftActionAdapter.encodeYawDelta(-90.0F));
+        assertEquals(1.0F, PACMinecraftActionAdapter.encodePitchDelta(-90.0F));
+        assertEquals(-1.0F, PACMinecraftActionAdapter.encodePitchDelta(90.0F));
     }
 }
