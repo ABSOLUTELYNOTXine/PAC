@@ -40,9 +40,6 @@ public final class PACBehaviorController {
     private static final int MAX_EXPLORE_TICKS = 220;
     private static final int MAX_SOCIAL_TICKS = 160;
     private static final int STUCK_TICKS = 80;
-    private static final double EXPLORE_SPEED = 0.72D;
-    private static final double SOCIAL_SPEED = 0.78D;
-    private static final double ITEM_SPEED = 0.88D;
     private static final double ITEM_PERCEPTION_RANGE = 10.0D;
     private static final double ITEM_PICKUP_DISTANCE_SQUARED = 2.25D;
     private static final int MAX_ITEM_APPROACH_TICKS = 140;
@@ -249,9 +246,18 @@ public final class PACBehaviorController {
             finishSocialApproach(subject);
             return;
         }
-        subject.getMoveControl().setWantedPosition(
-                target.getX(), target.getY(), target.getZ(), SOCIAL_SPEED
+        Vec3 separation = target.position().subtract(subject.position());
+        double horizontalSeparation = Math.max(1.0E-6D, separation.horizontalDistance());
+        Vec3 targetMotion = target.getDeltaMovement();
+        double radialTargetSpeed = (separation.x * targetMotion.x
+                + separation.z * targetMotion.z) / horizontalSeparation;
+        boolean sprint = PACMovementPolicy.shouldSprintForSocial(
+                Math.sqrt(distanceSquared),
+                radialTargetSpeed,
+                subject.mind().motivationSnapshot().socialApproach(),
+                subject.onGround()
         );
+        subject.moveWithPlayerPace(target.getX(), target.getY(), target.getZ(), sprint);
     }
 
     private void executeExploration(PACSubjectEntity subject) {
@@ -275,13 +281,16 @@ public final class PACBehaviorController {
         }
 
         if (controlTrial) {
-            subject.getMoveControl().setWantedPosition(
-                    subject.getX(), subject.getY(), subject.getZ(), 0.0D
-            );
+            subject.stopPlayerMovement();
         } else {
-            subject.getMoveControl().setWantedPosition(
+            boolean sprint = PACMovementPolicy.shouldSprintForExploration(
+                    Math.sqrt(distanceSquared),
+                    subject.mind().motivationSnapshot().curiosity(),
+                    subject.onGround()
+            );
+            subject.moveWithPlayerPace(
                     destination.getX() + 0.5D, destination.getY(),
-                    destination.getZ() + 0.5D, EXPLORE_SPEED
+                    destination.getZ() + 0.5D, sprint
             );
         }
     }
@@ -351,7 +360,11 @@ public final class PACBehaviorController {
             finishItemCollection(subject);
             return;
         }
-        subject.getMoveControl().setWantedPosition(item.getX(), item.getY(), item.getZ(), ITEM_SPEED);
+        double distance = Math.sqrt(distanceSquared);
+        boolean sprint = PACMovementPolicy.shouldSprintForItem(
+                distance, item.getAge(), item.lifespan, subject.onGround()
+        );
+        subject.moveWithPlayerPace(item.getX(), item.getY(), item.getZ(), sprint);
     }
 
     private void finishItemCollection(PACSubjectEntity subject) {
@@ -420,9 +433,7 @@ public final class PACBehaviorController {
     }
 
     private void stopMotor(PACSubjectEntity subject) {
-        subject.getMoveControl().setWantedPosition(
-                subject.getX(), subject.getY(), subject.getZ(), 0.0D
-        );
+        subject.stopPlayerMovement();
     }
 
     private void clearIntent() {

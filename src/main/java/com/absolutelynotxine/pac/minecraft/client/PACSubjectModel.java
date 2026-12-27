@@ -36,10 +36,14 @@ public final class PACSubjectModel extends PlayerModel<PACSubjectEntity> {
             return;
         }
 
-        float phase = ageInTicks * WALK_PHASE_PER_TICK;
+        // limbSwing accumulates with actual travel distance. Using ageInTicks
+        // created a fixed-frequency walk cycle even when the subject stopped
+        // or changed pace. The real stride now naturally speeds up with sprint.
+        float phase = limbSwing * WALK_PHASE_PER_TICK;
+        float armSwing = ARM_SWING * (entity.isSprinting() ? 1.15F : 1.0F);
         leftLeg.xRot = Mth.cos(phase + Mth.PI) * LEG_SWING * amount;
         rightLeg.xRot = Mth.cos(phase) * LEG_SWING * amount;
-        leftArm.xRot = Mth.cos(phase) * ARM_SWING * amount;
-        rightArm.xRot = Mth.cos(phase + Mth.PI) * ARM_SWING * amount;
+        leftArm.xRot = Mth.cos(phase) * armSwing * amount;
+        rightArm.xRot = Mth.cos(phase + Mth.PI) * armSwing * amount;
     }
 }

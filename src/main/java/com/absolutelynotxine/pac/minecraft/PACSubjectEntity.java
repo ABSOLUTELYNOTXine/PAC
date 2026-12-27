@@ -63,7 +63,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.23D)
+                .add(Attributes.MOVEMENT_SPEED, 0.10D)
                 .add(Attributes.FOLLOW_RANGE, PERCEPTION_RANGE);
     }
 
@@ -391,6 +391,31 @@ public final class PACSubjectEntity extends PathfinderMob {
     @Override
     public Packet<ClientGamePacketListener> getAddEntityPacket() {
         return NetworkHooks.getEntitySpawningPacket(this);
+    }
+
+    /**
+     * Issues one player-paced movement command. Walking uses the player baseline;
+     * sprinting toggles LivingEntity's native +30% speed modifier instead of
+     * multiplying the MoveControl coefficient a second time.
+     */
+    public void moveWithPlayerPace(double x, double y, double z, boolean sprint) {
+        boolean useSprint = sprint && isAlive() && onGround()
+                && !isInWaterOrBubble() && !isPassenger();
+        if (isSprinting() != useSprint) {
+            setSprinting(useSprint);
+        }
+        getMoveControl().setWantedPosition(
+                x, y, z, PACMovementPolicy.PLAYER_WALK_MOVE_MODIFIER
+        );
+    }
+
+    /** Stops motor output and removes the sprint modifier immediately. */
+    public void stopPlayerMovement() {
+        if (isSprinting()) {
+            setSprinting(false);
+        }
+        setSpeed(0.0F);
+        getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0D);
     }
 
     public PACMind mind() {

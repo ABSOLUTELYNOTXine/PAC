@@ -83,7 +83,10 @@
 ## 0.4 — Player-equivalent subject body
 
 - [x] Temporary vanilla wide-player model renderer with player-height scaling
-- [x] Raise locomotion speed to a visible humanoid baseline and animate the gait from actual horizontal movement
+- [x] Match the standard player walk-speed baseline through one shared motor coefficient
+- [x] Use Minecraft's native sprint speed modifier as a separate, context-sensitive pace
+- [x] Trigger sprint only for urgent item pickup, high-curiosity long moves or catching up with an approaching/moving-away social contact
+- [x] Drive limb cadence from actual travel distance so walking and sprinting animate at different real rates
 - [ ] Individual persistent skins and appearance variation
 - [x] Persistent 36-slot main inventory and item-stack merging
 - [x] Collect only currently perceived item entities after physically approaching them
