@@ -50,9 +50,12 @@ class PACMinecraftActionAdapterTest {
     @Test
     void snapshotIsDefensiveAndStopClearsAllChannels() {
         PACMinecraftActionAdapter adapter = new PACMinecraftActionAdapter();
-        float[] original = PACMinecraftActionAdapter.encodeMoveTarget(0.0D, 1.0D, 0.0F, true);
-        // The public encoder's output is independently owned by the caller.
-        assertEquals(1.0F, original[0]);
+        adapter.recordMoveTarget(0.0D, 1.0D, 0.0F, true);
+        float[] snapshot = adapter.snapshot();
+        assertEquals(1.0F, snapshot[0]);
+        snapshot[0] = -99.0F;
+        assertEquals(1.0F, adapter.snapshot()[0]);
+
         adapter.recordStop();
         float[] stopped = adapter.snapshot();
         for (float value : stopped) assertEquals(0.0F, value);
