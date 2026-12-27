@@ -21,7 +21,7 @@ At each time step the model receives:
 - a normalized observation vector representing only the subject's own current sensory evidence;
 - a normalized motor-action vector representing the action taken from that observation.
 
-The current reference dimensions are 128 observation features, 12 motor features and 128 recurrent hidden units. These dimensions are provisional until the Minecraft sensory and motor schemas are wired.
+The current PAC Lab schema is version 1: 128 observation features, 12 motor features and 128 recurrent hidden units. It is a provisional sandbox contract, not yet the final Forge sensory schema. The real Minecraft adapter must either implement this exact contract or increment the schema version and retrain/evaluate the model.
 
 The model performs:
 
@@ -84,3 +84,27 @@ The development machine has 16 GB system RAM and an RTX 3050 Laptop GPU with 4 G
 ## Consciousness boundary
 
 No architecture, training loss, benchmark score, dialogue sample or behavioural imitation proves subjective experience. We can test integration, continuity, learning, self/world modelling, prediction, uncertainty, memory and flexible behaviour. Whether those properties entail phenomenal experience remains unresolved. PAC should report evidence honestly rather than automatically declaring the system conscious or automatically denying the possibility.
+
+
+## PAC Lab and experience collection
+
+The repository now contains a small headless 3D voxel sandbox. It provides approximate player-like movement, collision, an 80-degree horizontal visual field, ray-based occlusion, a central reticle, multi-step mining and reticle-based block placement.
+
+Its 128-feature observation packet contains only body/proprioceptive state, current visible ray samples, central reticle information, inventory and local action feedback. The simulator's full voxel array is not provided to the learner.
+
+The lab is a controlled sensorimotor training environment, not a Minecraft emulator. It can teach generic movement, collision and voxel-interaction dynamics. Real Minecraft concepts and mod-specific affordances must later be learned from perspective-limited trajectories collected by the Forge adapter.
+
+A human can provide structured demonstrations through the PAC Lab command interface. This is not natural-language conversation: the current RPCM has no tokenizer, semantic language encoder or text-generation head. Demonstrations become observation/action trajectories, not manually injected facts.
+
+## Reproducible training
+
+The PAC Native Model workflow now:
+1. runs unit tests;
+2. generates fresh sandbox episodes;
+3. trains RPCM on 80% of episodes;
+4. evaluates on held-out episodes;
+5. saves a checkpoint and the dataset as a GitHub Actions artifact.
+
+A later manual workflow run can resume a checkpoint from a previous successful run by providing its run ID. This makes training reproducible and versioned without making Gradle compilation nondeterministically modify weights.
+
+The current simulator data is generic training experience, not a source of Minecraft technology knowledge.

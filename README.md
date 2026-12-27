@@ -16,13 +16,20 @@ PAC is an experimental Minecraft-based environment for studying persistent, soci
 - Local speech transport and private speech perception memory
 - Irreversible end of living-world life with active continuity in a bounded Limbo dimension
 - A PAC-native trainable recurrent predictive model, developed from scratch
+- PAC Lab: a perspective-limited 3D voxel sensorimotor training environment
 
 ## Important implementation truth
 
-The Java cognitive scaffold is hand-written and is not itself a learned neural mind. A first PAC-owned trainable recurrent predictive component (RPCM) now exists in native-model/. It starts from random weights and has passed a synthetic-dynamics learning smoke test; it has not yet been trained on Minecraft experience. It is not a language model and does not prove subjective consciousness.
+The Java cognitive scaffold is hand-written and is not itself a learned neural mind. RPCM is a PAC-owned trainable recurrent predictive component initialized with random weights. It has passed synthetic-dynamics learning tests and is now being connected to a separate voxel sandbox. It is not a language model and does not prove subjective consciousness.
+
+## PAC Lab and training
+
+The repository includes a headless voxel laboratory with an 80-degree visual field, occlusion ray samples, central-reticle targeting, movement, mining and block placement. It generates versioned observation/action trajectories. A separate GitHub Actions workflow trains/evaluates RPCM and uploads a checkpoint artifact. Training can resume from a previous checkpoint run. Gradle compilation never changes model weights.
+
+The sandbox is not a full Minecraft emulator. Its data teaches generic sensorimotor predictions only. Real Minecraft knowledge requires a Forge sensory/action adapter that emits the same perspective-limited schema.
 
 ## First prototype scope
 
-The current code contains the cognitive-state scaffold, local communication, central reticle targeting primitives, spectator-exclusion rules, and an initial finite Limbo floor/bounds/layout generator. Player-equivalent body integration, actual crafting, complete sensory grounding, the Minecraft training-data adapter, autonomous language and live-world verification remain incomplete.
+The current code contains a cognitive-state scaffold, local communication, central reticle targeting primitives, spectator-exclusion rules, a finite Limbo layout, RPCM and PAC Lab. Player-equivalent body integration, actual Minecraft crafting, the real Forge training-data adapter, autonomous language and live-world verification remain incomplete.
 
 See [docs/FOUNDATION.md](docs/FOUNDATION.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PAC_NATIVE_MODEL.md](docs/PAC_NATIVE_MODEL.md), [docs/BODY_PERCEPTION_AND_ACTION.md](docs/BODY_PERCEPTION_AND_ACTION.md), [docs/LIMBO_WORLD.md](docs/LIMBO_WORLD.md), [docs/GRIEF_AND_LOSS.md](docs/GRIEF_AND_LOSS.md), [docs/COMMUNICATION.md](docs/COMMUNICATION.md), and [docs/ROADMAP.md](docs/ROADMAP.md).

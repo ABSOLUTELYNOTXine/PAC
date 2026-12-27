@@ -1,4 +1,4 @@
-"""PAC-native recurrent predictive cognitive model research prototype."""
+"""PAC-native recurrent predictive cognitive model and sandbox."""
 
 from .model import RPCMConfig, RPCMOutput, RecurrentPredictiveCore
 

@@ -54,9 +54,15 @@
 - [x] Action-conditioned next-observation prediction
 - [x] Predictive uncertainty and surprise/salience heads
 - [x] Synthetic learning smoke test showing reduced prediction error
-- [ ] Define and freeze the Minecraft sensory/action tensor schema
-- [ ] Train from controlled, perspective-limited Minecraft action-observation sequences
-- [ ] Export the trained model for lightweight asynchronous Java inference
+- [x] Versioned 128-feature observation and 12-feature action schema
+- [x] Headless 3D voxel PAC Lab with 80-degree vision and line-of-sight ray samples
+- [x] Central-reticle mining and block placement in the sandbox
+- [x] Perspective-limited sensorimotor episode generator
+- [x] Held-out evaluation and versioned model checkpoint
+- [x] Training workflow with checkpoint artifact and resume support
+- [x] Structured human demonstration console
+- [ ] Validate learning across held-out seeds and unseen sandbox layouts
+- [ ] Build the real Forge sensory/action adapter using the same schema
 - [ ] Add subject-private recurrent runtime state and personal adaptation
 - [ ] Add associative episodic memory retrieval and consolidation
 - [ ] Add counterfactual action-outcome prediction without a hard-coded goal tree

@@ -11,13 +11,36 @@ on:
       - "native-model/**"
       - ".github/workflows/native-model.yml"
   workflow_dispatch:
+    inputs:
+      episodes:
+        description: "Number of sandbox experience episodes"
+        required: true
+        default: "48"
+        type: string
+      steps:
+        description: "Actions per episode"
+        required: true
+        default: "64"
+        type: string
+      epochs:
+        description: "Training epochs"
+        required: true
+        default: "4"
+        type: string
+      resume_run_id:
+        description: "Previous successful workflow run ID containing pac-rpcm-checkpoint (optional)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  rpcm-tests:
+  rpcm-tests-and-training:
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -30,6 +53,41 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install numpy
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - name: Run native-model tests
+      - name: Run native-model and sandbox tests
         working-directory: native-model
         run: python -m unittest discover -s tests -v
+      - name: Download previous model checkpoint when requested
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: pac-rpcm-checkpoint
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: native-model/resume
+      - name: Generate fresh sandbox experience
+        working-directory: native-model
+        env:
+          EPISODES: ${{ inputs.episodes || '48' }}
+          STEPS: ${{ inputs.steps || '64' }}
+        run: |
+          mkdir -p artifacts
+          PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/sandbox_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 23
+      - name: Train or resume RPCM
+        working-directory: native-model
+        env:
+          EPOCHS: ${{ inputs.epochs || '4' }}
+        run: |
+          if [ -f resume/rpcm_checkpoint.pt ]; then
+            PYTHONPATH=src python -m pac_rpcm.training --dataset artifacts/sandbox_experience.npz --output artifacts/rpcm_checkpoint.pt --epochs "$EPOCHS" --batch-size 8 --device cpu --resume resume/rpcm_checkpoint.pt
+          else
+            PYTHONPATH=src python -m pac_rpcm.training --dataset artifacts/sandbox_experience.npz --output artifacts/rpcm_checkpoint.pt --epochs "$EPOCHS" --batch-size 8 --device cpu
+          fi
+      - name: Upload trained checkpoint and experience data
+        uses: actions/upload-artifact@v4
+        with:
+          name: pac-rpcm-checkpoint
+          path: |
+            native-model/artifacts/rpcm_checkpoint.pt
+            native-model/artifacts/sandbox_experience.npz
+          if-no-files-found: error
+          retention-days: 30

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pac-native-rpcm"
-version = "0.1.0"
-description = "PAC-native recurrent predictive cognitive model research prototype"
+version = "0.2.0"
+description = "PAC-native recurrent predictive cognitive model and voxel training sandbox"
 requires-python = ">=3.10"
 dependencies = ["torch>=2.1", "numpy>=1.24"]
 
