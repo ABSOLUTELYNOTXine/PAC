@@ -32,7 +32,6 @@ public final class PACMinecraftActionAdapter {
     public synchronized void recordMoveTarget(
             PACSubjectEntity subject,
             double targetX,
-            double targetY,
             double targetZ,
             boolean sprint
     ) {
