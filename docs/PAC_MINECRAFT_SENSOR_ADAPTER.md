@@ -62,7 +62,7 @@ Mining, placing and item-use feedback remain zero because those actions are not 
 
 ## Motor packet
 
-The `PACMinecraftActionAdapter` records the real directional target passed to `MoveControl` and seals it as the action that produced the following observation:
+The `PACMinecraftActionAdapter` stores the real world-space target passed to `MoveControl`, then seals it after the next vanilla entity tick as the action that produced the following observation. It projects the target into the actual post-turn head-yaw basis, matching PAC Lab's execution order (turn first, movement second):
 - channel 0: forward/backward projection;
 - channel 1: left/right strafe projection;
 - channel 2: measured head-yaw change, scaled to PAC Lab's 0.12-radian action step;
