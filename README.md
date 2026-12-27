@@ -16,11 +16,17 @@ The repository contains the original RPCM predictive model and the newer integra
 
 Individual recurrent and memory state can be exported/restored independently. Model weights are trained in a separate reproducible pipeline, not during Gradle compilation.
 
+## First in-game demo
+
+The prototype now registers a persistent observation-only subject entity. Use `/pac spawn` in a Forge 1.20.1 world to create up to five subjects near the player. Each subject keeps its own `PACMind` state in entity NBT, records players only when they are inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local player chat through the existing 50-block open-air speech transport. Right-click a subject to inspect its memory and relationship counters.
+
+This is a perception, communication and persistence demo only. Subjects do not yet navigate, mine, place blocks, craft, use a full player inventory, or run PACBrain as their in-game decision system. Their temporary renderer uses the vanilla Steve skin.
+
 ## PAC Lab
 
 The headless voxel sandbox supplies perspective-limited experience: player-like movement and collision, 80-degree ray vision, central-reticle mining and placement, and versioned observation/action trajectories. GitHub Actions trains and evaluates checkpoints and stores artifacts.
 
-The sandbox is not a full Minecraft emulator. The Forge sensory/action adapter and player-equivalent subject body are still future work.
+The sandbox is not a full Minecraft emulator. The full 128-feature Minecraft sensory/action adapter and player-equivalent body are still future work.
 
 ## Truth about status
 
