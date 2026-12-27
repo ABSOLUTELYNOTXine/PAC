@@ -18,13 +18,13 @@ Individual recurrent and memory state can be exported/restored independently. Mo
 
 ## First in-game demo
 
-Use /pac spawn in a Forge 1.20.1 world to create the initial group of five persistent subjects. Each subject keeps its own PACMind, inventory and relationship state in entity NBT. It records players and other subjects only inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local chat through distance-and-occlusion based speech transport.
+Use /pac spawn in a Forge 1.20.1 world to create the initial group of five persistent subjects. Each subject keeps its own PACMind, 36-slot main inventory and relationship state in entity NBT. It records players and other subjects only inside its 80-degree line-of-sight perception cone, ignores Spectator players, and receives eligible local chat through distance-and-occlusion based speech transport.
 
-The current embodied controller can explore visible walkable surfaces, approach a currently perceived player when its individual social drive is high, and approach visible dropped items for collection. Each subject has a persistent 36-slot main inventory. Right-click a subject to inspect its memories, relationships, learned action contexts and inventory contents.
+The current embodied controller can explore visible walkable surfaces, approach a currently perceived player when its individual social drive is high, and approach visible dropped items for collection. Right-click a subject to open its 36-slot inventory alongside the player's own inventory. This lets the player move items into and out of the subject's saved storage. Shift-right-click opens a diagnostic summary of memories, relationships, learned action contexts and carried items. The inventory window closes when the player leaves the subject's eight-block interaction range.
 
 PAC-generated names, UI labels and dialogue are English-only. The first dialogue faculty recognises a limited set of English and Russian input phrases, but it is still a small lexical response policy rather than an open-domain language model.
 
-This is not yet full player parity. General pathfinding, mining, block placement, crafting, armour/offhand equipment, player-to-subject item transfer and a complete inventory interaction screen remain future work. PACBrain is not yet the live in-game decision system; the Java cognitive scaffold currently drives the first movement and conversation experiments.
+This is not yet full player parity. General pathfinding, mining, block placement, crafting, armour/offhand equipment, and human-paced physical item handover remain future work. The inventory menu is direct storage access, not a simulated physical exchange. PACBrain is not yet the live in-game decision system; the Java cognitive scaffold currently drives the first movement and conversation experiments.
 
 ## Limbo
 
