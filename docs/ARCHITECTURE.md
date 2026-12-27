@@ -1,0 +1,26 @@
+# PAC cognitive architecture — prototype 0.1
+
+## Core shape
+
+The prototype uses an interacting cognitive substrate rather than a central goal executor.
+
+1. Persistent subject identity keeps one history attached to one subject.
+2. Autobiographical memory stores typed events from that subject's own perspective.
+3. World and social models retain local beliefs and relationships acquired through observation.
+4. Affect changes slowly as a result of interactions and remembered events.
+5. Global workspace holds a small, competing set of currently relevant contents.
+6. External interfaces convert world observations into experiences and selected intentions into Minecraft actions or speech.
+
+The workspace is not a boss that tells every module what to do. It is a limited shared space in which currently salient content can be made available to several processes. This is inspired by Global Workspace approaches, but is not a faithful neuroscience model and does not establish consciousness.
+
+## No goal-object architecture
+
+There are no Goal1/Goal2, profession or task-tree classes in the cognitive core. Events alter ongoing state. Information competes for attention. Future action proposals must be generated from current context and affordances, remain revisable, and not become a permanent queue of commands.
+
+## Processing timescales
+
+Minecraft's game tick is not the same thing as cognition. Physical observation and action must obey the server tick, while memory consolidation, attention decay and slower affective changes use elapsed simulation time. Deep reflection should be event-triggered or scheduled at a slower rate, not needlessly run every tick.
+
+## Prototype limitations
+
+The current code is a substrate, not a complete acting creature. It has no movement policy, sensory grounding adapter for blocks/entities, predictive world model, abstraction/concept learning, language model, or generational culture yet. Those are explicit future layers, not silently simulated by placeholder goals.
