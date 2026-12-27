@@ -31,7 +31,7 @@
 - [x] Modality-surprise allocation objective
 - [x] Counterfactual candidate-action prediction interface
 - [x] Per-subject recurrent/memory state export and restore
-- [ ] Train PACBrain against PAC Lab and compare with persistence baseline
+- [x] Train PACBrain against PAC Lab and compare with persistence baseline (48 × 64 actions, 12 epochs; held-out MSE 0.029475 vs persistence 0.034804)
 - [ ] Evaluate generalisation to unseen maps and action sequences
 - [ ] Build safe learned action selection from counterfactual predictions
 
