@@ -48,6 +48,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     private static final long SURFACE_REPEAT_TICKS = 600L;
 
     private PACMind mind;
+    private final PACBrainStateData brainState = new PACBrainStateData();
     private final PACInventory inventory;
     private final PACBehaviorController behaviorController = new PACBehaviorController();
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
@@ -337,6 +338,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.put("pac_mind", mind.save());
+        tag.put("pac_brain_state", brainState.save());
         inventory.save(tag);
 
         CompoundTag peerConversationTimes = new CompoundTag();
@@ -368,6 +370,8 @@ public final class PACSubjectEntity extends PathfinderMob {
             mind = new PACMind(getUUID());
         }
         inventory.load(tag);
+        brainState.load(tag.contains("pac_brain_state", Tag.TAG_COMPOUND)
+                ? tag.getCompound("pac_brain_state") : new CompoundTag());
 
         lastPeerConversationAt.clear();
         CompoundTag peerConversationTimes = tag.getCompound("pac_peer_conversation_times");
@@ -442,6 +446,11 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     public PACMind mind() {
         return mind;
+    }
+
+    /** Per-subject recurrent and associative state reserved for PACBrain inference. */
+    public PACBrainStateData brainState() {
+        return brainState;
     }
 
     public String describeCurrentAction(boolean russian) {
