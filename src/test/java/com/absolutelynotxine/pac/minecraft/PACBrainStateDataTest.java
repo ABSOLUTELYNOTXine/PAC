@@ -100,6 +100,72 @@ class PACBrainStateDataTest {
     }
 
     @Test
+    void inferenceDiagnosticsRoundTripAndStayAttachedToSubjectState() {
+        PACBrainStateData state = new PACBrainStateData();
+        float[] hidden = vector(PACBrainStateData.HIDDEN_SIZE, 0.001F);
+        float[] memory = vector(
+                PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE, 0.002F);
+        byte[] valid = new byte[PACBrainStateData.MEMORY_SLOTS];
+        valid[0] = 1;
+        valid[4] = 1;
+        float[] workspace = {0.10F, 0.20F, 0.30F, 0.40F};
+
+        state.commitInference(hidden, hidden, hidden, memory, memory, valid, 5,
+                0.73F, workspace);
+        workspace[0] = 0.99F;
+        assertTrue(state.hasDiagnostics());
+        assertEquals(2, state.occupiedMemorySlots());
+        assertEquals(0.73F, state.attentionSalience());
+        assertArrayEquals(new float[]{0.10F, 0.20F, 0.30F, 0.40F},
+                state.workspaceWeights());
+
+        PACBrainStateData restored = new PACBrainStateData();
+        assertTrue(restored.load(state.save()));
+        assertTrue(restored.hasDiagnostics());
+        assertEquals(2, restored.occupiedMemorySlots());
+        assertEquals(0.73F, restored.attentionSalience());
+        assertArrayEquals(new float[]{0.10F, 0.20F, 0.30F, 0.40F},
+                restored.workspaceWeights());
+    }
+
+    @Test
+    void invalidInferenceDiagnosticsCannotPartiallyCommitState() {
+        PACBrainStateData state = new PACBrainStateData();
+        float[] hidden = vector(PACBrainStateData.HIDDEN_SIZE, 0.001F);
+        float[] memory = vector(
+                PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE, 0.002F);
+        byte[] valid = new byte[PACBrainStateData.MEMORY_SLOTS];
+
+        assertThrows(IllegalArgumentException.class,
+                () -> state.commitInference(hidden, hidden, hidden, memory, memory, valid, 0,
+                        Float.NaN, new float[]{0.25F, 0.25F, 0.25F, 0.25F}));
+        assertThrows(IllegalArgumentException.class,
+                () -> state.commitInference(hidden, hidden, hidden, memory, memory, valid, 0,
+                        0.5F, new float[]{0.1F, 0.2F, 0.3F, 0.2F}));
+        assertFalse(state.isInitialized());
+        assertFalse(state.hasDiagnostics());
+    }
+
+    @Test
+    void malformedOptionalDiagnosticsDoNotDiscardValidRecurrentState() {
+        PACBrainStateData state = new PACBrainStateData();
+        float[] hidden = vector(PACBrainStateData.HIDDEN_SIZE, 0.001F);
+        float[] memory = vector(
+                PACBrainStateData.MEMORY_SLOTS * PACBrainStateData.HIDDEN_SIZE, 0.002F);
+        state.commitInference(hidden, hidden, hidden, memory, memory,
+                new byte[PACBrainStateData.MEMORY_SLOTS], 0,
+                0.6F, new float[]{0.25F, 0.25F, 0.25F, 0.25F});
+
+        CompoundTag saved = state.save();
+        saved.putFloat("attention_salience_bits", Float.NaN);
+        PACBrainStateData restored = new PACBrainStateData();
+        assertTrue(restored.load(saved));
+        assertTrue(restored.isInitialized());
+        assertFalse(restored.hasDiagnostics());
+        assertArrayEquals(hidden, restored.selfState());
+    }
+
+    @Test
     void invalidStateCannotBeCommitted() {
         PACBrainStateData state = new PACBrainStateData();
         float[] vector = vector(PACBrainStateData.HIDDEN_SIZE, 0.1F);
