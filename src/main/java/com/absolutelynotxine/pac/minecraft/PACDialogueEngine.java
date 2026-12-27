@@ -8,6 +8,7 @@ import com.absolutelynotxine.pac.core.Relationship;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * First subject-side dialogue faculty.
@@ -129,7 +130,14 @@ public final class PACDialogueEngine {
 
     private static boolean containsAny(String value, String... candidates) {
         for (String candidate : candidates) {
-            if (value.contains(candidate)) return true;
+            if (candidate.length() <= 3 && candidate.chars().allMatch(ch -> ch < 128)) {
+                String wordPattern = ".*(?<![\\\\p{L}\\\\p{N}_])"
+                        + Pattern.quote(candidate)
+                        + "(?![\\\\p{L}\\\\p{N}_]).*";
+                if (value.matches(wordPattern)) return true;
+            } else if (value.contains(candidate)) {
+                return true;
+            }
         }
         return false;
     }

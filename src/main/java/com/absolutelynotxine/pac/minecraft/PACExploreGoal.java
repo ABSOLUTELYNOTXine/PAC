@@ -4,7 +4,7 @@ import com.absolutelynotxine.pac.core.PACCausalModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
-import net.minecraft.world.level.Heightmap;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.pathfinder.Path;
@@ -32,7 +32,7 @@ public final class PACExploreGoal extends Goal {
     public PACExploreGoal(PACSubjectEntity subject) {
         this.subject = subject;
         this.navigation = subject.getNavigation();
-        setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        setFlags(EnumSet.of(Flag.MOVE));
     }
 
     @Override
@@ -100,18 +100,6 @@ public final class PACExploreGoal extends Goal {
                 && !navigation.isDone()
                 && distanceToDestinationSquared() > 3.0D
                 && subject.tickCount - startedAt < MAX_TRAVEL_TICKS;
-    }
-
-    @Override
-    public void tick() {
-        if (destination != null) {
-            subject.getLookControl().setLookAt(
-                    destination.getX() + 0.5D,
-                    destination.getY() + 0.8D,
-                    destination.getZ() + 0.5D,
-                    7.0F, 4.0F
-            );
-        }
     }
 
     @Override
