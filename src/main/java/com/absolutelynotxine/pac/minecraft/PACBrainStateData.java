@@ -103,11 +103,11 @@ public final class PACBrainStateData {
         tag.putInt("memory_slots", MEMORY_SLOTS);
         tag.putBoolean("initialized", initialized);
         if (initialized) {
-            tag.putFloatArray("self_state", selfState);
-            tag.putFloatArray("world_state", worldState);
-            tag.putFloatArray("recurrent_state", recurrentState);
-            tag.putFloatArray("memory_keys", memoryKeys);
-            tag.putFloatArray("memory_values", memoryValues);
+            tag.putIntArray("self_state", toIntBits(selfState));
+            tag.putIntArray("world_state", toIntBits(worldState));
+            tag.putIntArray("recurrent_state", toIntBits(recurrentState));
+            tag.putIntArray("memory_keys", toIntBits(memoryKeys));
+            tag.putIntArray("memory_values", toIntBits(memoryValues));
             tag.putByteArray("memory_valid", memoryValid);
             tag.putInt("memory_cursor", memoryCursor);
         }
@@ -133,11 +133,11 @@ public final class PACBrainStateData {
             return true;
         }
 
-        float[] loadedSelf = tag.getFloatArray("self_state");
-        float[] loadedWorld = tag.getFloatArray("world_state");
-        float[] loadedRecurrent = tag.getFloatArray("recurrent_state");
-        float[] loadedKeys = tag.getFloatArray("memory_keys");
-        float[] loadedValues = tag.getFloatArray("memory_values");
+        float[] loadedSelf = fromIntBits(tag.getIntArray("self_state"));
+        float[] loadedWorld = fromIntBits(tag.getIntArray("world_state"));
+        float[] loadedRecurrent = fromIntBits(tag.getIntArray("recurrent_state"));
+        float[] loadedKeys = fromIntBits(tag.getIntArray("memory_keys"));
+        float[] loadedValues = fromIntBits(tag.getIntArray("memory_values"));
         byte[] loadedValid = tag.getByteArray("memory_valid");
         int loadedCursor = tag.getInt("memory_cursor");
 
@@ -166,6 +166,24 @@ public final class PACBrainStateData {
         memoryCursor = loadedCursor;
         initialized = true;
         return true;
+    }
+
+
+    private static int[] toIntBits(float[] values) {
+        int[] encoded = new int[values.length];
+        for (int index = 0; index < values.length; index++) {
+            encoded[index] = Float.floatToRawIntBits(values[index]);
+        }
+        return encoded;
+    }
+
+    private static float[] fromIntBits(int[] encoded) {
+        if (encoded == null) return null;
+        float[] decoded = new float[encoded.length];
+        for (int index = 0; index < encoded.length; index++) {
+            decoded[index] = Float.intBitsToFloat(encoded[index]);
+        }
+        return decoded;
     }
 
     private void reset() {
