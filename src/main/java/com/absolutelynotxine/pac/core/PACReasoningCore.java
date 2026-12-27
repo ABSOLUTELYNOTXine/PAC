@@ -331,7 +331,7 @@ public final class PACReasoningCore {
         addReflection(new Reflection(stableId("reflection", hypothesis.id + "|" + occurredAt),
                 "hypothesis", hypothesis.target, hypothesis.priorConfidence,
                 hypothesis.posteriorConfidence(),
-                1.0D - Math.abs(hypothesis.posteriorConfidence() - hypothesis.priorConfidence()),
+                1.0D - Math.abs(hypothesis.posteriorConfidence() - hypothesis.priorConfidence),
                 "Updated hypothesis confidence using " + provenance + ".", occurredAt));
         return hypothesis.snapshot();
     }
@@ -400,7 +400,7 @@ public final class PACReasoningCore {
         Map<String, CapabilitySnapshot> copy = new LinkedHashMap<>();
         capabilities.forEach((key, value) -> copy.put(key, value.snapshot()));
         int trials = capabilities.values().stream().mapToInt(value -> value.trials).sum();
-        double weightedError = capabilities.values()
+        double weightedError = capabilities.values().stream()
                 .mapToDouble(value -> value.meanAbsoluteError * value.trials).sum();
         double averageError = trials == 0 ? 0.0D : weightedError / trials;
         return new SelfModelSnapshot(subjectId, copy.size(), trials, averageError, Map.copyOf(copy));
