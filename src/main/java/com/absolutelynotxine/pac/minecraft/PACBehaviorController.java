@@ -314,6 +314,7 @@ public final class PACBehaviorController {
                 subject.mind().motivationSnapshot().socialApproach(),
                 subject.onGround()
         );
+        subject.tryJumpForVisibleObstacle(target.getEyePosition());
         subject.moveWithPlayerPace(target.getX(), target.getY(), target.getZ(), sprint);
     }
 
@@ -345,6 +346,7 @@ public final class PACBehaviorController {
                     subject.mind().motivationSnapshot().curiosity(),
                     subject.onGround()
             );
+            subject.tryJumpForVisibleObstacle(destinationPoint);
             subject.moveWithPlayerPace(
                     destination.getX() + 0.5D, destination.getY(),
                     destination.getZ() + 0.5D, sprint
@@ -421,6 +423,7 @@ public final class PACBehaviorController {
         boolean sprint = PACMovementPolicy.shouldSprintForItem(
                 distance, item.getAge(), item.lifespan, subject.onGround()
         );
+        subject.tryJumpForVisibleObstacle(point);
         subject.moveWithPlayerPace(item.getX(), item.getY(), item.getZ(), sprint);
     }
 

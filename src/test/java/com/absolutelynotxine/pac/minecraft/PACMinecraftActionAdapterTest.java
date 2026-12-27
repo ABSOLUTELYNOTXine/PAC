@@ -96,6 +96,36 @@ class PACMinecraftActionAdapterTest {
     }
 
     @Test
+    void aRealJumpIsRecordedOnTheNextActionTickExactlyOnce() {
+        PACMinecraftActionAdapter adapter = new PACMinecraftActionAdapter();
+        adapter.beginTick(0.0F, 0.0F);
+        adapter.recordJump();
+
+        adapter.beginTick(0.0F, 0.0F);
+        float[] jumped = adapter.snapshot();
+        assertEquals(1.0F, jumped[4], 1.0e-6F);
+        assertEquals(0.0F, jumped[5], 1.0e-6F);
+        assertEquals(0.0F, jumped[6], 1.0e-6F);
+        assertEquals(0.0F, jumped[7], 1.0e-6F);
+
+        adapter.beginTick(0.0F, 0.0F);
+        assertEquals(0.0F, adapter.snapshot()[4], 1.0e-6F);
+    }
+
+    @Test
+    void jumpCanBeRecordedAlongsideMovementAndSprint() {
+        PACMinecraftActionAdapter adapter = new PACMinecraftActionAdapter();
+        adapter.recordMoveTarget(0.0D, 1.0D, true);
+        adapter.recordJump();
+        adapter.beginTick(0.0F, 0.0F);
+
+        float[] action = adapter.snapshot();
+        assertEquals(1.0F, action[0], 1.0e-6F);
+        assertEquals(1.0F, action[4], 1.0e-6F);
+        assertEquals(1.0F, action[11], 1.0e-6F);
+    }
+
+    @Test
     void turnAndPitchEncodersClampToTheTrainedActionRange() {
         assertEquals(1.0F, PACMinecraftActionAdapter.encodeYawDelta(90.0F));
         assertEquals(-1.0F, PACMinecraftActionAdapter.encodeYawDelta(-90.0F));

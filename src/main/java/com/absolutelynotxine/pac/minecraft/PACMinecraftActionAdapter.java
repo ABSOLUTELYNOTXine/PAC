@@ -26,6 +26,7 @@ public final class PACMinecraftActionAdapter {
     private double pendingDirectionZ;
     private boolean pendingMovement;
     private boolean pendingSprint;
+    private boolean pendingJump;
     private float previousHeadYaw;
     private float previousPitch;
     private boolean previousLookInitialized;
@@ -84,6 +85,8 @@ public final class PACMinecraftActionAdapter {
     /** Pure rotation-input boundary, package-visible for deterministic tests. */
     synchronized void beginTick(float currentHeadYaw, float currentPitch) {
         clearExecutedAction();
+        if (pendingJump) executedAction[4] = 1.0F;
+        pendingJump = false;
         if (pendingMovement) {
             projectMovement(pendingDirectionX, pendingDirectionZ, currentHeadYaw, executedAction);
             executedAction[11] = pendingSprint ? 1.0F : 0.0F;
@@ -105,6 +108,11 @@ public final class PACMinecraftActionAdapter {
         previousPitch = currentPitch;
     }
 
+    /** Records a real vanilla jump for the next sensory/action transition. */
+    public synchronized void recordJump() {
+        pendingJump = true;
+    }
+
     /** Stops pending movement and sprint output for the next tick. */
     public synchronized void recordStop() {
         clearPendingMovement();
@@ -112,6 +120,7 @@ public final class PACMinecraftActionAdapter {
 
     public synchronized void clear() {
         clearPendingMovement();
+        pendingJump = false;
         clearExecutedAction();
         previousLookInitialized = false;
         previousHeadYaw = 0.0F;

@@ -3,6 +3,7 @@ package com.absolutelynotxine.pac.minecraft;
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.PACMind;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -27,6 +28,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.network.NetworkHooks;
 
@@ -52,6 +57,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     private final PACMinecraftActionAdapter brainAction = new PACMinecraftActionAdapter();
     private final PACInventory inventory;
     private final PACBehaviorController behaviorController = new PACBehaviorController();
+    private int lastObstacleJumpTick = -1000;
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
     private final Map<UUID, Long> lastPeerConversationAt = new HashMap<>();
     private UUID visiblePlayerId;
@@ -471,6 +477,55 @@ public final class PACSubjectEntity extends PathfinderMob {
     @Override
     public Packet<ClientGamePacketListener> getAddEntityPacket() {
         return NetworkHooks.getEntitySpawningPacket(this);
+    }
+
+    /**
+     * Performs a vanilla jump only when a currently visible route is blocked by
+     * a low, climbable obstacle. The test uses a short forward body ray and a
+     * clear landing volume; it never searches unseen terrain for a jump target.
+     */
+    public boolean tryJumpForVisibleObstacle(Vec3 visibleTarget) {
+        if (level().isClientSide || visibleTarget == null || !isAlive()
+                || !onGround() || isInWaterOrBubble() || isPassenger()
+                || tickCount - lastObstacleJumpTick < 8) {
+            return false;
+        }
+
+        Vec3 horizontal = visibleTarget.subtract(position());
+        horizontal = new Vec3(horizontal.x, 0.0D, horizontal.z);
+        if (horizontal.lengthSqr() < 1.0E-6D) return false;
+        Vec3 direction = horizontal.normalize();
+
+        Vec3 rayStart = position().add(0.0D, 0.22D, 0.0D);
+        Vec3 rayEnd = rayStart.add(direction.scale(0.85D)).add(0.0D, 0.52D, 0.0D);
+        BlockHitResult obstacle = level().clip(new ClipContext(
+                rayStart,
+                rayEnd,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                this
+        ));
+        if (obstacle.getType() != HitResult.Type.BLOCK) return false;
+
+        BlockPos obstaclePos = obstacle.getBlockPos();
+        var obstacleState = level().getBlockState(obstaclePos);
+        var shape = obstacleState.getCollisionShape(level(), obstaclePos);
+        if (shape.isEmpty()) return false;
+        double topY = obstaclePos.getY() + shape.max(Direction.Axis.Y);
+        double rise = topY - getY();
+        // Vanilla step-height handles lower ledges. Jump only for an obstacle
+        // above that limit and no more than a single block above the feet.
+        if (rise <= 0.62D || rise > 1.08D) return false;
+
+        AABB landingBody = getBoundingBox()
+                .move(direction.scale(1.05D))
+                .move(0.0D, rise + 0.02D, 0.0D);
+        if (!level().noCollision(this, landingBody)) return false;
+
+        jumpFromGround();
+        lastObstacleJumpTick = tickCount;
+        brainAction.recordJump();
+        return true;
     }
 
     /**
