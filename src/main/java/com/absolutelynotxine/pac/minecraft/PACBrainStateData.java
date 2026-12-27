@@ -1,0 +1,229 @@
+package com.absolutelynotxine.pac.minecraft;
+
+import net.minecraft.nbt.CompoundTag;
+
+/**
+ * Versioned, per-entity storage for one PACBrain recurrent state.
+ *
+ * This is only the persistence boundary. It does not run inference or imply
+ * that the Forge sensory/action adapter is already connected.
+ */
+public final class PACBrainStateData {
+    public static final int STATE_SCHEMA_VERSION = 1;
+    public static final int OBSERVATION_SCHEMA_VERSION = 2;
+    public static final int HIDDEN_SIZE = 128;
+    public static final int MEMORY_SLOTS = 32;
+    private static final int MEMORY_VALUES = HIDDEN_SIZE * MEMORY_SLOTS;
+
+    private float[] selfState = new float[HIDDEN_SIZE];
+    private float[] worldState = new float[HIDDEN_SIZE];
+    private float[] recurrentState = new float[HIDDEN_SIZE];
+    private float[] memoryKeys = new float[MEMORY_VALUES];
+    private float[] memoryValues = new float[MEMORY_VALUES];
+    private byte[] memoryValid = new byte[MEMORY_SLOTS];
+    private int memoryCursor;
+    private boolean initialized;
+
+    public synchronized boolean isInitialized() {
+        return initialized;
+    }
+
+    public synchronized int memoryCursor() {
+        return memoryCursor;
+    }
+
+    public synchronized float[] selfState() {
+        return selfState.clone();
+    }
+
+    public synchronized float[] worldState() {
+        return worldState.clone();
+    }
+
+    public synchronized float[] recurrentState() {
+        return recurrentState.clone();
+    }
+
+    public synchronized float[] memoryKeys() {
+        return memoryKeys.clone();
+    }
+
+    public synchronized float[] memoryValues() {
+        return memoryValues.clone();
+    }
+
+    public synchronized byte[] memoryValid() {
+        return memoryValid.clone();
+    }
+
+    /**
+     * Replaces the state returned by one successful ONNX inference step.
+     * All tensors use batch size one and row-major [memorySlot, hidden] layout.
+     */
+    public synchronized void replace(
+            float[] nextSelfState,
+            float[] nextWorldState,
+            float[] nextRecurrentState,
+            float[] nextMemoryKeys,
+            float[] nextMemoryValues,
+            byte[] nextMemoryValid,
+            int nextMemoryCursor
+    ) {
+        requireLength("selfState", nextSelfState, HIDDEN_SIZE);
+        requireLength("worldState", nextWorldState, HIDDEN_SIZE);
+        requireLength("recurrentState", nextRecurrentState, HIDDEN_SIZE);
+        requireLength("memoryKeys", nextMemoryKeys, MEMORY_VALUES);
+        requireLength("memoryValues", nextMemoryValues, MEMORY_VALUES);
+        requireLength("memoryValid", nextMemoryValid, MEMORY_SLOTS);
+        requireFinite("selfState", nextSelfState);
+        requireFinite("worldState", nextWorldState);
+        requireFinite("recurrentState", nextRecurrentState);
+        requireFinite("memoryKeys", nextMemoryKeys);
+        requireFinite("memoryValues", nextMemoryValues);
+        requireMask(nextMemoryValid);
+        if (nextMemoryCursor < 0 || nextMemoryCursor >= MEMORY_SLOTS) {
+            throw new IllegalArgumentException("memory cursor is outside the ring");
+        }
+
+        selfState = nextSelfState.clone();
+        worldState = nextWorldState.clone();
+        recurrentState = nextRecurrentState.clone();
+        memoryKeys = nextMemoryKeys.clone();
+        memoryValues = nextMemoryValues.clone();
+        memoryValid = nextMemoryValid.clone();
+        memoryCursor = nextMemoryCursor;
+        initialized = true;
+    }
+
+    public synchronized CompoundTag save() {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("state_schema_version", STATE_SCHEMA_VERSION);
+        tag.putInt("observation_schema_version", OBSERVATION_SCHEMA_VERSION);
+        tag.putInt("hidden_size", HIDDEN_SIZE);
+        tag.putInt("memory_slots", MEMORY_SLOTS);
+        tag.putBoolean("initialized", initialized);
+        if (initialized) {
+            tag.putFloatArray("self_state", selfState);
+            tag.putFloatArray("world_state", worldState);
+            tag.putFloatArray("recurrent_state", recurrentState);
+            tag.putFloatArray("memory_keys", memoryKeys);
+            tag.putFloatArray("memory_values", memoryValues);
+            tag.putByteArray("memory_valid", memoryValid);
+            tag.putInt("memory_cursor", memoryCursor);
+        }
+        return tag;
+    }
+
+    /**
+     * Loads only a complete, finite state matching the exported model contract.
+     * Invalid or older state is discarded rather than partially restored.
+     *
+     * @return true when an empty or compatible state was loaded
+     */
+    public synchronized boolean load(CompoundTag tag) {
+        reset();
+        if (tag == null
+                || tag.getInt("state_schema_version") != STATE_SCHEMA_VERSION
+                || tag.getInt("observation_schema_version") != OBSERVATION_SCHEMA_VERSION
+                || tag.getInt("hidden_size") != HIDDEN_SIZE
+                || tag.getInt("memory_slots") != MEMORY_SLOTS) {
+            return false;
+        }
+        if (!tag.getBoolean("initialized")) {
+            return true;
+        }
+
+        float[] loadedSelf = tag.getFloatArray("self_state");
+        float[] loadedWorld = tag.getFloatArray("world_state");
+        float[] loadedRecurrent = tag.getFloatArray("recurrent_state");
+        float[] loadedKeys = tag.getFloatArray("memory_keys");
+        float[] loadedValues = tag.getFloatArray("memory_values");
+        byte[] loadedValid = tag.getByteArray("memory_valid");
+        int loadedCursor = tag.getInt("memory_cursor");
+
+        if (!hasLength(loadedSelf, HIDDEN_SIZE)
+                || !hasLength(loadedWorld, HIDDEN_SIZE)
+                || !hasLength(loadedRecurrent, HIDDEN_SIZE)
+                || !hasLength(loadedKeys, MEMORY_VALUES)
+                || !hasLength(loadedValues, MEMORY_VALUES)
+                || !hasLength(loadedValid, MEMORY_SLOTS)
+                || !areFinite(loadedSelf)
+                || !areFinite(loadedWorld)
+                || !areFinite(loadedRecurrent)
+                || !areFinite(loadedKeys)
+                || !areFinite(loadedValues)
+                || !isValidMask(loadedValid)
+                || loadedCursor < 0 || loadedCursor >= MEMORY_SLOTS) {
+            return false;
+        }
+
+        selfState = loadedSelf;
+        worldState = loadedWorld;
+        recurrentState = loadedRecurrent;
+        memoryKeys = loadedKeys;
+        memoryValues = loadedValues;
+        memoryValid = loadedValid;
+        memoryCursor = loadedCursor;
+        initialized = true;
+        return true;
+    }
+
+    private void reset() {
+        selfState = new float[HIDDEN_SIZE];
+        worldState = new float[HIDDEN_SIZE];
+        recurrentState = new float[HIDDEN_SIZE];
+        memoryKeys = new float[MEMORY_VALUES];
+        memoryValues = new float[MEMORY_VALUES];
+        memoryValid = new byte[MEMORY_SLOTS];
+        memoryCursor = 0;
+        initialized = false;
+    }
+
+    private static void requireLength(String name, float[] values, int expected) {
+        if (!hasLength(values, expected)) {
+            throw new IllegalArgumentException(name + " must contain " + expected + " values");
+        }
+    }
+
+    private static void requireLength(String name, byte[] values, int expected) {
+        if (!hasLength(values, expected)) {
+            throw new IllegalArgumentException(name + " must contain " + expected + " values");
+        }
+    }
+
+    private static boolean hasLength(float[] values, int expected) {
+        return values != null && values.length == expected;
+    }
+
+    private static boolean hasLength(byte[] values, int expected) {
+        return values != null && values.length == expected;
+    }
+
+    private static void requireFinite(String name, float[] values) {
+        if (!areFinite(values)) {
+            throw new IllegalArgumentException(name + " must contain only finite values");
+        }
+    }
+
+    private static boolean areFinite(float[] values) {
+        if (values == null) return false;
+        for (float value : values) {
+            if (!Float.isFinite(value)) return false;
+        }
+        return true;
+    }
+
+    private static void requireMask(byte[] values) {
+        if (!isValidMask(values)) {
+            throw new IllegalArgumentException("memoryValid entries must be zero or one");
+        }
+    }
+
+    private static boolean isValidMask(byte[] values) {
+        if (values == null) return false;
+        for (byte value : values) {
+            if (value != 0 && value != 1) return false;
+        }
+        return true;
+    }
+}
