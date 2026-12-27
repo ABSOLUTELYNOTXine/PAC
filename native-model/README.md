@@ -44,9 +44,9 @@ The PAC Native Model GitHub Actions workflow runs tests, generates sandbox exper
 
 Run:
 
-    PYTHONPATH=src python -m pac_rpcm.lab --checkpoint artifacts/rpcm_checkpoint.pt --output data/human_demo.npz
+    PYTHONPATH=src python -m pac_rpcm.lab --checkpoint artifacts/rpcm_checkpoint.pt --output datasets/human_demo.npz
 
-The console lets a human direct the simulated body through observed movement, turning, mining and block placement. When a checkpoint is supplied, it also reports the model's prediction error and salience after each action. The resulting trajectory can be used as additional training experience.
+The console lets a human direct the simulated body through observed movement, turning, mining and block placement. When a checkpoint is supplied, it also reports the model's prediction error and salience after each action. The resulting trajectory can be committed under native-model/datasets/ and selected in the manual GitHub Actions workflow using its repository-relative dataset path. The workflow validates that the path stays inside native-model/datasets/ before training.
 
 This is not natural-language conversation. RPCM has no tokenizer, semantic language encoder or text-generation head. Commands are a structured way to demonstrate sensorimotor experience, not a pretend chatbot.
 

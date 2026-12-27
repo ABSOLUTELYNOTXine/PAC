@@ -163,7 +163,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Interact with PAC through a structured voxel-world demonstration")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--checkpoint", type=Path, default=None)
-    parser.add_argument("--output", type=Path, default=Path("data/human_demo.npz"))
+    parser.add_argument("--output", type=Path, default=Path("datasets/human_demo.npz"))
     args = parser.parse_args(argv)
     return run_lab(args.seed, args.checkpoint, args.output)
 

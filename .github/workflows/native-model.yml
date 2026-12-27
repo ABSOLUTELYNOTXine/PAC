@@ -32,6 +32,11 @@ on:
         required: false
         default: ""
         type: string
+      dataset_path:
+        description: "Optional repository-relative NPZ path inside native-model/datasets/"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -64,14 +69,27 @@ jobs:
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: native-model/resume
-      - name: Generate fresh sandbox experience
+      - name: Generate sandbox experience or use a committed demonstration dataset
         working-directory: native-model
         env:
           EPISODES: ${{ inputs.episodes || '48' }}
           STEPS: ${{ inputs.steps || '64' }}
+          DATASET_PATH: ${{ inputs.dataset_path || '' }}
         run: |
           mkdir -p artifacts
-          PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/sandbox_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 23
+          if [ -n "$DATASET_PATH" ]; then
+            case "$DATASET_PATH" in
+              native-model/datasets/*.npz) ;;
+              *) echo "dataset_path must point inside native-model/datasets/ and end in .npz"; exit 1 ;;
+            esac
+            if [ ! -f "$GITHUB_WORKSPACE/$DATASET_PATH" ]; then
+              echo "Requested demonstration dataset does not exist: $DATASET_PATH"
+              exit 1
+            fi
+            cp "$GITHUB_WORKSPACE/$DATASET_PATH" artifacts/sandbox_experience.npz
+          else
+            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/sandbox_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 23
+          fi
       - name: Train or resume RPCM
         working-directory: native-model
         env:
