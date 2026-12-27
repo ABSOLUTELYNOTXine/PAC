@@ -113,50 +113,49 @@ public final class PACLimboArchitecture {
     }
 
     private static boolean isWhiteConcreteStrand(int x, int y, int z) {
-        return waveAlongX(x, y, z, -23.0D, 0.4D)
-                || waveAlongX(x, y, z, 21.0D, 2.2D)
-                || waveAlongZ(x, y, z, -26.0D, 1.4D)
-                || waveAlongZ(x, y, z, 25.0D, 3.0D)
+        return waveAlongX(x, y, z, -19.0D, 0.4D)
+                || waveAlongZ(x, y, z, 18.0D, 1.4D)
                 || diagonalWave(x, y, z);
     }
 
-    /** East-west strand. One block thick, with two different spatial frequencies. */
+    /**
+     * Thin east-west strand with tighter horizontal bends. The strands float
+     * above the walking corridor instead of intersecting a subject's body.
+     */
     private static boolean waveAlongX(int x, int y, int z, double offset, double phase) {
         double centreZ = offset
-                + 8.0D * Math.sin(x * 0.043D + phase)
-                + 2.4D * Math.sin(x * 0.137D + phase * 1.7D);
-        double centreY = 73.0D
-                + 2.8D * Math.sin(x * 0.061D + phase * 0.7D)
-                + 1.1D * Math.sin(x * 0.173D + phase);
-        centreY = Math.max(FLOOR_Y + 1.0D, centreY);
-        return Math.abs(z - centreZ) <= 0.58D
-                && Math.abs(y - centreY) <= 0.72D;
+                + 4.8D * Math.sin(x * 0.072D + phase)
+                + 1.4D * Math.sin(x * 0.217D + phase * 1.7D);
+        double centreY = 82.0D
+                + 3.1D * Math.sin(x * 0.068D + phase * 0.7D)
+                + 0.8D * Math.sin(x * 0.201D + phase);
+        return Math.abs(z - centreZ) <= 0.45D
+                && Math.abs(y - centreY) <= 0.55D;
     }
 
-    /** North-south strand with independent curvature and height changes. */
+    /** North-south strand with a distinct, more tightly undulating path. */
     private static boolean waveAlongZ(int x, int y, int z, double offset, double phase) {
         double centreX = offset
-                + 7.4D * Math.sin(z * 0.047D + phase)
-                + 2.1D * Math.sin(z * 0.149D + phase * 1.6D);
-        double centreY = 73.5D
-                + 2.5D * Math.sin(z * 0.057D + phase * 0.8D)
-                + 1.0D * Math.cos(z * 0.181D + phase);
-        centreY = Math.max(FLOOR_Y + 1.0D, centreY);
-        return Math.abs(x - centreX) <= 0.58D
-                && Math.abs(y - centreY) <= 0.72D;
+                + 4.4D * Math.sin(z * 0.076D + phase)
+                + 1.3D * Math.sin(z * 0.229D + phase * 1.6D);
+        double centreY = 82.5D
+                + 3.0D * Math.sin(z * 0.071D + phase * 0.8D)
+                + 0.8D * Math.cos(z * 0.213D + phase);
+        return Math.abs(x - centreX) <= 0.45D
+                && Math.abs(y - centreY) <= 0.55D;
     }
 
-    /** A thinner diagonal connector gives the continuous strands occasional crossings. */
+    /** A narrow diagonal connector adds occasional crossings between the strands. */
     private static boolean diagonalWave(int x, int y, int z) {
         double along = (x + z) * 0.70710678118D;
         double across = (x - z) * 0.70710678118D;
-        double centreAcross = 4.0D
-                + 5.5D * Math.sin(along * 0.035D + 1.1D)
-                + 1.8D * Math.sin(along * 0.119D + 0.4D);
-        double centreY = Math.max(FLOOR_Y + 1.0D,
-                74.0D + 2.2D * Math.sin(along * 0.052D + 2.0D)
-                        + 0.9D * Math.sin(along * 0.163D + 0.7D));
-        return Math.abs(across - centreAcross) <= 0.58D
-                && Math.abs(y - centreY) <= 0.72D;
+        double centreAcross = 3.0D
+                + 4.1D * Math.sin(along * 0.061D + 1.1D)
+                + 1.2D * Math.sin(along * 0.205D + 0.4D);
+        double centreY = 82.0D
+                + 2.8D * Math.sin(along * 0.074D + 2.0D)
+                + 0.7D * Math.sin(along * 0.222D + 0.7D);
+        return Math.abs(across - centreAcross) <= 0.45D
+                && Math.abs(y - centreY) <= 0.55D;
     }
 }
