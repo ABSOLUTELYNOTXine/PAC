@@ -12,6 +12,11 @@ public final class LocalSpeech {
 
     private LocalSpeech() { }
 
+    /** Pure recipient rule, separately testable from the Minecraft server adapter. */
+    public static boolean canHear(double distanceSquared, boolean canSeeSky) {
+        return canSeeSky && distanceSquared >= 0.0D && distanceSquared <= RADIUS_SQUARED;
+    }
+
     /**
      * Delivers only to players in the same level, within 50 blocks, who can
      * see the sky from their current block position. Underground listeners
@@ -24,8 +29,9 @@ public final class LocalSpeech {
         Component line = Component.literal("<" + speakerLabel + "> ").append(utterance);
         int delivered = 0;
         for (ServerPlayer player : sourceLevel.players()) {
-            if (player.position().distanceToSqr(speakerPosition) > RADIUS_SQUARED) continue;
-            if (!sourceLevel.canSeeSky(player.blockPosition())) continue;
+            double distanceSquared = player.position().distanceToSqr(speakerPosition);
+            boolean openAir = sourceLevel.canSeeSky(player.blockPosition());
+            if (!canHear(distanceSquared, openAir)) continue;
             player.sendSystemMessage(line);
             delivered++;
         }
