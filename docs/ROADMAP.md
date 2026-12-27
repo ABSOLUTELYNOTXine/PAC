@@ -42,7 +42,9 @@
 - [x] Export a versioned ONNX inference package with manifest and PyTorch/ONNX Runtime parity checks
 - [x] Add versioned per-subject recurrent/associative state storage to entity NBT
 - [x] Add optional asynchronous ONNX Runtime loading, strict tensor-contract validation and per-subject inference gating
-- [ ] Implement and verify a matching Minecraft sensory/action adapter
+- [x] Implement the first server-side Minecraft 128-feature observation adapter from own-body state, 15 visual rays and central reticle
+- [ ] Implement and verify the matching 12-feature motor/action encoder
+- [ ] Replace fixed hunger and selected-slot placeholders with real body state or a revised training schema
 - [ ] Integrate persistent per-subject PACBrain state into live decisions
 - [ ] Build goal-conditioned action selection from predicted outcomes
 
