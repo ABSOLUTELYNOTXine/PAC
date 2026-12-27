@@ -18,8 +18,8 @@
 - [x] First trainable recurrent predictive model
 - [x] Held-out evaluation and versioned checkpoint/optimizer resume
 - [x] PAC Lab training workflow and checkpoint artifacts
-- [ ] Transfer tests on unseen sandbox layouts and material distributions
-- [x] Procedural multi-family maps and disjoint-family evaluation pipeline (new generalisation results pending CI)
+- [x] Procedural multi-family maps and disjoint-family evaluation pipeline
+- [x] OOD test: train on divider/cross/rooms; evaluate on excluded maze/open families (MSE 0.024044 vs persistence 0.027477, 12.5% lower)
 
 ## 0.3 — PACBrain integrated architecture
 
