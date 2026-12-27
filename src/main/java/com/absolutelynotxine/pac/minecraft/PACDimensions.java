@@ -8,6 +8,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.UUID;
 import net.minecraft.world.level.portal.PortalInfo;
 import net.minecraftforge.common.util.ITeleporter;
 
@@ -16,6 +18,21 @@ public final class PACDimensions {
             Registries.DIMENSION, new ResourceLocation(PACMod.MOD_ID, "limbo"));
 
     private PACDimensions() {
+    }
+
+    /**
+     * Stable arrival position inside the clear centre pad. The floor surface is
+     * at Y=70, so entity feet must be at Y=71 rather than intersecting the block.
+     */
+    public static Vec3 limboArrivalPosition(UUID entityId) {
+        int hash = entityId == null ? 0 : entityId.hashCode();
+        int x = Math.floorMod(hash, 11) - 5;
+        int z = Math.floorMod(Integer.rotateLeft(hash, 13), 11) - 5;
+        if (!PACLimboArchitecture.isArrivalPad(x, z)) {
+            x = 0;
+            z = 0;
+        }
+        return new Vec3(x + 0.5D, PACLimboArchitecture.FLOOR_Y + 1.0D, z + 0.5D);
     }
 
     /**
@@ -28,6 +45,7 @@ public final class PACDimensions {
         }
 
         boolean wasInvulnerable = subject.isInvulnerable();
+        Vec3 arrival = limboArrivalPosition(subject.getUUID());
         subject.getPersistentData().putBoolean("pac_terminal_death", true);
         subject.getPersistentData().putBoolean("pac_limbo_resident", true);
         subject.setInvulnerable(true);
@@ -43,7 +61,7 @@ public final class PACDimensions {
                     java.util.function.Function<ServerLevel, PortalInfo> defaultPortalInfo
             ) {
                 return new PortalInfo(
-                        new Vec3(0.5D, 2.0D, 0.5D),
+                        arrival,
                         Vec3.ZERO,
                         entity.getYRot(),
                         entity.getXRot()
@@ -65,7 +83,7 @@ public final class PACDimensions {
         transferred.setNoGravity(false);
         transferred.setSilent(false);
         transferred.setDeltaMovement(Vec3.ZERO);
-        transferred.teleportTo(0.5D, 2.0D, 0.5D);
+        transferred.teleportTo(arrival.x, arrival.y, arrival.z);
         return true;
     }
 }

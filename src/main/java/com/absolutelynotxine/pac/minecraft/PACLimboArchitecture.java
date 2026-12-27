@@ -10,14 +10,16 @@ import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
- * Deterministic organic Limbo formation. The open surface stays white concrete;
- * irregular earth-like strands rise from it as curved, branching cave forms.
- * Existing chunks containing the former quartz/glass ceilings are migrated once.
+ * Infinite Limbo terrain. The world has a 70-block bedrock foundation, one
+ * white-concrete surface layer, and thin, globally continuous white-concrete
+ * strands. Every chunk derives its geometry from absolute world coordinates,
+ * so neighbouring chunks join without seams and there are no border walls.
  */
 public final class PACLimboArchitecture {
-    private static final int MIN_BLOCK = -64;
-    private static final int MAX_BLOCK = 63;
-    private static final int MAX_BUILD_HEIGHT = 16;
+    public static final int FLOOR_Y = 70;
+    public static final int ARRIVAL_CLEAR_RADIUS = 8;
+    private static final int STRAND_TOP_Y = 88;
+    private static final int LEGACY_CLEAR_TOP_Y = 96;
 
     @SubscribeEvent
     public void onChunkLoad(ChunkEvent.Load event) {
@@ -30,30 +32,38 @@ public final class PACLimboArchitecture {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
-        if (minX > MAX_BLOCK || minX + 15 < MIN_BLOCK
-                || minZ > MAX_BLOCK || minZ + 15 < MIN_BLOCK) {
-            return;
-        }
 
-        boolean migration = !event.isNewChunk() && containsLegacyCeiling(chunk, minX, minZ);
-        if (!event.isNewChunk() && !migration) {
+        boolean legacyChunk = !event.isNewChunk() && hasLegacyFloor(chunk, minX, minZ);
+        if (!event.isNewChunk() && !legacyChunk) {
             return;
         }
 
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         for (int localX = 0; localX < 16; localX++) {
             int x = minX + localX;
-            if (x < MIN_BLOCK || x > MAX_BLOCK) continue;
             for (int localZ = 0; localZ < 16; localZ++) {
                 int z = minZ + localZ;
-                if (z < MIN_BLOCK || z > MAX_BLOCK) continue;
-                for (int y = 1; y <= MAX_BUILD_HEIGHT; y++) {
+
+                // Rebase legacy chunks and explicitly enforce the new vertical contract.
+                for (int y = 0; y < FLOOR_Y; y++) {
                     mutable.set(x, y, z);
-                    if (migration && isLegacyArchitectureBlock(chunk.getBlockState(mutable))) {
+                    chunk.setBlockState(mutable, Blocks.BEDROCK.defaultBlockState(), false);
+                }
+                mutable.set(x, FLOOR_Y, z);
+                chunk.setBlockState(mutable, Blocks.WHITE_CONCRETE.defaultBlockState(), false);
+
+                if (legacyChunk) {
+                    // Remove old low-altitude dirt strands, walls and obsolete decorations.
+                    for (int y = FLOOR_Y + 1; y <= LEGACY_CLEAR_TOP_Y; y++) {
+                        mutable.set(x, y, z);
                         chunk.setBlockState(mutable, Blocks.AIR.defaultBlockState(), false);
                     }
+                }
+
+                for (int y = FLOOR_Y + 1; y <= STRAND_TOP_Y; y++) {
                     BlockState state = blockAt(x, y, z);
                     if (state != null) {
+                        mutable.set(x, y, z);
                         chunk.setBlockState(mutable, state, false);
                     }
                 }
@@ -62,142 +72,90 @@ public final class PACLimboArchitecture {
         chunk.setUnsaved(true);
     }
 
-    private static boolean containsLegacyCeiling(ChunkAccess chunk, int minX, int minZ) {
-        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
-        for (int localX = 0; localX < 16; localX++) {
-            int x = minX + localX;
-            if (x < MIN_BLOCK || x > MAX_BLOCK) continue;
-            for (int localZ = 0; localZ < 16; localZ++) {
-                int z = minZ + localZ;
-                if (z < MIN_BLOCK || z > MAX_BLOCK) continue;
-                for (int y = 8; y <= 13; y++) {
-                    mutable.set(x, y, z);
-                    BlockState state = chunk.getBlockState(mutable);
-                    if (state.is(Blocks.SMOOTH_QUARTZ) || state.is(Blocks.SEA_LANTERN)
-                            || state.is(Blocks.LIGHT_GRAY_STAINED_GLASS)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean isLegacyArchitectureBlock(BlockState state) {
-        return state.is(Blocks.BARRIER)
-                || state.is(Blocks.LIGHT_GRAY_CONCRETE)
-                || state.is(Blocks.GRAY_CONCRETE)
-                || state.is(Blocks.LIGHT_GRAY_STAINED_GLASS)
-                || state.is(Blocks.SMOOTH_QUARTZ)
-                || state.is(Blocks.SEA_LANTERN);
+    private static boolean hasLegacyFloor(ChunkAccess chunk, int minX, int minZ) {
+        BlockPos centre = new BlockPos(minX + 8, 1, minZ + 8);
+        BlockPos newFloor = new BlockPos(minX + 8, FLOOR_Y, minZ + 8);
+        return chunk.getBlockState(centre).is(Blocks.WHITE_CONCRETE)
+                && !chunk.getBlockState(newFloor).is(Blocks.WHITE_CONCRETE);
     }
 
     public enum BlockKind {
         UNCHANGED,
-        BARRIER,
-        WHITE_CONCRETE,
-        ROOTED_DIRT,
-        DIRT,
-        COARSE_DIRT,
-        GRAVEL,
-        STONE
+        BEDROCK,
+        WHITE_CONCRETE
     }
 
     /**
-     * Pure deterministic layout query. It can be tested without bootstrapping
-     * Minecraft's block registry or loading a dimension.
+     * Pure, deterministic layout function for tests and chunk decoration.
+     * There is intentionally no finite X/Z playable region.
      */
     public static BlockKind blockKindAt(int x, int y, int z) {
-        if (x < MIN_BLOCK || x > MAX_BLOCK || z < MIN_BLOCK || z > MAX_BLOCK) {
-            return BlockKind.UNCHANGED;
-        }
-        if (isOuterBarrier(x, z)) return BlockKind.BARRIER;
-        if (y == 1) return BlockKind.WHITE_CONCRETE;
-        if (y < 2 || y > MAX_BUILD_HEIGHT) return BlockKind.UNCHANGED;
-
-        double score = Math.min(
-                Math.min(distanceAlongX(x, y, z), distanceAlongZ(x, y, z)),
-                Math.min(distanceBranchAlongX(x, y, z), distanceBranchAlongZ(x, y, z))
-        );
-        double roughness = 0.09D * Math.sin(x * 0.31D + z * 0.27D + y * 0.43D)
-                + 0.055D * Math.sin(x * 0.13D - z * 0.17D + y * 0.19D);
-        double surface = 1.0D + roughness;
-        if (score > surface) return BlockKind.UNCHANGED;
-
-        int texture = Math.floorMod(x * 31 + y * 17 + z * 13, 29);
-        if (score < 0.24D) return texture == 0 ? BlockKind.STONE : BlockKind.ROOTED_DIRT;
-        if (score < 0.52D) return texture < 3 ? BlockKind.ROOTED_DIRT : BlockKind.DIRT;
-        if (score < 0.80D) return texture < 5 ? BlockKind.STONE : BlockKind.COARSE_DIRT;
-        return texture < 9 ? BlockKind.GRAVEL : BlockKind.DIRT;
+        if (y < 0 || y > STRAND_TOP_Y) return BlockKind.UNCHANGED;
+        if (y < FLOOR_Y) return BlockKind.BEDROCK;
+        if (y == FLOOR_Y) return BlockKind.WHITE_CONCRETE;
+        if (isArrivalPad(x, z)) return BlockKind.UNCHANGED;
+        return isWhiteConcreteStrand(x, y, z)
+                ? BlockKind.WHITE_CONCRETE : BlockKind.UNCHANGED;
     }
 
-    /** Maps the pure layout result to actual registered Minecraft block states. */
     public static BlockState blockAt(int x, int y, int z) {
         return switch (blockKindAt(x, y, z)) {
             case UNCHANGED -> null;
-            case BARRIER -> Blocks.BARRIER.defaultBlockState();
+            case BEDROCK -> Blocks.BEDROCK.defaultBlockState();
             case WHITE_CONCRETE -> Blocks.WHITE_CONCRETE.defaultBlockState();
-            case ROOTED_DIRT -> Blocks.ROOTED_DIRT.defaultBlockState();
-            case DIRT -> Blocks.DIRT.defaultBlockState();
-            case COARSE_DIRT -> Blocks.COARSE_DIRT.defaultBlockState();
-            case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
-            case STONE -> Blocks.STONE.defaultBlockState();
         };
     }
 
-    public static boolean isInsidePlayableBounds(int x, int z) {
-        return x >= MIN_BLOCK && x <= MAX_BLOCK && z >= MIN_BLOCK && z <= MAX_BLOCK;
+    /** The central arrival pad stays clear above the continuous concrete floor. */
+    public static boolean isArrivalPad(int x, int z) {
+        return x * x + z * z <= ARRIVAL_CLEAR_RADIUS * ARRIVAL_CLEAR_RADIUS;
     }
 
-    private static boolean isOuterBarrier(int x, int z) {
-        return x == MIN_BLOCK || x == MAX_BLOCK || z == MIN_BLOCK || z == MAX_BLOCK;
+    private static boolean isWhiteConcreteStrand(int x, int y, int z) {
+        return waveAlongX(x, y, z, -23.0D, 0.4D)
+                || waveAlongX(x, y, z, 21.0D, 2.2D)
+                || waveAlongZ(x, y, z, -26.0D, 1.4D)
+                || waveAlongZ(x, y, z, 25.0D, 3.0D)
+                || diagonalWave(x, y, z);
     }
 
-    /** A long, rising and falling strand running roughly east-west. */
-    private static double distanceAlongX(double x, double y, double z) {
-        double progress = (x + 64.0D) / 128.0D;
-        double centreZ = 11.0D * Math.sin(x * 0.067D)
-                + 3.1D * Math.sin(x * 0.19D + 0.55D);
-        double centreY = 2.45D + 5.0D * Math.sin(Math.PI * progress)
-                + 0.55D * Math.sin(x * 0.16D);
-        double radiusZ = 1.55D + 0.24D * Math.sin(x * 0.11D);
-        double radiusY = 1.42D + 0.20D * Math.cos(x * 0.14D);
-        return square((z - centreZ) / radiusZ) + square((y - centreY) / radiusY);
+    /** East-west strand. One block thick, with two different spatial frequencies. */
+    private static boolean waveAlongX(int x, int y, int z, double offset, double phase) {
+        double centreZ = offset
+                + 8.0D * Math.sin(x * 0.043D + phase)
+                + 2.4D * Math.sin(x * 0.137D + phase * 1.7D);
+        double centreY = 73.0D
+                + 2.8D * Math.sin(x * 0.061D + phase * 0.7D)
+                + 1.1D * Math.sin(x * 0.173D + phase);
+        centreY = Math.max(FLOOR_Y + 1.0D, centreY);
+        return Math.abs(z - centreZ) <= 0.58D
+                && Math.abs(y - centreY) <= 0.72D;
     }
 
-    /** A crossing strand with a separate vertical profile and phase. */
-    private static double distanceAlongZ(double x, double y, double z) {
-        double progress = (z + 64.0D) / 128.0D;
-        double centreX = -9.0D + 12.0D * Math.sin(z * 0.061D + 1.15D)
-                + 2.4D * Math.sin(z * 0.18D + 0.7D);
-        double centreY = 2.55D + 4.25D * Math.sin(Math.PI * progress)
-                + 0.48D * Math.cos(z * 0.15D);
-        double radiusX = 1.58D + 0.22D * Math.cos(z * 0.13D);
-        double radiusY = 1.38D + 0.22D * Math.sin(z * 0.12D);
-        return square((x - centreX) / radiusX) + square((y - centreY) / radiusY);
+    /** North-south strand with independent curvature and height changes. */
+    private static boolean waveAlongZ(int x, int y, int z, double offset, double phase) {
+        double centreX = offset
+                + 7.4D * Math.sin(z * 0.047D + phase)
+                + 2.1D * Math.sin(z * 0.149D + phase * 1.6D);
+        double centreY = 73.5D
+                + 2.5D * Math.sin(z * 0.057D + phase * 0.8D)
+                + 1.0D * Math.cos(z * 0.181D + phase);
+        centreY = Math.max(FLOOR_Y + 1.0D, centreY);
+        return Math.abs(x - centreX) <= 0.58D
+                && Math.abs(y - centreY) <= 0.72D;
     }
 
-    /** Shorter branch that joins the main structure from its northern side. */
-    private static double distanceBranchAlongX(double x, double y, double z) {
-        if (x < -43.0D || x > 43.0D) return Double.POSITIVE_INFINITY;
-        double progress = (x + 43.0D) / 86.0D;
-        double centreZ = -25.0D + 5.0D * Math.sin(x * 0.083D + 0.3D);
-        double centreY = 2.25D + 2.8D * Math.sin(Math.PI * progress)
-                + 0.28D * Math.sin(x * 0.20D);
-        return square((z - centreZ) / 1.42D) + square((y - centreY) / 1.32D);
-    }
-
-    /** Shorter branch that joins the main structure from its eastern side. */
-    private static double distanceBranchAlongZ(double x, double y, double z) {
-        if (z < -41.0D || z > 42.0D) return Double.POSITIVE_INFINITY;
-        double progress = (z + 41.0D) / 83.0D;
-        double centreX = 27.0D + 4.7D * Math.sin(z * 0.079D + 0.45D);
-        double centreY = 2.20D + 3.2D * Math.sin(Math.PI * progress)
-                + 0.30D * Math.cos(z * 0.18D);
-        return square((x - centreX) / 1.48D) + square((y - centreY) / 1.34D);
-    }
-
-    private static double square(double value) {
-        return value * value;
+    /** A thinner diagonal connector gives the continuous strands occasional crossings. */
+    private static boolean diagonalWave(int x, int y, int z) {
+        double along = (x + z) * 0.70710678118D;
+        double across = (x - z) * 0.70710678118D;
+        double centreAcross = 4.0D
+                + 5.5D * Math.sin(along * 0.035D + 1.1D)
+                + 1.8D * Math.sin(along * 0.119D + 0.4D);
+        double centreY = Math.max(FLOOR_Y + 1.0D,
+                74.0D + 2.2D * Math.sin(along * 0.052D + 2.0D)
+                        + 0.9D * Math.sin(along * 0.163D + 0.7D));
+        return Math.abs(across - centreAcross) <= 0.58D
+                && Math.abs(y - centreY) <= 0.72D;
     }
 }

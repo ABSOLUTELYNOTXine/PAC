@@ -36,7 +36,7 @@ public final class PACBehaviorController {
     private static final int CONTROL_TRIAL_ONE_IN = 8;
     private static final int CONTROL_TRIAL_TICKS = 40;
     private static final int MAX_EXPLORE_TICKS = 220;
-    private static final int MAX_SOCIAL_TICKS = 400;
+    private static final int MAX_SOCIAL_TICKS = 160;
     private static final int STUCK_TICKS = 80;
     private static final double EXPLORE_SPEED = 0.72D;
     private static final double SOCIAL_SPEED = 0.78D;
@@ -186,16 +186,10 @@ public final class PACBehaviorController {
                         continue;
                     }
 
-                    String surfaceContext = groundContext(supportState);
-                    subject.rememberVisibleSurface(support, surfaceContext);
+                    subject.rememberVisibleSurface(support, groundContext(supportState));
                     if (seen.add(support.asLong())) {
-                        double visibleDistance = Math.sqrt(subject.distanceToSqr(targetPoint));
-                        String distanceBand = visibleDistance < 7.0D ? "near" : "far";
-                        String bearingBand = Math.abs(yawOffset) <= 18.0D ? "forward" : "peripheral";
-                        String actionContext = surfaceContext + "|range_" + distanceBand
-                                + "|bearing_" + bearingBand;
                         candidates.add(new VisibleGround(
-                                feet.immutable(), targetPoint, actionContext
+                                feet.immutable(), targetPoint, groundContext(supportState)
                         ));
                     }
                 }

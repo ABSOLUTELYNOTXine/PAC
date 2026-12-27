@@ -66,8 +66,10 @@
 ## 0.4 — Player-equivalent subject body
 
 - [x] Temporary vanilla wide-player model renderer with player-height scaling
+- [x] Raise locomotion speed to a visible humanoid baseline and animate the gait from actual horizontal movement
 - [ ] Individual persistent skins and appearance variation
-- [ ] Player-equivalent inventory, equipment, health and food state
+- [ ] Persistent player-like inventory, item pickup and equipment slots
+- [ ] Item transfer between subjects and player
 - [ ] Real crafting/mining/placing with human-paced action duration
 - [ ] Strict shared sensory/action adapter and central-reticle action validation
 - [ ] No unseen-world leakage to cognitive state or target selection
@@ -77,6 +79,8 @@
 
 - [x] Individual social-contact records and relationship estimates
 - [x] Speaker-specific autobiographical recall for earlier chat messages
+- [ ] Perceive nearby PAC subjects as individuals, not just players
+- [ ] Enable subject-to-subject conversation and socially grounded message exchange
 - [ ] Represent other subjects and players through persistent, changing models
 - [ ] Learn social expectations from witnessed interactions and their outcomes
 - [ ] PAC-native language encoder and decoder

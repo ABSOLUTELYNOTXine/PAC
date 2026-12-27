@@ -1,78 +1,84 @@
 package com.absolutelynotxine.pac.minecraft;
 
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class PACLimboArchitectureTest {
     @Test
-    void layoutIsFiniteAndUsesAnInvisiblePlayableBoundary() {
-        assertTrue(PACLimboArchitecture.isInsidePlayableBounds(-64, 0));
-        assertTrue(PACLimboArchitecture.isInsidePlayableBounds(63, 63));
-        assertFalse(PACLimboArchitecture.isInsidePlayableBounds(64, 0));
-        assertFalse(PACLimboArchitecture.isInsidePlayableBounds(0, -65));
-
-        assertEquals(PACLimboArchitecture.BlockKind.BARRIER,
-                PACLimboArchitecture.blockKindAt(-64, 4, 0));
-        assertEquals(PACLimboArchitecture.BlockKind.WHITE_CONCRETE,
-                PACLimboArchitecture.blockKindAt(-63, 1, 0));
-        assertEquals(PACLimboArchitecture.BlockKind.UNCHANGED,
-                PACLimboArchitecture.blockKindAt(0, 40, 0));
-    }
-
-    @Test
-    void whiteSurfaceIsContinuousAndTheSkyIsNotFilledByArchitecture() {
-        for (int x = -63; x <= 62; x += 7) {
-            for (int z = -63; z <= 62; z += 7) {
+    void foundationIsBedrockThroughY69AndWhiteConcreteAtY70() {
+        for (int x : new int[]{-2048, -64, 0, 63, 2048}) {
+            for (int z : new int[]{-2048, -64, 0, 63, 2048}) {
+                for (int y = 0; y < PACLimboArchitecture.FLOOR_Y; y++) {
+                    assertEquals(PACLimboArchitecture.BlockKind.BEDROCK,
+                            PACLimboArchitecture.blockKindAt(x, y, z));
+                }
                 assertEquals(PACLimboArchitecture.BlockKind.WHITE_CONCRETE,
-                        PACLimboArchitecture.blockKindAt(x, 1, z));
+                        PACLimboArchitecture.blockKindAt(x, 70, z));
             }
         }
-        assertEquals(PACLimboArchitecture.BlockKind.UNCHANGED,
-                PACLimboArchitecture.blockKindAt(0, 40, 0));
-        assertEquals(PACLimboArchitecture.BlockKind.UNCHANGED,
-                PACLimboArchitecture.blockKindAt(0, 80, 0));
     }
 
     @Test
-    void organicStrandsArePresentAndDeterministic() {
-        int organicBlocks = 0;
-        for (int x = -63; x <= 62; x++) {
-            for (int z = -63; z <= 62; z++) {
-                for (int y = 2; y <= 16; y++) {
-                    PACLimboArchitecture.BlockKind kind =
-                            PACLimboArchitecture.blockKindAt(x, y, z);
-                    if (kind == PACLimboArchitecture.BlockKind.ROOTED_DIRT
-                            || kind == PACLimboArchitecture.BlockKind.DIRT
-                            || kind == PACLimboArchitecture.BlockKind.COARSE_DIRT
-                            || kind == PACLimboArchitecture.BlockKind.GRAVEL
-                            || kind == PACLimboArchitecture.BlockKind.STONE) {
-                        organicBlocks++;
+    void thereAreNoFiniteBordersAndTheArrivalPadIsClear() {
+        for (int coordinate : new int[]{-1_000_000, -64, 0, 63, 1_000_000}) {
+            assertEquals(PACLimboArchitecture.BlockKind.WHITE_CONCRETE,
+                    PACLimboArchitecture.blockKindAt(coordinate, 70, 0));
+        }
+
+        for (int x = -PACLimboArchitecture.ARRIVAL_CLEAR_RADIUS;
+             x <= PACLimboArchitecture.ARRIVAL_CLEAR_RADIUS; x++) {
+            for (int z = -PACLimboArchitecture.ARRIVAL_CLEAR_RADIUS;
+                 z <= PACLimboArchitecture.ARRIVAL_CLEAR_RADIUS; z++) {
+                if (PACLimboArchitecture.isArrivalPad(x, z)) {
+                    for (int y = 71; y <= 88; y++) {
+                        assertEquals(PACLimboArchitecture.BlockKind.UNCHANGED,
+                                PACLimboArchitecture.blockKindAt(x, y, z));
                     }
-                    assertEquals(kind, PACLimboArchitecture.blockKindAt(x, y, z));
                 }
             }
         }
-        assertTrue(organicBlocks > 1500, "Limbo should contain substantial organic structures");
     }
 
     @Test
-    void generatedStructuresUseOnlyTheOrganicPalette() {
-        for (int x = -63; x <= 62; x += 3) {
-            for (int z = -63; z <= 62; z += 3) {
-                for (int y = 2; y <= 16; y++) {
+    void thinWhiteConcreteStrandsAreDeterministicAndInfinite() {
+        int strandBlocks = 0;
+        int farStrandBlocks = 0;
+        for (int x = -160; x <= 160; x++) {
+            for (int z = -160; z <= 160; z++) {
+                for (int y = 71; y <= 88; y++) {
                     PACLimboArchitecture.BlockKind kind =
                             PACLimboArchitecture.blockKindAt(x, y, z);
-                    assertTrue(kind == PACLimboArchitecture.BlockKind.UNCHANGED
-                                    || kind == PACLimboArchitecture.BlockKind.BARRIER
-                                    || kind == PACLimboArchitecture.BlockKind.ROOTED_DIRT
-                                    || kind == PACLimboArchitecture.BlockKind.DIRT
-                                    || kind == PACLimboArchitecture.BlockKind.COARSE_DIRT
-                                    || kind == PACLimboArchitecture.BlockKind.GRAVEL
-                                    || kind == PACLimboArchitecture.BlockKind.STONE,
-                            "Unexpected generated block kind: " + kind);
+                    assertEquals(kind, PACLimboArchitecture.blockKindAt(x, y, z));
+                    if (kind == PACLimboArchitecture.BlockKind.WHITE_CONCRETE) {
+                        strandBlocks++;
+                        if (Math.abs(x) > 100 || Math.abs(z) > 100) {
+                            farStrandBlocks++;
+                        }
+                    }
                 }
             }
+        }
+        assertTrue(strandBlocks > 1000, "Wavy concrete strands should be present");
+        assertTrue(farStrandBlocks > 100, "Strands should continue beyond the old border");
+    }
+
+    @Test
+    void everyEntityReceivesAStableClearArrivalPositionAboveTheY70Floor() {
+        for (int index = 0; index < 100; index++) {
+            UUID id = UUID.randomUUID();
+            Vec3 first = PACDimensions.limboArrivalPosition(id);
+            Vec3 restored = PACDimensions.limboArrivalPosition(id);
+
+            assertEquals(first.x, restored.x, 1.0e-9);
+            assertEquals(first.y, restored.y, 1.0e-9);
+            assertEquals(first.z, restored.z, 1.0e-9);
+            assertEquals(71.0D, first.y, 1.0e-9);
+            assertTrue(PACLimboArchitecture.isArrivalPad(
+                    (int) Math.floor(first.x), (int) Math.floor(first.z)));
         }
     }
 }
