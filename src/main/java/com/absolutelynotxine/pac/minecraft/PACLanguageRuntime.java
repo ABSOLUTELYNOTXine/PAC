@@ -327,6 +327,10 @@ public final class PACLanguageRuntime {
                 .append(", bond=").append(format(relationship.bond())).append('\n');
         context.append("Recent personal memories:\n")
                 .append(recentMemoryText(subject));
+        context.append("\nEvidence-based current understanding:\n")
+                .append(subject.mind().reasoningCore().languageContext(5));
+        context.append("\nYour active cognitive questions:\n")
+                .append(subject.mind().reasoningCore().languageGoals(3));
         context.append("\nThe speaker, ").append(heard.speakerName())
                 .append(", says: ").append(heard.content());
         context.append("\nRespond to this specific message. /no_think");
@@ -361,6 +365,10 @@ public final class PACLanguageRuntime {
                 + "\nYour current destination: " + subject.describeCurrentDestination(false)
                 + "\nItems you carry: " + subject.describeInventory()
                 + "\nRecent personal memories:\n" + recentMemoryText(subject)
+                + "\nEvidence-based current understanding:\n"
+                + subject.mind().reasoningCore().languageContext(5)
+                + "\nYour active cognitive questions:\n"
+                + subject.mind().reasoningCore().languageGoals(3)
                 + "\nChoose one natural opening or [SILENCE].";
         return new Prompt(system, user);
     }
