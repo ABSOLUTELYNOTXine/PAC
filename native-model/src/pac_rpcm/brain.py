@@ -141,8 +141,13 @@ class PACBrain(nn.Module):
                 raise ValueError(f"state.{name} must match observation dtype")
         if state.memory_valid.dtype != torch.bool or state.memory_cursor.dtype != torch.long:
             raise ValueError("memory_valid and memory_cursor must use bool and long dtypes")
-        if torch.any(state.memory_cursor < 0) or torch.any(state.memory_cursor >= slots):
-            raise ValueError("memory_cursor is outside the memory ring")
+        # The persistent cursor is validated at the Python boundary. Avoid a
+        # data-dependent Python branch while torch.export captures the graph.
+        compiling = torch.compiler.is_compiling() if hasattr(torch, "compiler") else False
+        tracing = torch.jit.is_tracing() or torch.onnx.is_in_onnx_export()
+        if not compiling and not tracing:
+            if torch.any(state.memory_cursor < 0) or torch.any(state.memory_cursor >= slots):
+                raise ValueError("memory_cursor is outside the memory ring")
 
     def _read_memory(self, query: Tensor, state: PACBrainState) -> tuple[Tensor, Tensor]:
         query_key = self.memory_query(query)
@@ -181,8 +186,11 @@ class PACBrain(nn.Module):
             raise ValueError("actions must align with observations and configured motor schema")
         if actions.device != observations.device or actions.dtype != observations.dtype:
             raise ValueError("observations and actions must share device and dtype")
-        if not torch.isfinite(observations).all() or not torch.isfinite(actions).all():
-            raise ValueError("observations/actions must be finite")
+        compiling = torch.compiler.is_compiling() if hasattr(torch, "compiler") else False
+        tracing = torch.jit.is_tracing() or torch.onnx.is_in_onnx_export()
+        if not compiling and not tracing:
+            if not torch.isfinite(observations).all() or not torch.isfinite(actions).all():
+                raise ValueError("observations/actions must be finite")
         state = initial_state if initial_state is not None else self.initial_state(
             batch, observations.device, observations.dtype
         )
