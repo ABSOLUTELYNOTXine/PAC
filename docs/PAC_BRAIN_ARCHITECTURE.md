@@ -104,3 +104,8 @@ The reference model uses 128-wide recurrent representations and 32 memory slots.
 ## Research boundary
 
 A working recurrent network, memory, flexible behaviour or fluent language does not independently establish subjective experience. PAC evaluates implemented mechanisms and behavioural transfer while remaining careful about claims that cannot be directly measured.
+
+
+## Reasoning Core integration (2026-12-28)
+
+The Java PACReasoningCore is a separate per-subject subsystem integrated into PACMind. It tracks explicit world relations and provenance, weighted beliefs and contradictions, a self-capability estimate from action outcomes, bounded transitive deductions, competing hypotheses, epistemic goals and prediction-error reflections. Its state is saved in the subject NBT under reasoning_core. The Minecraft perception adapter currently submits visible-surface material relations only after visual-ray validation. The language interface receives a compact belief and goal summary; it does not become the reasoner. The core does not issue motor commands. See docs/PAC_REASONING_CORE.md for the implemented contract and limits.
