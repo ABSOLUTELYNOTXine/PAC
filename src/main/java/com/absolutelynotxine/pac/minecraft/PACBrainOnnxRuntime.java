@@ -283,8 +283,9 @@ public final class PACBrainOnnxRuntime {
         requireTensor(inputs, "memory_cursor", OnnxJavaType.INT64, 1);
 
         requireTensor(outputs, "predicted_observation", OnnxJavaType.FLOAT, 1, OBSERVATION_SIZE);
-        requireTensor(outputs, "predicted_log_variance", OnnxJavaType.FLOAT, 1, OBSERVATION_SIZE);
-        requireTensor(outputs, "attention_salience", OnnxJavaType.FLOAT, 1);
+        // Both uncertainty and salience heads are scalar values per sample.
+        requireTensor(outputs, "predicted_log_variance", OnnxJavaType.FLOAT, 1, 1);
+        requireTensor(outputs, "attention_salience", OnnxJavaType.FLOAT, 1, 1);
         requireTensor(outputs, "workspace_weights", OnnxJavaType.FLOAT, 1, 4);
         requireTensor(outputs, "modality_surprise", OnnxJavaType.FLOAT, 1, 4);
         requireTensor(outputs, "next_self_state", OnnxJavaType.FLOAT, 1,
@@ -366,7 +367,7 @@ public final class PACBrainOnnxRuntime {
                 float[] predictedObservation = readFloatOutput(
                         outputs, "predicted_observation", OBSERVATION_SIZE);
                 float[] predictedLogVariance = readFloatOutput(
-                        outputs, "predicted_log_variance", OBSERVATION_SIZE);
+                        outputs, "predicted_log_variance", 1);
                 float[] salience = readFloatOutput(outputs, "attention_salience", 1);
                 float[] workspace = readFloatOutput(outputs, "workspace_weights", 4);
                 float[] modality = readFloatOutput(outputs, "modality_surprise", 4);
