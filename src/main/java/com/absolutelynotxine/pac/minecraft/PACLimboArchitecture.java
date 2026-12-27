@@ -55,38 +55,71 @@ public final class PACLimboArchitecture {
         chunk.setUnsaved(true);
     }
 
-    /** Returns a deterministic block state for a coordinate, or null for default air/floor. */
-    public static BlockState blockAt(int x, int y, int z) {
-        if (x < MIN_BLOCK || x > MAX_BLOCK || z < MIN_BLOCK || z > MAX_BLOCK) return null;
+    public enum BlockKind {
+        UNCHANGED,
+        BARRIER,
+        WHITE_CONCRETE,
+        LIGHT_GRAY_CONCRETE,
+        GRAY_CONCRETE,
+        LIGHT_GRAY_STAINED_GLASS,
+        SMOOTH_QUARTZ,
+        SEA_LANTERN
+    }
 
-        if (y == 1) return floorAccent(x, z);
-        if (y < 2 || y > MAX_BUILD_HEIGHT) return null;
+    /**
+     * Pure deterministic layout query. This method does not touch Minecraft's
+     * global block registry and can be tested without bootstrapping a game.
+     */
+    public static BlockKind blockKindAt(int x, int y, int z) {
+        if (x < MIN_BLOCK || x > MAX_BLOCK || z < MIN_BLOCK || z > MAX_BLOCK) {
+            return BlockKind.UNCHANGED;
+        }
 
-        if (isOuterBarrier(x, z)) return Blocks.BARRIER.defaultBlockState();
-        if (isOuterVisibleWall(x, z)) return wallMaterial(y);
+        if (y == 1) {
+            BlockKind accent = floorAccentKind(x, z);
+            return accent == null ? BlockKind.UNCHANGED : accent;
+        }
+        if (y < 2 || y > MAX_BUILD_HEIGHT) {
+            return BlockKind.UNCHANGED;
+        }
+
+        if (isOuterBarrier(x, z)) return BlockKind.BARRIER;
+        if (isOuterVisibleWall(x, z)) return wallMaterialKind(y);
 
         int ceilingY = ceilingHeightAt(x, z);
-        if (ceilingY < 0) return null;
-        if (isRoomWall(x, z)) return wallMaterial(y);
+        if (ceilingY < 0) return BlockKind.UNCHANGED;
+        if (isRoomWall(x, z)) return wallMaterialKind(y);
         if (y == ceilingY) {
-            return isLightPosition(x, z)
-                    ? Blocks.SEA_LANTERN.defaultBlockState()
-                    : Blocks.SMOOTH_QUARTZ.defaultBlockState();
+            return isLightPosition(x, z) ? BlockKind.SEA_LANTERN : BlockKind.SMOOTH_QUARTZ;
         }
-        return null;
+        return BlockKind.UNCHANGED;
+    }
+
+    /** Maps the pure layout result to actual registered Minecraft block states. */
+    public static BlockState blockAt(int x, int y, int z) {
+        return switch (blockKindAt(x, y, z)) {
+            case UNCHANGED -> null;
+            case BARRIER -> Blocks.BARRIER.defaultBlockState();
+            case WHITE_CONCRETE -> Blocks.WHITE_CONCRETE.defaultBlockState();
+            case LIGHT_GRAY_CONCRETE -> Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState();
+            case GRAY_CONCRETE -> Blocks.GRAY_CONCRETE.defaultBlockState();
+            case LIGHT_GRAY_STAINED_GLASS -> Blocks.LIGHT_GRAY_STAINED_GLASS.defaultBlockState();
+            case SMOOTH_QUARTZ -> Blocks.SMOOTH_QUARTZ.defaultBlockState();
+            case SEA_LANTERN -> Blocks.SEA_LANTERN.defaultBlockState();
+        };
     }
 
     public static boolean isInsidePlayableBounds(int x, int z) {
         return x >= MIN_BLOCK && x <= MAX_BLOCK && z >= MIN_BLOCK && z <= MAX_BLOCK;
     }
 
-    private static BlockState floorAccent(int x, int z) {
+    private static BlockKind floorAccentKind(int x, int z) {
         boolean mainCorridor = Math.abs(x) <= 2 || Math.abs(z) <= 2;
         if (mainCorridor && Math.floorMod(x + z, 9) == 0) {
-            return Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState();
+            return BlockKind.LIGHT_GRAY_CONCRETE;
         }
         if (isCentralHall(x, z) && Math.floorMod(x - z, 13) == 0) {
-            return Blocks.GRAY_CONCRETE.defaultBlockState();
+            return BlockKind.GRAY_CONCRETE;
         }
         return null;
     }
@@ -179,10 +212,10 @@ public final class PACLimboArchitecture {
         return x == -42 && !(z >= -6 && z <= -4);
     }
 
-    private static BlockState wallMaterial(int y) {
-        if (y == 6) return Blocks.LIGHT_GRAY_STAINED_GLASS.defaultBlockState();
-        if (y <= 4) return Blocks.WHITE_CONCRETE.defaultBlockState();
-        return Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState();
+    private static BlockKind wallMaterialKind(int y) {
+        if (y == 6) return BlockKind.LIGHT_GRAY_STAINED_GLASS;
+        if (y <= 4) return BlockKind.WHITE_CONCRETE;
+        return BlockKind.LIGHT_GRAY_CONCRETE;
     }
 
     private static boolean isLightPosition(int x, int z) {
