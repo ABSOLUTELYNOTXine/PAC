@@ -258,6 +258,12 @@ public final class PACSpeechNetwork {
             }
 
             subject.confirmConversationContact(heard.speakerId());
+            if (heard.act() == SpeechAct.OFFER) {
+                ServerPlayer offeringPlayer = level.getServer().getPlayerList().getPlayer(heard.speakerId());
+                if (offeringPlayer != null && !offeringPlayer.isSpectator()) {
+                    subject.acceptOfferedItem(offeringPlayer);
+                }
+            }
             consumed++;
             data.putLong(LAST_REPLY_TICK_KEY, now);
             requestLanguageReply(subject, heard, level, now);

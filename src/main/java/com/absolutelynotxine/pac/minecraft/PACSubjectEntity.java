@@ -254,6 +254,49 @@ public final class PACSubjectEntity extends PathfinderMob {
         behaviorController.confirmSocialContact(speakerId);
     }
 
+    /**
+     * Accepts a directly offered held stack after face-to-face contact.
+     * Only the player's active hand is considered; a full inventory leaves
+     * their stack untouched. No item is conjured or removed on a failed insert.
+     */
+    public int acceptOfferedItem(ServerPlayer giver) {
+        if (level().isClientSide || giver == null || giver.level() != level()
+                || !(level() instanceof ServerLevel serverLevel)
+                || !serverLevel.getServer().isSameThread()
+                || !PACSpeechNetwork.hasMutualContact(this, giver)) {
+            return 0;
+        }
+
+        InteractionHand offeredHand = !giver.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()
+                ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+        ItemStack held = giver.getItemInHand(offeredHand);
+        if (held.isEmpty()) return 0;
+
+        ItemStack offeredCopy = held.copy();
+        int accepted = inventory.insert(held);
+        if (accepted <= 0) return 0;
+        held.shrink(accepted);
+        if (held.isEmpty()) giver.setItemInHand(offeredHand, ItemStack.EMPTY);
+
+        String itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(offeredCopy.getItem()).toString();
+        mind.experience(new Experience(
+                serverLevel.getGameTime(),
+                Experience.Kind.DISCOVERY,
+                "accepted_player_offer:" + itemId,
+                giver.getUUID(),
+                Map.of(
+                        "novelty", 0.7D,
+                        "personal_relevance", 0.8D,
+                        "warmth", 0.75D,
+                        "quantity", (double) accepted
+                )
+        ));
+        playSound(SoundEvents.ITEM_PICKUP, 0.18F,
+                (getRandom().nextFloat() - getRandom().nextFloat()) * 0.7F + 1.0F);
+        return accepted;
+    }
+
     public boolean canStoreItem(ItemStack stack) {
         return inventory.canAccept(stack);
     }

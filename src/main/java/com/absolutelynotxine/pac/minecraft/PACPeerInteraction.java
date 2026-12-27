@@ -4,6 +4,7 @@ import com.absolutelynotxine.pac.communication.SpeechAct;
 import com.absolutelynotxine.pac.communication.SpeechMessage;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -208,7 +209,7 @@ public final class PACPeerInteraction {
         return nearest;
     }
 
-    private static boolean hasMutualContact(PACSubjectEntity first, PACSubjectEntity second) {
+    private static boolean hasMutualContact(LivingEntity first, LivingEntity second) {
         if (first == null || second == null || first.level() != second.level()) return false;
         Vec3 firstToSecond = second.getEyePosition().subtract(first.getEyePosition()).normalize();
         Vec3 secondToFirst = first.getEyePosition().subtract(second.getEyePosition()).normalize();
