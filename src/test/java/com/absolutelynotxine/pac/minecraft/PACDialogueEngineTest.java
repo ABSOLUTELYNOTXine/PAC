@@ -29,6 +29,14 @@ class PACDialogueEngineTest {
     }
 
     @Test
+    void warningsTakePriorityOverGreetingsInTheSameSentence() {
+        assertEquals(PACDialogueEngine.Intent.WARNING,
+                PACDialogueEngine.classifyIntent("hello, I will attack you", SpeechAct.WARNING));
+        assertEquals(PACDialogueEngine.Intent.OFFER,
+                PACDialogueEngine.classifyIntent("hi, take this", SpeechAct.OFFER));
+    }
+
+    @Test
     void inventoryAndSocialPromptsAreRecognised() {
         assertEquals(PACDialogueEngine.Intent.INVENTORY,
                 PACDialogueEngine.classifyIntent("what is in your inventory?", SpeechAct.QUESTION));
