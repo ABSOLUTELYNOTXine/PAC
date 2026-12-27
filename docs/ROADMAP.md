@@ -53,8 +53,12 @@
 - [x] Implement the first server-side Minecraft 128-feature observation adapter from own-body state, 15 visual rays and central reticle
 - [x] Encode real MoveControl forward/strafe targets and sprint into motor channels 0, 1 and 11
 - [x] Encode measured head yaw and pitch deltas into motor channels 2 and 3
-- [ ] Implement jump, mine, place, use and hotbar motor channels
-- [ ] Replace fixed hunger and selected-slot placeholders with real body state or a revised training schema
+- [x] Record a vanilla jump reflex for visible low obstacles and seal it into the executed motor trace
+- [x] Replace the selected-slot observation placeholder with each subject's real selected hotbar index
+- [x] Record selected hotbar state for the first three schema-v2 choices
+- [ ] Implement human-paced mining, block placement and item-use motor channels
+- [ ] Expand model-controlled hotbar selection to all nine slots through a revised action schema
+- [ ] Replace the fixed hunger placeholder with real body state or a revised training schema
 - [ ] Integrate persistent per-subject PACBrain state into live decisions
 - [ ] Build goal-conditioned action selection from predicted outcomes
 
@@ -82,7 +86,9 @@
 - [x] Derive curiosity and social-approach drives from individual uncertainty, affect, novelty and workspace attention
 - [x] Allow socially motivated approach only toward a currently perceived player
 - [x] Keep locomotion, social approach and idle attention under one revisable intent controller
-- [ ] Replace phrase-matching dialogue with grounded language encoding, compositional meaning and response generation
+- [x] Replace fixed phrase-template replies with a local open-domain language model conditioned on individual memories and relationships
+- [x] Add configurable English/Russian subject dialogue language while keeping UI and entity labels English
+- [ ] Learn language grounded in each subject's own perceptions and experiences rather than relying only on the shared pretrained local model
 - [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement and speech in a live Minecraft session
@@ -120,7 +126,9 @@
 - [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session
 - [ ] Player-equivalent armour/offhand equipment slots
 - [x] Player-to-subject and subject-to-player item transfer through the openable main-inventory menu
-- [ ] Real crafting/mining/placing with human-paced action duration
+- [x] Accept a player's held item stack from a close, addressed "take this" offer
+- [ ] Real 2x2 crafting grid, recipe evaluation and result collection
+- [ ] Human-paced mining, block placement and item use through the central reticle
 - [ ] Strict shared sensory/action adapter and central-reticle action validation
 - [ ] No unseen-world leakage to cognitive state or target selection
 - [x] Openable vanilla 9x4 inventory menu with subject-specific reach validation

@@ -2,6 +2,7 @@ package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.PACMod;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
@@ -46,7 +47,10 @@ public final class PACCommands {
                         .then(Commands.literal("unload").executes(PACCommands::brainUnload)))
                 .then(Commands.literal("language")
                         .then(Commands.literal("status").executes(PACCommands::languageStatus))
-                        .then(Commands.literal("reload").executes(PACCommands::languageReload))));
+                        .then(Commands.literal("reload").executes(PACCommands::languageReload))
+                        .then(Commands.literal("set")
+                                .then(Commands.argument("language", StringArgumentType.word())
+                                        .executes(PACCommands::languageSet)))));
     }
 
     private static int languageStatus(CommandContext<CommandSourceStack> context) {
@@ -61,6 +65,18 @@ public final class PACCommands {
         String status = PACLanguageRuntime.reloadSettings();
         context.getSource().sendSuccess(() -> Component.literal(status), false);
         return 1;
+    }
+
+    private static int languageSet(CommandContext<CommandSourceStack> context) {
+        String requested = StringArgumentType.getString(context, "language");
+        try {
+            String status = PACLanguageRuntime.setLanguage(requested);
+            context.getSource().sendSuccess(() -> Component.literal(status), false);
+            return 1;
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            context.getSource().sendFailure(Component.literal(exception.getMessage()));
+            return 0;
+        }
     }
 
     private static int brainStatus(CommandContext<CommandSourceStack> context) {

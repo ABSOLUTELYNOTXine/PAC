@@ -199,12 +199,13 @@ public final class PACLanguageRuntime {
 
     private static Prompt buildReplyPrompt(PACSubjectEntity subject, SpeechMessage heard) {
         String identity = subject.getDisplayName().getString();
+        String language = settings().language();
         Relationship relationship = subject.mind().relationshipWith(heard.speakerId());
         String system = """
                 You are %s, an autonomous person living inside a Minecraft world.
                 Speak as yourself, not as an AI assistant and never as a narrator.
-                Use concise, natural, varied conversational English. Sound like a real
-                person in casual conversation: contractions and short replies are fine.
+                Use concise, natural, varied conversational language in %s. Sound like
+                a real person in casual conversation: contractions and short replies are fine.
                 Remember the conversation context below and answer the actual speaker.
                 Ask a relevant follow-up, share a thought, disagree, offer help or
                 explain what you are doing when appropriate. Do not repeat generic
@@ -213,8 +214,8 @@ public final class PACLanguageRuntime {
                 You do not have to answer every statement; return exactly [SILENCE]
                 when no reply would be natural. Never output reasoning, <think> tags,
                 stage directions, speaker labels or multiple alternative responses.
-                Keep the final utterance to one or two short sentences in English.
-                """.formatted(identity);
+                Keep the final utterance to one or two short sentences in %s.
+                """.formatted(identity, language, language);
 
         StringBuilder context = new StringBuilder();
         context.append("Your current activity: ")
@@ -240,19 +241,20 @@ public final class PACLanguageRuntime {
             String peerName
     ) {
         String identity = subject.getDisplayName().getString();
+        String language = settings().language();
         Relationship relationship = subject.mind().relationshipWith(peerId);
         String system = """
                 You are %s, an autonomous person living inside a Minecraft world.
                 You are already standing close to %s and both of you are facing each
                 other. Decide whether you have a genuine reason to start a conversation.
                 If you do, write one natural, specific opening line or question in
-                casual English. You may mention something you personally observed,
+                casual %s. You may mention something you personally observed,
                 ask about a shared event, offer help or share an idea. Do not reuse
                 a stock greeting. Do not invent memories or facts. If you have nothing
                 worth saying, return exactly [SILENCE]. Never write reasoning,
                 stage directions, speaker labels or multiple alternatives.
-                Keep the utterance to one short sentence. /no_think
-                """.formatted(identity, peerName);
+                Keep the utterance to one short sentence in %s. /no_think
+                """.formatted(identity, peerName, language, language);
         String user = "Your relationship with " + peerName
                 + ": familiarity=" + format(relationship.familiarity())
                 + ", trust=" + format(relationship.trust())
@@ -314,9 +316,38 @@ public final class PACLanguageRuntime {
     public static String statusLine() {
         Settings current = settings();
         return "PAC language model: " + (current.enabled() ? "enabled" : "disabled")
+                + " | language=" + current.language()
                 + " | endpoint=" + current.endpoint()
                 + " | active subjects=" + ACTIVE_SUBJECTS.size()
                 + " | queued requests=" + WORKER.getQueue().size();
+    }
+
+    public static String setLanguage(String requestedLanguage) {
+        String language = normalizeLanguage(requestedLanguage);
+        Settings current = settings();
+        Settings updated = new Settings(
+                current.enabled(), current.endpoint(), current.model(),
+                current.maxTokens(), current.timeoutSeconds(), language
+        );
+        Path path = FMLPaths.CONFIGDIR.get().resolve("pac").resolve("language.json");
+        try {
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, GSON.toJson(updated) + System.lineSeparator(),
+                    StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not save PAC language settings.", exception);
+        }
+        settings = updated;
+        return statusLine();
+    }
+
+    static String normalizeLanguage(String value) {
+        if (value == null) throw new IllegalArgumentException("Language must be English or Russian.");
+        return switch (value.strip().toLowerCase(Locale.ROOT)) {
+            case "english", "en" -> "English";
+            case "russian", "ru" -> "Russian";
+            default -> throw new IllegalArgumentException("Supported PAC conversation languages: English, Russian.");
+        };
     }
 
     public static String reloadSettings() {
@@ -343,7 +374,8 @@ public final class PACLanguageRuntime {
                         "http://127.0.0.1:8080/v1/chat/completions",
                         "pac-local",
                         96,
-                        45
+                        45,
+                        "English"
                 );
                 Files.writeString(path, GSON.toJson(defaults) + System.lineSeparator(),
                         StandardCharsets.UTF_8);
@@ -357,9 +389,11 @@ public final class PACLanguageRuntime {
             String model = json.has("model") ? json.get("model").getAsString() : "pac-local";
             int maxTokens = json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 96;
             int timeout = json.has("timeoutSeconds") ? json.get("timeoutSeconds").getAsInt() : 45;
+            String language = json.has("language")
+                    ? normalizeLanguageOrDefault(json.get("language").getAsString()) : "English";
             if (maxTokens < 24 || maxTokens > 256) maxTokens = 96;
             if (timeout < 5 || timeout > 120) timeout = 45;
-            return new Settings(enabled, endpoint, model, maxTokens, timeout);
+            return new Settings(enabled, endpoint, model, maxTokens, timeout, language);
         } catch (Exception exception) {
             LOGGER.error("Could not read PAC language settings at {}: {}", path, exception.toString());
             return new Settings(
@@ -367,8 +401,17 @@ public final class PACLanguageRuntime {
                     "http://127.0.0.1:8080/v1/chat/completions",
                     "pac-local",
                     96,
-                    45
+                    45,
+                    "English"
             );
+        }
+    }
+
+    private static String normalizeLanguageOrDefault(String value) {
+        try {
+            return normalizeLanguage(value);
+        } catch (IllegalArgumentException ignored) {
+            return "English";
         }
     }
 
@@ -380,7 +423,8 @@ public final class PACLanguageRuntime {
             String endpoint,
             String model,
             int maxTokens,
-            int timeoutSeconds
+            int timeoutSeconds,
+            String language
     ) {
     }
 

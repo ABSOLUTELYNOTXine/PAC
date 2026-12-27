@@ -35,6 +35,16 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void conversationLanguageIsConfigurableWithoutChangingGameUiLanguage() {
+        assertEquals("English", PACLanguageRuntime.normalizeLanguage("en"));
+        assertEquals("English", PACLanguageRuntime.normalizeLanguage(" ENGLISH "));
+        assertEquals("Russian", PACLanguageRuntime.normalizeLanguage("ru"));
+        assertEquals("Russian", PACLanguageRuntime.normalizeLanguage("Russian"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PACLanguageRuntime.normalizeLanguage("French"));
+    }
+
+    @Test
     void onlyLoopbackHttpEndpointsAreAllowed() {
         assertTrue(PACLanguageRuntime.isLoopbackEndpoint(
                 "http://127.0.0.1:8080/v1/chat/completions"));
