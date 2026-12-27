@@ -23,4 +23,6 @@ Minecraft's game tick is not the same thing as cognition. Physical observation a
 
 ## Prototype limitations
 
-The current code is a substrate, not a complete acting creature. It has no movement policy, sensory grounding adapter for blocks/entities, predictive world model, abstraction/concept learning, language model, or generational culture yet. Those are explicit future layers, not silently simulated by placeholder goals.
+The current code is a substrate, not a complete acting creature. It now has an initial subject-owned intention arbiter and direct motor controller. The controller chooses only among currently perceived affordances and uses direct MoveControl commands; it does not query vanilla pathfinding for hidden route knowledge. Its hand-authored candidate scoring is only a temporary baseline and is not PACBrain-driven action selection.
+
+The 128-feature Minecraft sensory adapter, PACBrain inference in the Forge runtime, learned candidate-action selection, grounded semantic language, abstraction/concept learning and generational culture remain unfinished. Those are explicit future layers, not silently simulated by placeholder goals.

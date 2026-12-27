@@ -1,0 +1,413 @@
+package com.absolutelynotxine.pac.minecraft;
+
+import com.absolutelynotxine.pac.core.PACCausalModel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * One intention arbiter and one motor controller for a PAC subject.
+ *
+ * The controller selects only between currently available, perceived affordances.
+ * It issues direct movement targets through MoveControl; it deliberately does
+ * not call pathfinding or inspect remote map geometry. Collision and progress
+ * are returned as outcomes to that subject's own mind.
+ */
+public final class PACBehaviorController {
+    private static final double[] HORIZONTAL_OFFSETS = {-36.0D, -18.0D, 0.0D, 18.0D, 36.0D};
+    private static final float[] DOWNWARD_PITCHES = {8.0F, 18.0F, 28.0F};
+    private static final double[] SAMPLE_DISTANCES = {4.0D, 7.5D, 11.0D};
+    private static final double VISUAL_RANGE = 12.0D;
+    private static final int MAX_VISIBLE_TARGETS = 10;
+    private static final int DECISION_INTERVAL_TICKS = 20;
+    private static final int CONTROL_TRIAL_ONE_IN = 8;
+    private static final int CONTROL_TRIAL_TICKS = 40;
+    private static final int MAX_EXPLORE_TICKS = 220;
+    private static final int MAX_SOCIAL_TICKS = 160;
+    private static final int STUCK_TICKS = 40;
+    private static final double EXPLORE_SPEED = 0.72D;
+    private static final double SOCIAL_SPEED = 0.78D;
+    private static final double SOCIAL_DRIVE_THRESHOLD = 0.54D;
+    private static final double SOCIAL_STOP_DISTANCE_SQUARED = 9.0D;
+    private static final double EXPLORE_STOP_DISTANCE_SQUARED = 3.0D;
+
+    private Intent intent = Intent.NONE;
+    private BlockPos destination;
+    private Vec3 destinationPoint;
+    private String actionContext;
+    private PACCausalModel.Prediction prediction;
+    private UUID socialTargetId;
+    private boolean controlTrial;
+    private int actionStartedAt;
+    private int nextDecisionTick;
+    private int nextLookChangeTick;
+    private int ticksWithoutProgress;
+    private double startingDistance;
+    private double lastDistance;
+
+    /** Called once per server tick after current visual input has been recorded. */
+    public void tick(PACSubjectEntity subject, ServerLevel level) {
+        if (subject == null || level == null || !subject.isAlive()) return;
+
+        if (subject.isInWaterOrBubble()) {
+            stopCurrentAction(subject, false);
+            return;
+        }
+        if (intent != Intent.NONE) {
+            executeCurrentIntent(subject, level);
+            return;
+        }
+        if (subject.isPassenger() || subject.getTarget() != null) {
+            stopMotor(subject);
+            return;
+        }
+
+        ServerPlayer visiblePlayer = currentlyVisiblePlayer(subject, level);
+        if (subject.tickCount >= nextDecisionTick) {
+            nextDecisionTick = subject.tickCount + DECISION_INTERVAL_TICKS;
+            if (visiblePlayer != null
+                    && subject.mind().motivationSnapshot().socialApproach() >= SOCIAL_DRIVE_THRESHOLD
+                    && subject.distanceToSqr(visiblePlayer) > SOCIAL_STOP_DISTANCE_SQUARED) {
+                beginSocialApproach(subject, visiblePlayer);
+                return;
+            }
+            if (beginExploration(subject)) return;
+        }
+
+        updateIdleAttention(subject, visiblePlayer);
+    }
+
+    private boolean beginSocialApproach(PACSubjectEntity subject, ServerPlayer target) {
+        if (!PACPerspective.canPerceiveEntity(subject, target, 24.0D)) return false;
+        intent = Intent.APPROACH_VISIBLE_PLAYER;
+        socialTargetId = target.getUUID();
+        actionStartedAt = subject.tickCount;
+        startingDistance = Math.sqrt(subject.distanceToSqr(target));
+        lastDistance = startingDistance;
+        ticksWithoutProgress = 0;
+        return true;
+    }
+
+    private boolean beginExploration(PACSubjectEntity subject) {
+        List<VisibleGround> visibleGround = sampleVisibleGround(subject);
+        if (visibleGround.isEmpty()) return false;
+
+        double curiosity = subject.mind().motivationSnapshot().curiosity();
+        Candidate best = null;
+        for (VisibleGround ground : visibleGround) {
+            PACCausalModel.Prediction expected =
+                    subject.mind().predictActionOutcome("walk_to", ground.context);
+            double distance = Math.sqrt(subject.distanceToSqr(ground.point));
+            double distancePreference = Math.min(1.0D, distance / VISUAL_RANGE);
+            double uncertaintyBonus = (1.0D - expected.confidence()) * 0.12D;
+            double score = expected.expectedEffect() * 0.65D
+                    + uncertaintyBonus * curiosity + distancePreference * 0.10D
+                    + subject.getRandom().nextDouble() * 0.06D;
+            Candidate candidate = new Candidate(ground, expected, score);
+            if (best == null || candidate.score > best.score) best = candidate;
+        }
+        if (best == null) return false;
+
+        intent = Intent.EXPLORE_VISIBLE_SURFACE;
+        destination = best.ground.feet;
+        destinationPoint = best.ground.point;
+        actionContext = best.ground.context;
+        prediction = best.prediction;
+        controlTrial = subject.getRandom().nextInt(CONTROL_TRIAL_ONE_IN) == 0;
+        actionStartedAt = subject.tickCount;
+        startingDistance = Math.sqrt(distanceToDestinationSquared(subject));
+        lastDistance = startingDistance;
+        ticksWithoutProgress = 0;
+        return true;
+    }
+
+    private List<VisibleGround> sampleVisibleGround(PACSubjectEntity subject) {
+        Vec3 eye = subject.getEyePosition();
+        Set<Long> seen = new HashSet<>();
+        List<VisibleGround> candidates = new ArrayList<>();
+
+        for (double yawOffset : HORIZONTAL_OFFSETS) {
+            for (float pitch : DOWNWARD_PITCHES) {
+                Vec3 direction = Vec3.directionFromRotation(
+                        pitch, subject.getYHeadRot() + (float) yawOffset
+                ).normalize();
+                Vec3 rayEnd = eye.add(direction.scale(VISUAL_RANGE));
+                BlockHitResult obstruction = subject.level().clip(new ClipContext(
+                        eye, rayEnd, ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, subject
+                ));
+
+                double visibleDistance = VISUAL_RANGE;
+                if (obstruction.getType() == HitResult.Type.BLOCK) {
+                    visibleDistance = Math.sqrt(eye.distanceToSqr(obstruction.getLocation())) - 0.45D;
+                }
+
+                for (double sampleDistance : SAMPLE_DISTANCES) {
+                    if (sampleDistance >= visibleDistance) continue;
+                    Vec3 sample = eye.add(direction.scale(sampleDistance));
+                    Vec3 groundEnd = sample.add(0.0D, -VISUAL_RANGE, 0.0D);
+                    BlockHitResult groundHit = subject.level().clip(new ClipContext(
+                            sample, groundEnd, ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE, subject
+                    ));
+                    if (groundHit.getType() != HitResult.Type.BLOCK
+                            || groundHit.getDirection() != Direction.UP) {
+                        continue;
+                    }
+
+                    BlockPos feet = groundHit.getBlockPos().above();
+                    BlockPos support = groundHit.getBlockPos();
+                    BlockState supportState = subject.level().getBlockState(support);
+                    Vec3 targetPoint = new Vec3(
+                            feet.getX() + 0.5D, feet.getY() + 0.05D, feet.getZ() + 0.5D
+                    );
+                    if (subject.distanceToSqr(targetPoint) < 12.25D
+                            || subject.distanceToSqr(targetPoint) > VISUAL_RANGE * VISUAL_RANGE
+                            || !PACPerspective.isInsideVisualRange(subject, targetPoint, VISUAL_RANGE)
+                            || !PACPerspective.hasClearLineOfSight(subject.level(), subject, targetPoint)
+                            || !supportState.blocksMotion()
+                            || !subject.level().getFluidState(feet).isEmpty()
+                            || !subject.level().getFluidState(feet.above()).isEmpty()
+                            || !subject.level().getBlockState(feet).isAir()
+                            || !subject.level().getBlockState(feet.above()).isAir()) {
+                        continue;
+                    }
+
+                    subject.rememberVisibleSurface(support, groundContext(supportState));
+                    if (seen.add(support.asLong())) {
+                        candidates.add(new VisibleGround(
+                                feet.immutable(), targetPoint, groundContext(supportState)
+                        ));
+                    }
+                }
+            }
+        }
+
+        // A limited random subset keeps visual sampling and motor evaluation bounded.
+        for (int index = candidates.size() - 1; index > 0; index--) {
+            int swap = subject.getRandom().nextInt(index + 1);
+            VisibleGround item = candidates.get(index);
+            candidates.set(index, candidates.get(swap));
+            candidates.set(swap, item);
+        }
+        if (candidates.size() > MAX_VISIBLE_TARGETS) {
+            return new ArrayList<>(candidates.subList(0, MAX_VISIBLE_TARGETS));
+        }
+        return candidates;
+    }
+
+    private void executeCurrentIntent(PACSubjectEntity subject, ServerLevel level) {
+        if (intent == Intent.APPROACH_VISIBLE_PLAYER) {
+            executeSocialApproach(subject, level);
+        } else if (intent == Intent.EXPLORE_VISIBLE_SURFACE) {
+            executeExploration(subject);
+        }
+    }
+
+    private void executeSocialApproach(PACSubjectEntity subject, ServerLevel level) {
+        ServerPlayer target = socialTargetId == null ? null
+                : level.getServer().getPlayerList().getPlayer(socialTargetId);
+        if (target == null || target.level() != level || !target.isAlive() || target.isSpectator()
+                || !PACPerspective.canPerceiveEntity(subject, target, 24.0D)
+                || subject.mind().motivationSnapshot().socialApproach() < SOCIAL_DRIVE_THRESHOLD - 0.08D) {
+            finishSocialApproach(subject);
+            return;
+        }
+
+        double distanceSquared = subject.distanceToSqr(target);
+        subject.getLookControl().setLookAt(target, 7.0F, 4.0F);
+        if (distanceSquared <= SOCIAL_STOP_DISTANCE_SQUARED
+                || subject.tickCount - actionStartedAt >= MAX_SOCIAL_TICKS
+                || updateProgress(distanceSquared)) {
+            finishSocialApproach(subject);
+            return;
+        }
+        subject.getMoveControl().setWantedPosition(
+                target.getX(), target.getY(), target.getZ(), SOCIAL_SPEED
+        );
+    }
+
+    private void executeExploration(PACSubjectEntity subject) {
+        if (destination == null || destinationPoint == null
+                || !PACPerspective.isInsideVisualRange(subject, destinationPoint, VISUAL_RANGE + 1.0D)
+                || !PACPerspective.hasClearLineOfSight(subject.level(), subject, destinationPoint)) {
+            finishExploration(subject, false);
+            return;
+        }
+
+        subject.getLookControl().setLookAt(
+                destinationPoint.x, destinationPoint.y, destinationPoint.z, 7.0F, 4.0F
+        );
+        double distanceSquared = distanceToDestinationSquared(subject);
+        boolean reached = distanceSquared <= EXPLORE_STOP_DISTANCE_SQUARED;
+        boolean timedOut = subject.tickCount - actionStartedAt >= MAX_EXPLORE_TICKS;
+        boolean stuck = updateProgress(distanceSquared);
+        if (reached || timedOut || stuck) {
+            finishExploration(subject, reached);
+            return;
+        }
+
+        if (controlTrial) {
+            subject.getMoveControl().setWantedPosition(
+                    subject.getX(), subject.getY(), subject.getZ(), 0.0D
+            );
+        } else {
+            subject.getMoveControl().setWantedPosition(
+                    destination.getX() + 0.5D, destination.getY(),
+                    destination.getZ() + 0.5D, EXPLORE_SPEED
+            );
+        }
+    }
+
+    private boolean updateProgress(double distanceSquared) {
+        double distance = Math.sqrt(distanceSquared);
+        if (lastDistance - distance > 0.025D) {
+            ticksWithoutProgress = 0;
+        } else {
+            ticksWithoutProgress++;
+        }
+        lastDistance = distance;
+        return ticksWithoutProgress >= STUCK_TICKS;
+    }
+
+    private void finishSocialApproach(PACSubjectEntity subject) {
+        stopMotor(subject);
+        clearIntent();
+        nextDecisionTick = subject.tickCount + DECISION_INTERVAL_TICKS;
+    }
+
+    private void finishExploration(PACSubjectEntity subject, boolean reached) {
+        if (actionContext != null && prediction != null) {
+            double finalDistance = Math.sqrt(distanceToDestinationSquared(subject));
+            double observedEffect;
+            if (reached) {
+                observedEffect = 1.0D;
+            } else if (startingDistance <= 0.001D) {
+                observedEffect = -0.25D;
+            } else {
+                observedEffect = clamp(
+                        (startingDistance - finalDistance) / startingDistance, -1.0D, 1.0D
+                );
+                if (ticksWithoutProgress >= STUCK_TICKS) {
+                    observedEffect = Math.min(observedEffect, -0.25D);
+                }
+            }
+
+            long now = subject.level().getGameTime();
+            if (controlTrial) {
+                subject.mind().observeControlOutcome(actionContext, observedEffect, now);
+            } else {
+                subject.mind().observeActionOutcome(
+                        "walk_to", actionContext, prediction.expectedEffect(), observedEffect, now
+                );
+            }
+        }
+        stopMotor(subject);
+        clearIntent();
+        nextDecisionTick = subject.tickCount + DECISION_INTERVAL_TICKS;
+    }
+
+    private void stopCurrentAction(PACSubjectEntity subject, boolean recordPartialOutcome) {
+        if (intent == Intent.EXPLORE_VISIBLE_SURFACE && recordPartialOutcome) {
+            finishExploration(subject, false);
+        } else if (intent == Intent.APPROACH_VISIBLE_PLAYER) {
+            finishSocialApproach(subject);
+        } else {
+            stopMotor(subject);
+            clearIntent();
+        }
+    }
+
+    private void stopMotor(PACSubjectEntity subject) {
+        subject.getMoveControl().setWantedPosition(
+                subject.getX(), subject.getY(), subject.getZ(), 0.0D
+        );
+    }
+
+    private void clearIntent() {
+        intent = Intent.NONE;
+        destination = null;
+        destinationPoint = null;
+        actionContext = null;
+        prediction = null;
+        socialTargetId = null;
+        controlTrial = false;
+        ticksWithoutProgress = 0;
+    }
+
+    private ServerPlayer currentlyVisiblePlayer(PACSubjectEntity subject, ServerLevel level) {
+        UUID playerId = subject.visiblePlayerId();
+        if (playerId == null) return null;
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(playerId);
+        if (player == null || player.level() != level
+                || !PACPerspective.canPerceiveEntity(subject, player, 24.0D)) {
+            return null;
+        }
+        return player;
+    }
+
+    private void updateIdleAttention(PACSubjectEntity subject, ServerPlayer visiblePlayer) {
+        if (visiblePlayer != null) {
+            subject.getLookControl().setLookAt(visiblePlayer, 7.0F, 4.0F);
+            return;
+        }
+        if (subject.tickCount < nextLookChangeTick) return;
+        float yaw = subject.getYHeadRot() + (subject.getRandom().nextFloat() - 0.5F) * 100.0F;
+        float pitch = (subject.getRandom().nextFloat() - 0.35F) * 26.0F;
+        Vec3 direction = Vec3.directionFromRotation(pitch, yaw);
+        Vec3 lookTarget = subject.getEyePosition().add(direction.scale(6.0D));
+        subject.getLookControl().setLookAt(
+                lookTarget.x, lookTarget.y, lookTarget.z, 5.0F, 3.0F
+        );
+        nextLookChangeTick = subject.tickCount + 40 + subject.getRandom().nextInt(60);
+    }
+
+    private double distanceToDestinationSquared(PACSubjectEntity subject) {
+        if (destination == null) return Double.MAX_VALUE;
+        return subject.distanceToSqr(
+                destination.getX() + 0.5D, destination.getY(), destination.getZ() + 0.5D
+        );
+    }
+
+    private static String groundContext(BlockState state) {
+        if (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT)
+                || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
+                || state.is(Blocks.MUD)) {
+            return "natural_soil";
+        }
+        if (state.is(Blocks.SAND) || state.is(Blocks.RED_SAND)) return "sand";
+        if (state.is(Blocks.GRAVEL)) return "gravel";
+        if (state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE)) return "stone";
+        return "other_solid_ground";
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private enum Intent {
+        NONE,
+        EXPLORE_VISIBLE_SURFACE,
+        APPROACH_VISIBLE_PLAYER
+    }
+
+    private record VisibleGround(BlockPos feet, Vec3 point, String context) {
+    }
+
+    private record Candidate(VisibleGround ground, PACCausalModel.Prediction prediction,
+                             double score) {
+    }
+}

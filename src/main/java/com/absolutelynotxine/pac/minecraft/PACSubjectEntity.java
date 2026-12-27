@@ -19,8 +19,6 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
-import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
-import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -44,7 +42,9 @@ public final class PACSubjectEntity extends PathfinderMob {
     private static final long SURFACE_REPEAT_TICKS = 600L;
 
     private PACMind mind;
+    private final PACBehaviorController behaviorController = new PACBehaviorController();
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
+    private UUID visiblePlayerId;
     private final LinkedHashMap<Long, SeenSurface> lastSeenSurfaces = new LinkedHashMap<>();
 
     public PACSubjectEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
@@ -63,11 +63,9 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
+        // One cognitive controller arbitrates intentions and owns locomotion/look.
+        // FloatGoal remains as a physical water-survival reflex.
         goalSelector.addGoal(0, new FloatGoal(this));
-        goalSelector.addGoal(4, new PACSocialApproachGoal(this));
-        goalSelector.addGoal(5, new PACExploreGoal(this));
-        goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 12.0F, 0.02F, false));
-        goalSelector.addGoal(7, new RandomLookAroundGoal(this));
     }
 
     @Override
@@ -88,6 +86,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         if (tickCount % 10 == 0) {
             updateVisualPerception(serverLevel);
         }
+        behaviorController.tick(this, serverLevel);
     }
 
     private void updateVisualPerception(ServerLevel serverLevel) {
@@ -127,9 +126,7 @@ public final class PACSubjectEntity extends PathfinderMob {
             }
         }
 
-        if (nearestVisible != null) {
-            getLookControl().setLookAt(nearestVisible, 7.0F, 4.0F);
-        }
+        visiblePlayerId = nearestVisible == null ? null : nearestVisible.getUUID();
     }
 
     /**
@@ -272,6 +269,10 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     public PACMind mind() {
         return mind;
+    }
+
+    UUID visiblePlayerId() {
+        return visiblePlayerId;
     }
 
     private record SeenSurface(String context, long lastSeenAt) {

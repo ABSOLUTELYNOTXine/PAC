@@ -43,12 +43,12 @@
 
 ## 0.35 — First embodied exploration and dialogue
 
-- [x] Initial autonomous locomotion goal with bounded evaluation cadence
+- [x] One subject-owned intention arbiter and one direct motor controller
 - [x] Candidate movement targets sampled from clear visual rays inside the 80-degree field of view
 - [x] Local downward visual ray to find walkable surfaces in open areas and caves without remote heightmap lookup
 - [x] Remember recently observed surface types and positions in bounded per-subject state
-- [x] Visible destination and line-of-sight validation before navigation
-- [x] Use Minecraft pathfinding as a body locomotion service only after a visible target is selected
+- [x] Visible destination and line-of-sight validation before motor commands
+- [x] Direct movement through MoveControl with collision/progress feedback; no pathfinding or remote route lookup
 - [x] Separate action outcomes from randomized no-action control outcomes
 - [x] Persist action/control estimates independently for every subject
 - [x] Initial Russian/English lexical responses to greetings, identity and simple social prompts
@@ -56,7 +56,9 @@
 - [x] Retrieve earlier messages from the same speaker's personal autobiographical history
 - [x] Derive curiosity and social-approach drives from individual uncertainty, affect, novelty and workspace attention
 - [x] Allow socially motivated approach only toward a currently perceived player
+- [x] Keep locomotion, social approach and idle attention under one revisable intent controller
 - [ ] Replace phrase-matching dialogue with grounded language encoding, compositional meaning and response generation
+- [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement and speech in a live Minecraft session
 
