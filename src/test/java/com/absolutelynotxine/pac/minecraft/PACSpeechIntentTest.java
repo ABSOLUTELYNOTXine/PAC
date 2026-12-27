@@ -23,7 +23,16 @@ class PACSpeechIntentTest {
         assertEquals(SpeechAct.OFFER, PACSpeechNetwork.classifyPlayerUtterance("держи"));
         assertEquals(SpeechAct.OFFER, PACSpeechNetwork.classifyPlayerUtterance("take this"));
         assertEquals(SpeechAct.GREETING, PACSpeechNetwork.classifyPlayerUtterance("привет"));
+        assertEquals(SpeechAct.GREETING, PACSpeechNetwork.classifyPlayerUtterance("hi"));
         assertEquals(SpeechAct.QUESTION, PACSpeechNetwork.classifyPlayerUtterance("куда ты идёшь?"));
         assertEquals(SpeechAct.STATEMENT, PACSpeechNetwork.classifyPlayerUtterance("камень"));
+    }
+
+    @Test
+    void shortEnglishGreetingWordsDoNotMatchInsideOtherWords() {
+        assertEquals(SpeechAct.STATEMENT,
+                PACSpeechNetwork.classifyPlayerUtterance("this is a stone"));
+        assertEquals(SpeechAct.STATEMENT,
+                PACSpeechNetwork.classifyPlayerUtterance("the history is incomplete"));
     }
 }
