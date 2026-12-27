@@ -8,7 +8,7 @@ PACBrain contains separate learned encoders and recurrent states for self/body, 
 
 Four streams compete for a limited global workspace. A bounded differentiable associative memory stores and retrieves latent episodes. Separate recurrent processes maintain self, world and integrated state. Prediction, uncertainty and surprise/salience heads learn from next-observation outcomes. Counterfactual prediction can compare several candidate motor actions without committing the subject's memory state.
 
-The prediction head is residual: it starts at the persistence baseline and learns changes from action-conditioned evidence. Each subject receives an independent recurrent state and associative memory. Model weights may be shared as an initial capability, but autobiographical state and personal experience remain private.
+The prediction head is residual: it starts at the persistence baseline and learns changes from action-conditioned evidence. Each subject receives an independent recurrent state and associative memory. The Forge entity now contains a versioned NBT state container for these seven tensors, ready for ONNX data exchange; the actual Forge inference bridge remains unimplemented. Model weights may be shared as an initial capability, but autobiographical state and personal experience remain private.
 
 This is a research prototype. It does not prove subjective consciousness, does not generate natural-language text, and does not yet make the live Minecraft subjects use PACBrain.
 
