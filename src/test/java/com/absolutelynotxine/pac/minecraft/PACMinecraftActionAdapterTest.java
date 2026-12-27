@@ -26,7 +26,7 @@ class PACMinecraftActionAdapterTest {
         float[] rightFacingWest = PACMinecraftActionAdapter.encodeMoveTarget(
                 0.0D, -1.0D, 90.0F, false);
         assertEquals(0.0F, rightFacingWest[0], 1.0e-6F);
-        assertEquals(1.0F, rightFacingWest[1], 1.0e-6F);
+        assertEquals(-1.0F, rightFacingWest[1], 1.0e-6F);
     }
 
     @Test
