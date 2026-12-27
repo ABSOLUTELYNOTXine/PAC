@@ -157,7 +157,7 @@ class PACBrainStateDataTest {
                 0.6F, new float[]{0.25F, 0.25F, 0.25F, 0.25F});
 
         CompoundTag saved = state.save();
-        saved.putFloat("attention_salience_bits", Float.NaN);
+        saved.putInt("attention_salience_bits", Float.floatToRawIntBits(Float.NaN));
         PACBrainStateData restored = new PACBrainStateData();
         assertTrue(restored.load(saved));
         assertTrue(restored.isInitialized());
