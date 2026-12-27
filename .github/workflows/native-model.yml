@@ -98,8 +98,9 @@ jobs:
             fi
             cp "$GITHUB_WORKSPACE/$DATASET_PATH" artifacts/pac_experience.npz
           else
-            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 43
+            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 43 --layouts divider cross rooms
           fi
+          PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_ood_evaluation.npz --episodes 20 --steps "$STEPS" --seed 1043 --layouts maze open
       - name: Train or resume PACBrain
         working-directory: native-model
         env:
@@ -108,9 +109,9 @@ jobs:
           MEMORY_SLOTS: ${{ inputs.memory_slots || '32' }}
         run: |
           if [ -f resume/pac_brain_checkpoint.pt ]; then
-            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size "$HIDDEN_SIZE" --memory-slots "$MEMORY_SLOTS" --resume resume/pac_brain_checkpoint.pt
+            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size "$HIDDEN_SIZE" --memory-slots "$MEMORY_SLOTS" --evaluation-dataset artifacts/pac_ood_evaluation.npz --resume resume/pac_brain_checkpoint.pt
           else
-            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size "$HIDDEN_SIZE" --memory-slots "$MEMORY_SLOTS"
+            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size "$HIDDEN_SIZE" --memory-slots "$MEMORY_SLOTS" --evaluation-dataset artifacts/pac_ood_evaluation.npz
           fi
       - name: Upload trained PACBrain checkpoint and experience data
         uses: actions/upload-artifact@v4
@@ -119,5 +120,6 @@ jobs:
           path: |
             native-model/artifacts/pac_brain_checkpoint.pt
             native-model/artifacts/pac_experience.npz
+            native-model/artifacts/pac_ood_evaluation.npz
           if-no-files-found: error
           retention-days: 30
