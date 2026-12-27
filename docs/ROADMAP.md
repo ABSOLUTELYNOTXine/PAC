@@ -31,6 +31,17 @@
 
 ## 0.3 — PACBrain predictive architecture
 
+- [x] Add an individually persistent symbolic Reasoning Core alongside the predictive network
+- [x] Track self-capability estimates from action outcomes and prediction errors
+- [x] Store explicit world relations with evidence confidence and provenance
+- [x] Maintain weighted beliefs with separate supporting/refuting evidence and conflict detection
+- [x] Add bounded transitive deduction over explicit is_a, part_of and located_in premises
+- [x] Generate competing hypotheses from contradictions and surprising outcomes
+- [x] Generate internal epistemic goals from novelty, uncertainty, contradictions and repeated failures
+- [x] Reflect on predicted-versus-observed outcomes and persist reasoning state per subject
+- [ ] Expand grounded relation extraction beyond visible-surface material observations
+- [ ] Evaluate deduction, calibration, hypothesis testing and goal completion on held-out tasks
+
 - [x] Separate learned self/body and visible-world encoders
 - [x] Central reticle and action-feedback encoders
 - [x] Competitive four-channel global workspace
@@ -174,6 +185,10 @@
 - [ ] Share practices through demonstration and speech
 - [ ] Evaluate transfer, uncertainty, memory consolidation and individual differences
 - [ ] Separate computational milestones from claims about subjective experience
+
+## Reasoning Core boundary
+
+The Reasoning Core is a bounded evidence-driven symbolic subsystem. It does not yet provide broad semantic understanding, unrestricted multi-step planning, complete causal discovery or demonstrated subjective experience. Language generation receives its evidence summary and active epistemic questions, but remains a separate communication interface.
 
 ## Research gate
 
