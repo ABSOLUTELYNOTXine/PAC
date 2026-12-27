@@ -35,6 +35,22 @@ public final class PACPerspective {
     private PACPerspective() {
     }
 
+    /** Spectator entities are outside the subject's perceptual world. */
+    public static boolean isPerceptionEligible(boolean spectator) {
+        return !spectator;
+    }
+
+    public static boolean canPerceiveEntity(Entity observer, Entity target, double maxRange) {
+        if (observer == null || target == null || observer == target
+                || observer.level() != target.level()
+                || !isPerceptionEligible(target.isSpectator())) {
+            return false;
+        }
+        Vec3 targetPoint = target.getBoundingBox().getCenter();
+        return isInsideVisualRange(observer, targetPoint, maxRange)
+                && hasClearLineOfSight(observer.level(), observer, targetPoint);
+    }
+
     public static boolean isInsideVisualCone(Vec3 lookDirection, Vec3 eyeToTarget) {
         if (lookDirection == null || eyeToTarget == null
                 || lookDirection.lengthSqr() < VECTOR_EPSILON_SQUARED
@@ -133,7 +149,7 @@ public final class PACPerspective {
                 eye,
                 end,
                 searchArea,
-                candidate -> candidate != observer && !candidate.isSpectator()
+                candidate -> candidate != observer && isPerceptionEligible(candidate.isSpectator())
                         && targetFilter.test(candidate)
         );
         if (entityHit == null) {

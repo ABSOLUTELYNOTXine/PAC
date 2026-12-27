@@ -73,7 +73,7 @@ public final class PACSpeechNetwork {
 
     /** Routes player chat to nearby PAC subjects in the same dimension. */
     public static int receivePlayerChat(ServerPlayer player, String rawText) {
-        if (player == null || rawText == null || rawText.isBlank()
+        if (player == null || player.isSpectator() || rawText == null || rawText.isBlank()
                 || !(player.level() instanceof ServerLevel level)) {
             return 0;
         }

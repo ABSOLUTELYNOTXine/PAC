@@ -1,0 +1,35 @@
+name: PAC Native Model
+
+on:
+  push:
+    branches: [ main, "prototype/**" ]
+    paths:
+      - "native-model/**"
+      - ".github/workflows/native-model.yml"
+  pull_request:
+    paths:
+      - "native-model/**"
+      - ".github/workflows/native-model.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rpcm-tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run native-model tests
+        working-directory: native-model
+        run: python -m unittest discover -s tests -v

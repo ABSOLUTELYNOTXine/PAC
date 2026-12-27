@@ -15,7 +15,12 @@ public final class LocalSpeech {
 
     /** Pure recipient rule, separately testable from the Minecraft server adapter. */
     public static boolean canHear(double distanceSquared, boolean openAir) {
-        return openAir && distanceSquared >= 0.0D && distanceSquared <= RADIUS_SQUARED;
+        return canHear(distanceSquared, openAir, false);
+    }
+
+    /** Spectators are observers, not participants in the subjects' social world. */
+    public static boolean canHear(double distanceSquared, boolean openAir, boolean spectator) {
+        return !spectator && openAir && distanceSquared >= 0.0D && distanceSquared <= RADIUS_SQUARED;
     }
 
     public static int deliver(
@@ -33,11 +38,14 @@ public final class LocalSpeech {
         int delivered = 0;
 
         for (ServerPlayer player : sourceLevel.players()) {
+            if (player.isSpectator()) {
+                continue;
+            }
             if (player.position().distanceToSqr(speakerPosition) > RADIUS_SQUARED) {
                 continue;
             }
             boolean openAir = limbo || sourceLevel.canSeeSky(player.blockPosition());
-            if (!canHear(player.position().distanceToSqr(speakerPosition), openAir)) {
+            if (!canHear(player.position().distanceToSqr(speakerPosition), openAir, player.isSpectator())) {
                 continue;
             }
             player.sendSystemMessage(line);

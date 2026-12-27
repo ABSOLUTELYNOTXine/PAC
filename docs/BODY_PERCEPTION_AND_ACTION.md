@@ -64,6 +64,18 @@ A target is visually perceived only when all are true:
 
 A world interaction can begin only against a currently visible target. A target in peripheral vision is known to be present but cannot be directly interacted with until the subject turns and centres its aim.
 
+## Spectator invisibility
+
+A player in Spectator mode is absent from the subject's perceptual and social world:
+
+- It cannot enter visual perception or central-reticle entity selection.
+- Its coordinates, camera movement and presence are not exposed to cognition.
+- Its chat is not delivered as a locally heard utterance.
+- Local PAC speech is not delivered to spectator players.
+- It cannot create remembered encounters or social relationships.
+
+Survival and Creative players remain perceptible under ordinary visual, range and line-of-sight rules. Spectator exclusion must be enforced at every sensory ingress, not only in the entity-targeting helper.
+
 ## No omniscient server leakage
 
 Minecraft's server necessarily has access to loaded world data for physics and collision. That information must not be passed directly into cognition.

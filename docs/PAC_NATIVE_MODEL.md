@@ -1,82 +1,86 @@
-# PAC Native Model — research specification 0.1
+# PAC Native Model — RPCM research prototype
 
 ## Current truth
 
-PAC does not currently contain a trained neural model or its own language model. The existing Java code is a hand-written cognitive scaffold: autobiographical events, simple affect variables, relationship records and a limited global workspace. It is not a learned model and is not evidence of consciousness.
+PAC now has two distinct things:
 
-## Design decision
+1. A hand-written Java cognitive scaffold: autobiographical events, simple affect variables, relationship records and a limited global workspace.
+2. A first PAC-owned trainable neural component in native-model/: the Recurrent Predictive Cognitive Model (RPCM).
 
-PAC should not use a third-party pretrained LLM as its mind. The project should develop its own trainable cognitive architecture and model weights. This does not mean reimplementing Forge, Java, CUDA, tensor arithmetic or Minecraft. Existing engineering infrastructure may be used; the original work must be PAC's architecture, state representation, learning objectives, training process, weights and evaluation suite.
+RPCM is initialized with random weights and trained from scratch. It does not load third-party pretrained model weights and is not a language model. This is a first learned component, not a complete mind and not evidence of subjective consciousness.
 
-## Proposed architecture: Recurrent Predictive Cognitive Model (RPCM)
+## Design rule: build the model, not the math stack
 
-RPCM is a research name, not a validated theory of consciousness.
+PAC owns its architecture, state representation, learning objectives, training code, weights and evaluation suite. We may use established tensor libraries to perform matrix operations and automatic differentiation. Rewriting CUDA or a mature tensor runtime would add engineering risk without making the cognitive architecture more original.
 
-Each subject maintains a private, persistent recurrent state. The model receives structured sensory and internal evidence, updates its latent state, predicts near-future observations and action outcomes, and revises its world model when predictions fail.
+The training model currently uses PyTorch. The eventual Forge runtime must receive a compact exported model and run inference asynchronously; PyTorch itself will not run on the Minecraft server tick.
 
-### Input streams
+## RPCM v0.1 architecture
 
-- Visual evidence limited to the subject's 80-degree field and eye-origin line-of-sight.
-- Aim evidence from the central reticle and exact block/entity hit.
-- Body state: position, orientation, movement, held item, inventory and current action progress.
-- World events actually observed or otherwise sensed by that subject.
-- Social evidence: heard utterances, visible people, interactions and relationship history.
-- Internal state: affect, retrieved memories, uncertainty and cognitive load.
+At each time step the model receives:
+- a normalized observation vector representing only the subject's own current sensory evidence;
+- a normalized motor-action vector representing the action taken from that observation.
 
-No raw server-wide entity list, hidden inventory, undiscovered recipe table or complete loaded-chunk map may enter the model.
+The current reference dimensions are 128 observation features, 12 motor features and 128 recurrent hidden units. These dimensions are provisional until the Minecraft sensory and motor schemas are wired.
 
-### Recurrent cognitive loop
+The model performs:
 
-1. Encode current evidence into a shared latent representation.
-2. Integrate it recurrently with that subject's previous latent state.
-3. Retrieve relevant episodic memories by content and context.
-4. Predict plausible next observations and consequences of available body actions.
-5. Compute prediction error and uncertainty.
-6. Let surprise, personal relevance, affect and context compete for limited attention.
-7. Make attended information available through the global workspace.
-8. Generate revisable action proposals; the Minecraft body independently validates each proposal against current senses, inventory and game rules.
-9. Learn from the observed result and store it in the subject's private history.
+1. Observation encoding through a learned projection.
+2. Motor-action encoding through a separate learned projection.
+3. Recurrent integration using a GRU cell and the subject's previous latent state.
+4. Prediction of the next observation vector.
+5. Estimation of predictive log-variance.
+6. Estimation of an attention/salience signal trained against observed prediction surprise.
 
-This is an engineering hypothesis. It is not known to create subjective experience.
+The recurrent transition is:
 
-## Individuality without a preset personality
+    h_t = GRU(tanh(E_o(o_t) + E_a(a_t)), h_(t-1))
 
-The first tribe may share one base architecture for efficiency. Shared model weights do not mean shared memories or a hive mind.
+The predictive head estimates o_(t+1) from h_t. The uncertainty head estimates the expected error scale. The salience head estimates how surprising the next observation is likely to be.
 
-Every subject has its own recurrent hidden state, autobiographical memory, social graph, affective history and persistent personal adaptation. Personal adaptations remain private. Personality is not loaded as a profile; it develops from different events, relationships and learned expectations.
+The first objective is self-supervised predictive learning: the subject does not need a labelled list of goals or a hand-authored answer for every situation. Its prediction is compared with the next observation it actually receives.
 
-## Learning from Minecraft
+## What RPCM does not do yet
 
-The model learns through grounded prediction and outcomes:
+- It does not choose high-level goals.
+- It does not produce natural-language text.
+- It does not perceive Minecraft directly until the sensory adapter is implemented.
+- It does not yet retrieve episodic memories inside the neural network.
+- It does not yet select motor actions using counterfactual rollouts.
+- It does not yet run inside PACMind or maintain five separate runtime states in Minecraft.
 
-- Predict what follows a visible action.
-- Compare prediction with the observed result.
-- Detect repeated regularities in materials, tools and environments.
-- Form and revise concepts from evidence.
-- Store procedures only after learning or observing them.
-- Transfer knowledge through demonstration, observation and communication, never instant global synchronisation.
+The next model stages will add associative episodic retrieval, counterfactual action prediction, uncertainty-calibrated attention, and integration with the global workspace. A language faculty will be a separate PAC-native model, not the centre of cognition.
 
-For example, the model does not start with a built-in "flint axe recipe" concept. It may form representations of a sharp stone, a useful edge, a handle and a procedure if those properties are encountered and tested.
+## Individuality and knowledge isolation
 
-A small action/affordance vocabulary is necessary at the body interface, but it must not become a hard-coded life-goal tree.
+A shared base architecture is not a shared mind. Each subject must have its own recurrent state, autobiographical memory, social beliefs, affective history and personal adaptation.
 
-## Training plan
+To prevent a hive mind, subject-specific learning must not silently change another subject's knowledge. During a live world session the general base weights are frozen. Personal updates are stored per subject. Any knowledge another subject learns must reach the others through observed demonstrations, communication or other explicitly perceived evidence.
 
-1. Define the sensory/action protocol and reproducible simulator logs.
-2. Train a small predictive model on action-observation sequences from controlled Minecraft test worlds.
-3. Validate prediction, uncertainty, memory retrieval and transfer to unseen situations.
-4. Add continual learning with bounded replay and subject-private adaptations.
-5. Develop a separate small language faculty mapping internal semantic content to speech and incoming language back to structured hypotheses.
-6. Test novel dialogue and grounded reference, not canned dialogue matching.
+The common initial model may learn generic sensorimotor regularities in controlled training environments, but it must not be preloaded with Minecraft technology knowledge such as hidden recipes, ore locations or a technology tree.
 
-The language faculty is not the central mind. It runs asynchronously and only when communication is cognitively relevant.
+## Sensory contract
+
+The eventual observation encoder must receive only:
+- visual samples from the 80-degree field with eye-origin occlusion checks;
+- the central reticle's current hit result and exact hit face;
+- proprioception and the player's equivalent body state;
+- sound direction/intensity without magically identifying an unseen source;
+- speech actually heard by that subject;
+- action outcomes actually observed by that subject.
+
+No world-wide entity list, hidden inventory, undiscovered recipe table, spectator-player data or full loaded-chunk map may enter a training sample.
+
+## Training and evidence
+
+native-model/tests includes a deterministic synthetic-dynamics smoke test. In the current local run, the toy predictive MSE fell from about 0.0626 to 0.00237 over 160 optimisation steps. This verifies only that the network can learn a simple synthetic transition rule. It is not Minecraft training, general intelligence, language competence or a consciousness test.
+
+Real training begins only after Minecraft emits validated sensory/action trajectories. These logs must preserve each subject's perspective and identity and must not expose omniscient server data.
 
 ## Hardware reality
 
-The development machine has 16 GB RAM and an RTX 3050 Laptop GPU with 4 GB VRAM. This is enough to prototype a small custom recurrent/predictive network and run five lightweight Java cognitive states. It is not enough for comfortable local training of a large human-level language model from scratch. A small model can be trained for experiments; language competence will be limited by model size, data quality, training time and compute.
+The development machine has 16 GB system RAM and an RTX 3050 Laptop GPU with 4 GB VRAM. This is adequate for experiments with a small recurrent predictive model and five private recurrent states. It is not adequate for comfortable local training of a large human-level language model from scratch. The first RPCM is intentionally small. Training can use CPU or a GPU-enabled PyTorch install; the inference engine must not stall Minecraft's server thread.
 
-Do not silently substitute pretrained third-party weights when the custom model struggles. Report the limitation and measure it.
+## Consciousness boundary
 
-## Scientific gate
-
-No architecture, training loss, benchmark score, dialogue sample or behavioural imitation proves subjective experience. Claims about consciousness require separate theoretical and empirical justification. PAC reports implemented mechanisms and behavioural results without presenting them as proof of phenomenal consciousness.
+No architecture, training loss, benchmark score, dialogue sample or behavioural imitation proves subjective experience. We can test integration, continuity, learning, self/world modelling, prediction, uncertainty, memory and flexible behaviour. Whether those properties entail phenomenal experience remains unresolved. PAC should report evidence honestly rather than automatically declaring the system conscious or automatically denying the possibility.

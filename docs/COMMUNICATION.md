@@ -7,6 +7,7 @@ Speech is local and dimension-scoped, never a global server broadcast.
 - PAC-to-PAC utterances are perceived by active PAC subjects in the same dimension within 50 blocks.
 - PAC-to-player utterances in the living world are shown only to players within 50 blocks who are above ground and have sky access from their position.
 - Player chat is delivered to nearby PAC subjects only when the player is above ground and within 50 blocks.
+- Spectator players are excluded from both directions: PAC cannot receive their chat as perceived speech, and they do not receive PAC's local lines.
 - Limbo residents may communicate with other Limbo residents in their own dimension. They cannot use Limbo speech to contact the living-world tribe.
 - A subject's ordinary-world death ends its participation in the living-world speech channel, but does not disable communication inside Limbo.
 - Pending messages are stored in each listener entity's persistent NBT inbox until its cognitive runtime drains them.

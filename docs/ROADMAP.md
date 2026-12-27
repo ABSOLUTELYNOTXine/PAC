@@ -9,6 +9,7 @@
 - [x] Limited global workspace with competition and decay
 - [x] Irreversible living-world death contract
 - [x] Local speech transport and individual speech memory
+- [x] Spectator exclusion at visual-target and local-speech boundaries
 - [ ] Subject entity and full mind persistence integration
 - [ ] End-to-end Forge runtime test
 
@@ -27,8 +28,9 @@
 - [x] Pure 80-degree visual-cone geometry and unit tests
 - [x] Central reticle block ray and adjacent placement-cell calculation
 - [x] Central reticle entity targeting with block-occlusion check
+- [x] Spectator entities rejected by perceptual eligibility
 - [ ] Integrate reticle targeting with the subject body and real BlockItem placement validation
-- [ ] Eye-position line-of-sight tests for sensed entities and blocks
+- [ ] Eye-position line-of-sight tests for all sensed entities and blocks
 - [ ] Strict rule: all world targets must be currently visible and centred before interaction
 - [ ] No hidden-entity enumeration or unseen world-state leakage into cognition
 - [ ] Hearing provides only a directional cue unless source is visually acquired
@@ -48,19 +50,23 @@
 
 ## 0.5 — PAC Native Model
 
-- [ ] Define RPCM tensor/state protocol and sensory/action schemas
-- [ ] Implement a minimal trainable recurrent predictive model from scratch
-- [ ] Train from controlled Minecraft action-observation sequences
-- [ ] Add prediction-error-driven attention and uncertainty calibration
-- [ ] Add subject-private recurrent state and personal adaptation
-- [ ] Add episodic memory retrieval and consolidation
+- [x] First trainable recurrent predictive core initialized from random weights
+- [x] Action-conditioned next-observation prediction
+- [x] Predictive uncertainty and surprise/salience heads
+- [x] Synthetic learning smoke test showing reduced prediction error
+- [ ] Define and freeze the Minecraft sensory/action tensor schema
+- [ ] Train from controlled, perspective-limited Minecraft action-observation sequences
+- [ ] Export the trained model for lightweight asynchronous Java inference
+- [ ] Add subject-private recurrent runtime state and personal adaptation
+- [ ] Add associative episodic memory retrieval and consolidation
+- [ ] Add counterfactual action-outcome prediction without a hard-coded goal tree
 - [ ] Develop a separate PAC-native language faculty
 - [ ] Evaluate transfer to novel environments and interactions
 
 ## 0.6 — Cultural accumulation
 
 - Discover tool affordances through grounded experiments.
-- Represent skills and practices as knowledge acquired through experience.
+- Represent skills and practices as knowledge acquired from experience.
 - Share knowledge through observation, demonstration and language.
 - Preserve individual differences; never synchronise the tribe's minds.
 

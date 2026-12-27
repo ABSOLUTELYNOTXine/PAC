@@ -28,6 +28,12 @@ class PACPerspectiveTest {
     }
 
     @Test
+    void spectatorEntitiesAreOutsideThePerceptualWorld() {
+        assertFalse(PACPerspective.isPerceptionEligible(true));
+        assertTrue(PACPerspective.isPerceptionEligible(false));
+    }
+
+    @Test
     void zeroLengthDirectionsAreNeverVisible() {
         assertFalse(PACPerspective.isInsideVisualCone(Vec3.ZERO, new Vec3(0.0D, 0.0D, 1.0D)));
         assertFalse(PACPerspective.isInsideVisualCone(new Vec3(0.0D, 0.0D, 1.0D), Vec3.ZERO));
