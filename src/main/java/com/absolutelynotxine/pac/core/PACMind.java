@@ -22,6 +22,7 @@ public final class PACMind {
     private final SocialModel socialModel;
     private final GlobalWorkspace workspace;
     private final PACCausalModel causalModel;
+    private PACReasoningCore reasoningCore;
     private AffectState affect;
     private boolean alive = true;
     private long cognitiveClockTicks;
@@ -40,6 +41,7 @@ public final class PACMind {
         this.workspace = Objects.requireNonNull(workspace, "workspace");
         this.causalModel = Objects.requireNonNull(causalModel, "causalModel");
         this.affect = Objects.requireNonNull(initialAffect, "initialAffect");
+        this.reasoningCore = new PACReasoningCore(subjectId);
     }
 
     /** Converts a heard utterance into this subject's own remembered experience. */
@@ -210,6 +212,7 @@ public final class PACMind {
         if (!alive) return;
         cognitiveClockTicks = Math.max(cognitiveClockTicks, experience.occurredAt());
         memory.remember(experience);
+        reasoningCore.observe(experience);
 
         if (experience.kind() == Experience.Kind.SOCIAL_INTERACTION
                 && experience.relatedSubject() != null) {
@@ -268,6 +271,7 @@ public final class PACMind {
     private void advanceAtTick(double elapsedSeconds, long simulationTick) {
         affect = affect.advance(elapsedSeconds);
         workspace.advance(elapsedSeconds);
+        reasoningCore.advance(cognitiveClockTicks);
         cognitiveClockTicks = Math.max(cognitiveClockTicks, simulationTick);
 
         // This is an internal relevance signal, not a command or a goal object.
@@ -280,6 +284,19 @@ public final class PACMind {
 
     public synchronized long cognitiveClockTicks() {
         return cognitiveClockTicks;
+    }
+
+    /** Adds an individually grounded world relation to the subject's beliefs. */
+    public synchronized PACReasoningCore.BeliefSnapshot recordWorldRelation(
+            String subject, String predicate, String object, boolean positive,
+            double confidence, String provenance, long occurredAt) {
+        if (!alive) return null;
+        return reasoningCore.recordWorldRelation(
+                subject, predicate, object, positive, confidence, provenance, occurredAt);
+    }
+
+    public synchronized PACReasoningCore reasoningCore() {
+        return reasoningCore;
     }
 
     /**
@@ -374,6 +391,7 @@ public final class PACMind {
         }
         root.put("workspace", workspaceList);
         root.put("causal_model", causalModel.save());
+        root.put("reasoning_core", reasoningCore.save());
         return root;
     }
 
@@ -424,6 +442,7 @@ public final class PACMind {
         }
 
         PACMind restored = new PACMind(id, memory, social, workspace, causalModel, affect);
+        restored.reasoningCore = PACReasoningCore.load(root.getCompound("reasoning_core"), id);
         restored.alive = !root.contains("alive") || root.getBoolean("alive");
         long migratedClockTicks;
         if (root.contains("cognitiveClockTicks")) {
