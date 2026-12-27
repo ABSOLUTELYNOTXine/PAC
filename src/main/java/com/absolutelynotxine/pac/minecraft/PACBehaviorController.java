@@ -46,7 +46,7 @@ public final class PACBehaviorController {
     private static final double SOCIAL_DRIVE_THRESHOLD = 0.54D;
     private static final double SOCIAL_STOP_DISTANCE_SQUARED = 9.0D;
     private static final double EXPLORE_STOP_DISTANCE_SQUARED = 3.0D;
-    private static final double TRIBE_FOLLOW_START_DISTANCE_SQUARED = 100.0D;
+    private static final double TRIBE_FOLLOW_START_DISTANCE_SQUARED = 36.0D;
     private static final double TRIBE_FOLLOW_STOP_DISTANCE_SQUARED = 6.25D;
     private static final double TRIBE_FORMATION_RADIUS = 2.4D;
 
