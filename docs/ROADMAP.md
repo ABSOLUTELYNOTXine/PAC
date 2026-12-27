@@ -92,13 +92,14 @@
 - [x] Preserve player messages for bounded retry after local language transport failures
 - [x] Add an explicit local-model connectivity probe command
 - [ ] Validate local model transport and generated responses in a live Forge session
-- [ ] Interpret unfamiliar natural-language instructions into validated body actions
+- [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
+- [ ] Broaden from bounded command intents to grounded, compositional and multi-step natural-language instructions
 - [x] Replace fixed phrase-template replies with a local open-domain language model conditioned on individual memories and relationships
 - [x] Add configurable English/Russian subject dialogue language while keeping UI and entity labels English
 - [ ] Learn language grounded in each subject's own perceptions and experiences rather than relying only on the shared pretrained local model
 - [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
-- [ ] Validate movement and speech in a live Minecraft session
+- [ ] Validate movement, group cohesion, language replies and language-to-action behavior in a live Minecraft session
 
 ## 0.34 — Limbo research dimension
 

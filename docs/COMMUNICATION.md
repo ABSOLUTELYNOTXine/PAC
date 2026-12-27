@@ -24,7 +24,9 @@ Pragmatic labels provide only weak evidence. Greetings and offers may provide a 
 
 The live dialogue path uses a separate local Qwen3-1.7B GGUF model served by llama.cpp on loopback. The prompt is conditioned on the recipient's current activity, inventory summary, relationship with the speaker and recent personal memories. English and Russian output can be selected independently of the English-only UI and entity labels. The model is a shared pretrained language capability, not a PAC-native language model and not yet trained on each subject's own lived conversations.
 
-Speech routing still has a deliberately narrow action layer: addressed messages trigger visual acquisition and approach; clearly phrased offers such as "take this" can transfer the speaker's held stack after mutual contact; a small set of "come here" phrases are marked as requests. Arbitrary paraphrase-to-action planning is not yet implemented. The local model must be running for natural-language replies. Use `/pac language test` to check the local endpoint; `/pac language status` reports configuration, not connectivity.
+The local model's response contract now contains a natural-language `reply` plus one bounded `action`: `NONE`, `FOLLOW_SPEAKER`, `STOP` or `COLLECT_VISIBLE_ITEM`. The subject's server-side motor validates speaker identity and mutual face-to-face contact before accepting an action. Following is limited to the actual player who spoke; stopping cancels movement; item collection scans only currently visible dropped items. Offers such as "take this" remain a separate physical hand-transfer path, and addressed messages still trigger visual acquisition and approach before any reply.
+
+This is a first language-to-action bridge, not a general planner. Unsupported or malformed action output falls back to ordinary speech with `NONE`; arbitrary paraphrase-to-action planning, multi-step tasks and learned social action policies remain unfinished. The local model must be running for natural-language replies. Use `/pac language test` to check the local endpoint; `/pac language status` reports configuration, not connectivity.
 
 ## Current limitations
 
