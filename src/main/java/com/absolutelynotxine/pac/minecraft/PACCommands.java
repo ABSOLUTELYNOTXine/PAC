@@ -55,7 +55,7 @@ public final class PACCommands {
                 .then(Commands.literal("craft")
                         .then(Commands.argument("subject", EntityArgument.entity())
                                 .then(Commands.argument("recipe", StringArgumentType.word())
-                                        .executes(PACCommands::craftLearnedRecipe))));
+                                        .executes(PACCommands::craftLearnedRecipe)))));
     }
 
     private static int languageStatus(CommandContext<CommandSourceStack> context) {
