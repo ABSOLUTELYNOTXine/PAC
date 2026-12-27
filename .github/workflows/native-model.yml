@@ -93,9 +93,9 @@ jobs:
             fi
             cp "$GITHUB_WORKSPACE/$DATASET_PATH" artifacts/pac_experience.npz
           else
-            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 43 --layouts divider cross rooms
+            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 43 --layouts divider cross rooms stairs narrow
           fi
-          PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_ood_evaluation.npz --episodes 20 --steps "$STEPS" --seed 1043 --layouts maze open
+          PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_ood_evaluation.npz --episodes 24 --steps "$STEPS" --seed 1043 --layouts maze open parkour low-ceiling
       - name: Train or resume PACBrain
         working-directory: native-model
         env:

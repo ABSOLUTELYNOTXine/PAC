@@ -11,7 +11,20 @@ import numpy as np
 OBSERVATION_SIZE = 128
 ACTION_SIZE = 12
 SCHEMA_VERSION = 2
-LAYOUT_FAMILIES = ("divider", "cross", "rooms", "maze", "open")
+LAYOUT_FAMILIES = ("divider", "cross", "rooms", "maze", "open", "stairs", "parkour", "low-ceiling", "narrow")
+
+# Survival-player movement envelope in blocks per 20 Hz simulation tick.
+# 0.21585 b/t is the 4.317 b/s vanilla walk baseline; sprint is 1.3x.
+PLAYER_WALK_SPEED = 0.21585
+PLAYER_SPRINT_SPEED = PLAYER_WALK_SPEED * 1.3
+PLAYER_JUMP_VELOCITY = 0.42
+PLAYER_GRAVITY = 0.08
+PLAYER_GROUND_FRICTION = 0.546
+PLAYER_AIR_FRICTION = 0.91
+PLAYER_STEP_HEIGHT = 0.6
+PLAYER_BODY_RADIUS = 0.30
+PLAYER_BODY_HEIGHT = 1.80
+PLAYER_EYE_HEIGHT = 1.62
 VISION_HORIZONTAL_DEGREES = (-40.0, -20.0, 0.0, 20.0, 40.0)
 VISION_VERTICAL_DEGREES = (-10.0, 0.0, 10.0)
 VISION_RANGE = 10.0
@@ -123,6 +136,36 @@ class VoxelSandbox:
                 self.world[x_start:x_end, 1:4, z] = STONE
                 opening = max(x_start + 1, x_end - 3) if index % 2 == 0 else x_start + 1
                 self.world[opening:opening + 2, 1:4, z] = AIR
+        elif self.layout_family == "stairs":
+            # Ascending and descending block steps require camera pitch, jumps,
+            # grounded recovery and repeated collision checks.
+            for index, z in enumerate(range(7, min(self.depth - 2, 19))):
+                height = 1 + min(2, index // 3)
+                self.world[2:5, 1:height + 1, z] = STONE
+            for index, z in enumerate(range(19, min(self.depth - 2, 25))):
+                height = max(0, 2 - index // 2)
+                if height:
+                    self.world[2:5, 1:height + 1, z] = STONE
+        elif self.layout_family == "parkour":
+            # Short floor gaps and separated landing islands create jump timing
+            # examples. The world boundary remains solid and finite.
+            for start in (8, 13, 18):
+                end = min(start + 2, self.depth - 2)
+                self.world[2:6, 0, start:end] = AIR
+                island = min(end + 1, self.depth - 3)
+                self.world[2:6, 0, island:island + 2] = STONE
+        elif self.layout_family == "low-ceiling":
+            # Low overhead blocks require the agent to stop jumping and keep its
+            # view/body clearance in mind while moving through a narrow tunnel.
+            self.world[2:7, 3, 6:min(19, self.depth - 2)] = STONE
+            self.world[2:7, 2, 6:min(19, self.depth - 2)] = STONE
+            self.world[4, 2:4, 6:min(19, self.depth - 2)] = AIR
+        elif self.layout_family == "narrow":
+            # One-block-wide turns and corridors test body width and cornering.
+            self.world[4, 1:4, 2:self.depth - 2] = STONE
+            self.world[5, 1:4, 2:self.depth - 2] = STONE
+            self.world[4, 1:4, 8:11] = AIR
+            self.world[5, 1:4, 14:17] = AIR
         # "open" deliberately has only boundary walls and resource patches.
 
         # Structured but seed-varied resource/material patches.
@@ -155,7 +198,7 @@ class VoxelSandbox:
         )
 
     def _raycast(self, yaw: float, pitch: float, reach: float) -> RayHit | None:
-        origin = self.position + np.array([0.0, 1.62, 0.0], dtype=np.float32)
+        origin = self.position + np.array([0.0, PLAYER_EYE_HEIGHT, 0.0], dtype=np.float32)
         direction = self._look_vector(yaw, pitch)
         previous = np.floor(origin).astype(int)
 
@@ -263,13 +306,13 @@ class VoxelSandbox:
         return observation
 
     def _collides(self, position: np.ndarray) -> bool:
-        radius = 0.25
+        radius = PLAYER_BODY_RADIUS
         min_x = int(np.floor(position[0] - radius))
         max_x = int(np.floor(position[0] + radius))
         min_z = int(np.floor(position[2] - radius))
         max_z = int(np.floor(position[2] + radius))
         min_y = int(np.floor(position[1] + 1.0e-4))
-        max_y = int(np.floor(position[1] + 1.8 - 1.0e-4))
+        max_y = int(np.floor(position[1] + PLAYER_BODY_HEIGHT - 1.0e-4))
 
         for x in range(min_x, max_x + 1):
             for z in range(min_z, max_z + 1):
@@ -280,50 +323,81 @@ class VoxelSandbox:
                         return True
         return False
 
+    def _move_horizontal_axis(self, axis: int, delta: float, was_grounded: bool) -> None:
+        if abs(delta) < 1.0e-8:
+            return
+        candidate = self.position.copy()
+        candidate[axis] += delta
+        if not self._collides(candidate):
+            self.position[axis] = candidate[axis]
+            return
+
+        # Minecraft players have a 0.6-block step-height allowance. This permits
+        # slabs and small ledges, never a full one-block wall.
+        if was_grounded:
+            stepped = self.position.copy()
+            stepped[1] += PLAYER_STEP_HEIGHT
+            stepped[axis] += delta
+            if not self._collides(stepped):
+                self.position[:] = stepped
+                self.grounded = False
+                return
+
+        self.velocity[axis] = 0.0
+        self.last_collision = 1.0
+
     def _apply_movement(self, action: np.ndarray) -> None:
-        sprint = 1.35 if action[11] > 0.5 else 1.0
-        speed = 0.085 * sprint
-        forward = np.array([-np.sin(self.yaw), 0.0, np.cos(self.yaw)])
-        right = np.array([np.cos(self.yaw), 0.0, np.sin(self.yaw)])
-        horizontal = (forward * action[0] + right * action[1]) * speed
+        was_grounded = self.grounded
+        sprinting = action[11] > 0.5
+        max_speed = PLAYER_SPRINT_SPEED if sprinting else PLAYER_WALK_SPEED
+        forward = np.array([-np.sin(self.yaw), 0.0, np.cos(self.yaw)], dtype=np.float32)
+        right = np.array([np.cos(self.yaw), 0.0, np.sin(self.yaw)], dtype=np.float32)
+        wish = forward * float(action[0]) + right * float(action[1])
+        wish_length = float(np.linalg.norm(wish))
+        if wish_length > 1.0:
+            wish /= wish_length
+        elif wish_length > 1.0e-8:
+            wish /= max(1.0, wish_length)
+
+        friction = PLAYER_GROUND_FRICTION if was_grounded else PLAYER_AIR_FRICTION
+        acceleration = max_speed * (1.0 - friction)
+        if not was_grounded:
+            acceleration *= 0.28  # limited air steering, as in player movement
+        self.velocity[0] = self.velocity[0] * friction + wish[0] * acceleration
+        self.velocity[2] = self.velocity[2] * friction + wish[2] * acceleration
+        horizontal_speed = float(np.linalg.norm(self.velocity[[0, 2]]))
+        if horizontal_speed > max_speed:
+            self.velocity[[0, 2]] *= max_speed / horizontal_speed
+
         self.last_collision = 0.0
+        self._move_horizontal_axis(0, float(self.velocity[0]), was_grounded)
+        self._move_horizontal_axis(2, float(self.velocity[2]), was_grounded)
 
-        candidate_x = self.position.copy()
-        candidate_x[0] += horizontal[0]
-        if self._collides(candidate_x):
-            self.last_collision = 1.0
-        else:
-            self.position[0] = candidate_x[0]
-
-        candidate_z = self.position.copy()
-        candidate_z[2] += horizontal[2]
-        if self._collides(candidate_z):
-            self.last_collision = 1.0
-        else:
-            self.position[2] = candidate_z[2]
-
-        if action[4] > 0.5 and self.grounded:
-            self.velocity[1] = 0.42
+        jump_started = action[4] > 0.5 and self.grounded
+        if jump_started:
+            self.velocity[1] = PLAYER_JUMP_VELOCITY
             self.grounded = False
 
-        self.velocity[1] = max(-0.5, float(self.velocity[1]) - 0.08)
-        candidate_y = self.position.copy()
-        candidate_y[1] += self.velocity[1]
-        if self._collides(candidate_y):
-            if self.velocity[1] < 0:
-                self.grounded = True
-            self.velocity[1] = 0.0
-        else:
-            self.position[1] = candidate_y[1]
-            self.grounded = False
+        # A grounded, non-jumping body does not accumulate a fake floor
+        # collision every tick. Airborne bodies receive gravity and vertical
+        # drag; the collision solver resolves ceilings and landing.
+        if not self.grounded:
+            self.velocity[1] = max(-0.5, (float(self.velocity[1]) - PLAYER_GRAVITY) * 0.98)
+            candidate_y = self.position.copy()
+            candidate_y[1] += self.velocity[1]
+            if self._collides(candidate_y):
+                if self.velocity[1] < 0.0:
+                    self.grounded = True
+                self.last_collision = 1.0
+                self.velocity[1] = 0.0
+            else:
+                self.position[1] = candidate_y[1]
+                self.grounded = False
 
         if self.position[1] <= 1.0:
             self.position[1] = 1.0
             self.velocity[1] = 0.0
             self.grounded = True
-
-        self.velocity[0] = horizontal[0]
-        self.velocity[2] = horizontal[2]
 
     def _mine(self) -> None:
         hit = self._raycast(self.yaw, self.pitch, BLOCK_REACH)
@@ -453,6 +527,44 @@ def exploration_action(rng: np.random.Generator, observation: np.ndarray) -> np.
     return action
 
 
+def curriculum_action(
+    rng: np.random.Generator, observation: np.ndarray, tick: int, episode_steps: int
+) -> np.ndarray:
+    """Curriculum sampler covering locomotion, camera control and interactions.
+
+    The phase schedule guarantees that every trajectory contains controlled
+    movement primitives; the stochastic policy still contributes exploration.
+    """
+    action = exploration_action(rng, observation)
+    phase_length = max(4, episode_steps // 8)
+    phase = (tick // phase_length) % 8
+    if phase in (0, 1):  # ordinary forward walking and acceleration
+        action[:] = 0.0
+        action[0] = 1.0
+    elif phase == 2:  # lateral locomotion and diagonal normalization
+        action[:] = 0.0
+        action[0] = 0.65
+        action[1] = float(rng.choice((-1.0, 1.0)))
+    elif phase == 3:  # sustained sprint
+        action[:] = 0.0
+        action[0] = 1.0
+        action[11] = 1.0
+    elif phase == 4:  # sprint-jump sequence
+        action[:] = 0.0
+        action[0] = 1.0
+        action[11] = 1.0
+        action[4] = float(tick % phase_length == 0)
+    elif phase == 5:  # camera yaw sweep
+        action[:] = 0.0
+        action[2] = float(rng.choice((-0.8, 0.8)))
+    elif phase == 6:  # camera pitch and combined look/move control
+        action[:] = 0.0
+        action[0] = 0.35
+        action[3] = float(rng.choice((-0.6, 0.6)))
+    # Phase 7 retains the perception-conditioned exploratory interaction policy.
+    return action
+
+
 def generate_dataset(
     output_path: Path,
     episodes: int = 48,
@@ -480,7 +592,7 @@ def generate_dataset(
         observations[episode, 0] = current
         policy_rng = np.random.default_rng(seed * 1009 + episode)
         for tick in range(steps):
-            action = exploration_action(policy_rng, current)
+            action = curriculum_action(policy_rng, current, tick, steps)
             next_observation = world.step(action)
             actions[episode, tick] = action
             observations[episode, tick + 1] = next_observation

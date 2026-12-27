@@ -22,6 +22,9 @@
 - [x] Held-out evaluation and versioned checkpoint/optimizer resume
 - [x] PAC Lab training workflow and checkpoint artifacts
 - [x] Procedural multi-family maps and disjoint-family evaluation pipeline
+- [x] Curriculum-controlled walking, strafing, sprinting, camera yaw/pitch and jump-action demonstrations
+- [x] Player-sized collision body, acceleration/friction, air control, gravity, jump arc and step-height attempt in PAC Lab
+- [x] Additional stairs, parkour-gap, low-ceiling and narrow-corridor geometry families with disjoint-family evaluation
 - [x] Schema v1 OOD evaluation completed historically on divider/cross/rooms vs maze/open (MSE 0.024044 vs persistence 0.027477; old ray encoding, not comparable with v2)
 - [x] Schema v2 fixes independent material/distance ray channels and rejects v1 datasets/checkpoints
 - [x] Retrain and repeat held-out/OOD evaluation using schema v2 (OOD MSE 0.025681 vs persistence 0.029058, about 11.6% lower; simplified PAC Lab only)
@@ -116,7 +119,7 @@
 - [ ] Strict shared sensory/action adapter and central-reticle action validation
 - [ ] No unseen-world leakage to cognitive state or target selection
 - [x] Openable vanilla 9x4 inventory menu with subject-specific reach validation
-- [ ] Full locomotion, collision, interaction and survival behaviour
+- [ ] Full locomotion, collision, interaction and survival behaviour in live Forge; PAC Lab physics is a training simulator, not proof of Minecraft parity
 
 ## 0.5 — Social cognition and language
 

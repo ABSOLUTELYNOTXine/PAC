@@ -18,6 +18,9 @@ from pac_rpcm.sandbox import (
     LAYOUT_FAMILIES,
     VoxelSandbox,
     generate_dataset,
+    curriculum_action,
+    PLAYER_WALK_SPEED,
+    PLAYER_SPRINT_SPEED,
 )
 
 
@@ -114,6 +117,105 @@ class VoxelSandboxTests(unittest.TestCase):
         bad[1] = np.nan
         with self.assertRaises(ValueError):
             world.step(bad)
+
+    def test_camera_controls_change_yaw_and_pitch_independently(self):
+        world = VoxelSandbox(seed=41, layout_family="open")
+        action = np.zeros(ACTION_SIZE, dtype=np.float32)
+        action[2] = 1.0
+        action[3] = 1.0
+        world.step(action)
+        self.assertAlmostEqual(world.yaw, 0.12, places=5)
+        self.assertAlmostEqual(world.pitch, 0.08, places=5)
+
+    def test_walk_and_sprint_reach_player_baseline_speeds(self):
+        world = VoxelSandbox(seed=42, width=64, height=12, depth=64, layout_family="open")
+        world.world.fill(0)
+        world.world[:, 0, :] = STONE
+        world.position[:] = (32.5, 1.0, 12.5)
+        walk = np.zeros(ACTION_SIZE, dtype=np.float32)
+        walk[0] = 1.0
+        for _ in range(40):
+            world.step(walk)
+        walk_speed = float(np.linalg.norm(world.velocity[[0, 2]]))
+        self.assertAlmostEqual(walk_speed, PLAYER_WALK_SPEED, delta=0.005)
+
+        sprint = walk.copy()
+        sprint[11] = 1.0
+        for _ in range(40):
+            world.step(sprint)
+        sprint_speed = float(np.linalg.norm(world.velocity[[0, 2]]))
+        self.assertAlmostEqual(sprint_speed, PLAYER_SPRINT_SPEED, delta=0.005)
+        self.assertAlmostEqual(sprint_speed / walk_speed, 1.3, delta=0.03)
+
+    def test_diagonal_input_is_normalized_to_the_same_speed_cap(self):
+        world = VoxelSandbox(seed=43, width=64, height=12, depth=64, layout_family="open")
+        world.world.fill(0)
+        world.world[:, 0, :] = STONE
+        world.position[:] = (32.5, 1.0, 12.5)
+        action = np.zeros(ACTION_SIZE, dtype=np.float32)
+        action[0] = 1.0
+        action[1] = 1.0
+        for _ in range(40):
+            world.step(action)
+        speed = float(np.linalg.norm(world.velocity[[0, 2]]))
+        self.assertAlmostEqual(speed, PLAYER_WALK_SPEED, delta=0.005)
+
+    def test_jump_has_a_real_arc_and_returns_to_ground(self):
+        world = VoxelSandbox(seed=44, layout_family="open")
+        world.world.fill(0)
+        world.world[:, 0, :] = STONE
+        jump = np.zeros(ACTION_SIZE, dtype=np.float32)
+        jump[4] = 1.0
+        world.step(jump)
+        heights = [float(world.position[1])]
+        idle = np.zeros(ACTION_SIZE, dtype=np.float32)
+        for _ in range(24):
+            world.step(idle)
+            heights.append(float(world.position[1]))
+        self.assertGreater(max(heights), 1.8)
+        self.assertTrue(world.grounded)
+        self.assertAlmostEqual(float(world.position[1]), 1.0, places=4)
+
+    def test_horizontal_inertia_decays_after_releasing_input(self):
+        world = VoxelSandbox(seed=45, width=64, height=12, depth=64, layout_family="open")
+        world.world.fill(0)
+        world.world[:, 0, :] = STONE
+        world.position[:] = (32.5, 1.0, 12.5)
+        move = np.zeros(ACTION_SIZE, dtype=np.float32)
+        move[0] = 1.0
+        for _ in range(20):
+            world.step(move)
+        before = float(np.linalg.norm(world.velocity[[0, 2]]))
+        idle = np.zeros(ACTION_SIZE, dtype=np.float32)
+        for _ in range(4):
+            world.step(idle)
+        after = float(np.linalg.norm(world.velocity[[0, 2]]))
+        self.assertGreater(before, after)
+        self.assertGreater(after, 0.0)
+
+    def test_body_collision_prevents_walking_through_a_wall(self):
+        world = VoxelSandbox(seed=46, layout_family="open")
+        world.world.fill(0)
+        world.world[:, 0, :] = STONE
+        world.world[1:5, 1:4, 4] = STONE
+        move = np.zeros(ACTION_SIZE, dtype=np.float32)
+        move[0] = 1.0
+        for _ in range(50):
+            world.step(move)
+        self.assertLess(float(world.position[2]), 3.71)
+        self.assertEqual(float(world.last_collision), 1.0)
+
+    def test_curriculum_explicitly_covers_camera_jump_strafe_and_sprint(self):
+        rng = np.random.default_rng(47)
+        observation = VoxelSandbox(seed=47, layout_family="open").observe()
+        actions = [curriculum_action(rng, observation, tick, 64) for tick in range(64)]
+        matrix = np.stack(actions)
+        self.assertTrue(np.any(matrix[:, 2] != 0.0))
+        self.assertTrue(np.any(matrix[:, 3] != 0.0))
+        self.assertTrue(np.any(matrix[:, 1] != 0.0))
+        self.assertTrue(np.any(matrix[:, 4] > 0.5))
+        self.assertTrue(np.any(matrix[:, 11] > 0.5))
+        self.assertLessEqual(float(np.max(np.linalg.norm(matrix[:, 0:2], axis=1))), 1.0 + 1e-6)
 
     def test_layout_families_have_distinct_deterministic_geometry(self):
         worlds = {family: VoxelSandbox(seed=101, layout_family=family) for family in LAYOUT_FAMILIES}
