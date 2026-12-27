@@ -62,8 +62,22 @@ class PACLimboArchitectureTest {
                 }
             }
         }
-        assertTrue(strandBlocks > 1000, "Wavy concrete strands should be present");
+        assertTrue(strandBlocks > 500, "Thin wavy concrete strands should be present");
         assertTrue(farStrandBlocks > 100, "Strands should continue beyond the old border");
+    }
+
+    @Test
+    void strandsStayAboveTheWalkingCorridor() {
+        for (int x = -96; x <= 96; x += 3) {
+            for (int z = -96; z <= 96; z += 3) {
+                if (PACLimboArchitecture.isArrivalPad(x, z)) continue;
+                for (int y = 71; y <= 77; y++) {
+                    assertNotEquals(PACLimboArchitecture.BlockKind.WHITE_CONCRETE,
+                            PACLimboArchitecture.blockKindAt(x, y, z),
+                            "A floating strand must not obstruct the walking corridor");
+                }
+            }
+        }
     }
 
     @Test
