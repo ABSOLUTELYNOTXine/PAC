@@ -62,6 +62,8 @@ public final class PACCommands {
 
             float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - z, player.getX() - x)) - 90.0D);
             subject.moveTo(x, player.getY(), z, yaw, 0.0F);
+            subject.setYHeadRot(yaw);
+            subject.setYBodyRot(yaw);
             if (level.noCollision(subject) && level.addFreshEntity(subject)) {
                 spawned++;
             }
