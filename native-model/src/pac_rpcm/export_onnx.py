@@ -186,7 +186,7 @@ def export_brain_checkpoint(
         str(output_path),
         input_names=list(INPUT_NAMES),
         output_names=list(OUTPUT_NAMES),
-        opset_version=17,
+        opset_version=18,
         dynamo=True,
         external_data=False,
         optimize=True,
