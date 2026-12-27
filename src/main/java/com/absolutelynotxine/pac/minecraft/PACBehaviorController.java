@@ -53,6 +53,7 @@ public final class PACBehaviorController {
     private String actionContext;
     private PACCausalModel.Prediction prediction;
     private UUID socialTargetId;
+    private UUID pendingSocialTargetId;
     private UUID itemTargetId;
     private boolean controlTrial;
     private int actionStartedAt;
@@ -69,6 +70,35 @@ public final class PACBehaviorController {
         if (subject.isInWaterOrBubble()) {
             stopCurrentAction(subject, false);
             return;
+        }
+
+        if (pendingSocialTargetId != null) {
+            ServerPlayer pendingTarget = level.getServer().getPlayerList().getPlayer(pendingSocialTargetId);
+            if (pendingTarget == null || pendingTarget.level() != level
+                    || !pendingTarget.isAlive() || pendingTarget.isSpectator()
+                    || subject.distanceToSqr(pendingTarget) > 24.0D * 24.0D) {
+                pendingSocialTargetId = null;
+            } else {
+                subject.getLookControl().setLookAt(pendingTarget, 10.0F, 8.0F);
+                if (!PACPerspective.canPerceiveEntity(subject, pendingTarget, 24.0D)) {
+                    stopMotor(subject);
+                    return;
+                }
+                if (subject.distanceToSqr(pendingTarget) <= SOCIAL_STOP_DISTANCE_SQUARED) {
+                    stopMotor(subject);
+                    return;
+                }
+                if (intent != Intent.APPROACH_VISIBLE_PLAYER
+                        || !pendingTarget.getUUID().equals(socialTargetId)) {
+                    if (intent == Intent.EXPLORE_VISIBLE_SURFACE) {
+                        finishExploration(subject, false);
+                    } else if (intent != Intent.NONE) {
+                        stopMotor(subject);
+                        clearIntent();
+                    }
+                    beginSocialApproach(subject, pendingTarget);
+                }
+            }
         }
         if (intent != Intent.NONE) {
             executeCurrentIntent(subject, level);
@@ -97,6 +127,29 @@ public final class PACBehaviorController {
         }
 
         updateIdleAttention(subject, visiblePlayer);
+    }
+
+    /** A queued direct message requests attention; movement starts after visual acquisition. */
+    public void requestSocialContact(PACSubjectEntity subject, ServerPlayer target) {
+        if (subject == null || target == null || !subject.isAlive()
+                || target.level() != subject.level() || !target.isAlive() || target.isSpectator()
+                || subject.distanceToSqr(target) > 24.0D * 24.0D) {
+            return;
+        }
+        pendingSocialTargetId = target.getUUID();
+        subject.getLookControl().setLookAt(target, 10.0F, 8.0F);
+        if (intent == Intent.EXPLORE_VISIBLE_SURFACE) {
+            finishExploration(subject, false);
+        } else if (intent == Intent.APPROACH_VISIBLE_PLAYER
+                && !target.getUUID().equals(socialTargetId)) {
+            finishSocialApproach(subject);
+        }
+    }
+
+    public void confirmSocialContact(UUID speakerId) {
+        if (speakerId != null && speakerId.equals(pendingSocialTargetId)) {
+            pendingSocialTargetId = null;
+        }
     }
 
     private boolean beginSocialApproach(PACSubjectEntity subject, ServerPlayer target) {

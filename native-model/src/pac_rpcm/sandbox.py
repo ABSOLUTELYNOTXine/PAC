@@ -151,9 +151,12 @@ class VoxelSandbox:
             # examples. The world boundary remains solid and finite.
             for start in (8, 13, 18):
                 end = min(start + 2, self.depth - 2)
-                self.world[2:6, 0, start:end] = AIR
+                # Raised one-block platforms contain real gaps, while the
+                # continuous base floor below remains available for recovery.
+                self.world[2:6, 1, max(3, start - 2):end + 2] = STONE
+                self.world[2:6, 1, start:end] = AIR
                 island = min(end + 1, self.depth - 3)
-                self.world[2:6, 0, island:island + 2] = STONE
+                self.world[2:6, 1, island:island + 2] = STONE
         elif self.layout_family == "low-ceiling":
             # Low overhead blocks require the agent to stop jumping and keep its
             # view/body clearance in mind while moving through a narrow tunnel.
@@ -562,6 +565,9 @@ def curriculum_action(
         action[0] = 0.35
         action[3] = float(rng.choice((-0.6, 0.6)))
     # Phase 7 retains the perception-conditioned exploratory interaction policy.
+    horizontal_length = float(np.linalg.norm(action[0:2]))
+    if horizontal_length > 1.0:
+        action[0:2] /= horizontal_length
     return action
 
 

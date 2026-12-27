@@ -31,4 +31,22 @@ class PACPeerInteractionTest {
         assertFalse(PACPeerInteraction.shouldInitiate(null, known));
         assertFalse(PACPeerInteraction.shouldInitiate(known, null));
     }
+
+    @Test
+    void conversationContactRequiresProximityFacingAndClearSight() {
+        assertTrue(PACSocialContact.canSpeak(9.0D, 0.8D, true));
+        assertFalse(PACSocialContact.canSpeak(25.0D, 0.8D, true));
+        assertFalse(PACSocialContact.canSpeak(9.0D, 0.2D, true));
+        assertFalse(PACSocialContact.canSpeak(9.0D, 0.8D, false));
+    }
+
+    @Test
+    void contactBoundariesAreInclusiveAndRejectInvalidValues() {
+        assertTrue(PACSocialContact.inRange(4.5D * 4.5D));
+        assertFalse(PACSocialContact.inRange(Double.NaN));
+        assertFalse(PACSocialContact.inRange(-1.0D));
+        assertFalse(PACSocialContact.isFacing(Double.NaN));
+        assertFalse(PACSocialContact.isFacing(0.49D));
+        assertTrue(PACSocialContact.isFacing(0.50D));
+    }
 }

@@ -233,6 +233,21 @@ public final class PACSubjectEntity extends PathfinderMob {
         lastPerceivedAt.put(playerId, gameTime);
     }
 
+    /** Requests a visible player contact for a queued addressed message. */
+    public void requestConversationContact(ServerPlayer player) {
+        if (level().isClientSide || player == null
+                || !(level() instanceof ServerLevel serverLevel)
+                || !serverLevel.getServer().isSameThread()) {
+            return;
+        }
+        behaviorController.requestSocialContact(this, player);
+    }
+
+    public void confirmConversationContact(UUID speakerId) {
+        if (level().isClientSide) return;
+        behaviorController.confirmSocialContact(speakerId);
+    }
+
     public boolean canStoreItem(ItemStack stack) {
         return inventory.canAccept(stack);
     }

@@ -108,6 +108,30 @@ public final class LocalSpeech {
         return delivered;
     }
 
+    /** Delivers a directed reply only to the player currently in face-to-face range. */
+    public static int deliverTo(
+            ServerLevel sourceLevel,
+            net.minecraft.server.level.ServerPlayer player,
+            Vec3 speakerPosition,
+            String speakerLabel,
+            net.minecraft.network.chat.Component utterance
+    ) {
+        if (sourceLevel == null || player == null || speakerPosition == null
+                || speakerLabel == null || utterance == null || player.isSpectator()
+                || player.level() != sourceLevel) {
+            return 0;
+        }
+        double distanceSquared = player.position().distanceToSqr(speakerPosition);
+        if (!PACSocialContact.inRange(distanceSquared)) return 0;
+        int occluders = countOccludingBlocks(
+                sourceLevel, speakerPosition.add(0.0D, 1.55D, 0.0D), player.getEyePosition()
+        );
+        if (occluders > 0) return 0;
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                "<" + speakerLabel + "> ").append(utterance));
+        return 1;
+    }
+
     private static double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }

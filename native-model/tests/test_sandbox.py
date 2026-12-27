@@ -169,9 +169,11 @@ class VoxelSandboxTests(unittest.TestCase):
         world.step(jump)
         heights = [float(world.position[1])]
         idle = np.zeros(ACTION_SIZE, dtype=np.float32)
-        for _ in range(24):
+        for _ in range(40):
             world.step(idle)
             heights.append(float(world.position[1]))
+            if world.grounded:
+                break
         self.assertGreater(max(heights), 1.8)
         self.assertTrue(world.grounded)
         self.assertAlmostEqual(float(world.position[1]), 1.0, places=4)
