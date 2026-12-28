@@ -75,7 +75,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         for index in range(40):
             rows.append({
                 "prompt": (
-                    f"[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    f"[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
                     f"MESSAGE=Where is route {index}?\\nTASK=reply-json"
                 ),
                 "completion": json.dumps({
@@ -89,7 +89,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "legacy.jsonl"
             path.write_text(
-                "\\n".join(json.dumps(row) for row in rows) + "\\n",
+                "\n".join(json.dumps(row) for row in rows) + "\n",
                 encoding="utf-8",
             )
             examples = load_examples(path)
