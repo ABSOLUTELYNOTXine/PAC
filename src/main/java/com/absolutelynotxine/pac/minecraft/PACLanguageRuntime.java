@@ -123,10 +123,11 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("A PAC subject may generate replies only for its addressed messages."));
         }
-        // Remember the utterance immediately on the server thread, even if
-        // generation later fails or the worker queue is temporarily full.
+        // Capture prior dialogue first, then remember the new utterance before
+        // asynchronous generation. This avoids feeding the same message twice.
+        Prompt prompt = buildTurnPrompt(subject, heard);
         subject.conversationState().record(heard.speakerName(), heard.content());
-        return submit(subject.getUUID(), buildTurnPrompt(subject, heard))
+        return submit(subject.getUUID(), prompt)
                 .thenApply(PACLanguageRuntime::parseLanguageTurn)
                 .thenApply(turn -> {
                     if (!turn.reply().isBlank() && !SILENCE.equals(turn.reply())) {
