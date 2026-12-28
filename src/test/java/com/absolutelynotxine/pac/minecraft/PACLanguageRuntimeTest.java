@@ -51,23 +51,30 @@ class PACLanguageRuntimeTest {
     void proactiveDialogueHasAnExplicitTrainingAlignedOutputContract() {
         String contract = PACLanguageRuntime.initiativeOutputContract();
 
-        assertTrue(contract.contains("\"reply\":\"one or two short natural spoken sentences, or [SILENCE]\""));
-        assertTrue(contract.contains("\"action\":\"NONE\""));
-        assertTrue(contract.contains("only when you have no useful information grounded in personal memory or current perception"));
+        assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("For peer-to-peer initiative, the action field must always be NONE."));
+        assertTrue(contract.contains("Use exactly [SILENCE] only when there is no useful grounded information"));
+        assertTrue(contract.contains("personal memory, recent conversation, current activity, or current perception"));
+        assertTrue(contract.contains("one plain JSON string"));
         assertTrue(contract.contains("grounded warning about a named person"));
         assertTrue(contract.contains("Do not add Markdown"));
+        assertFalse(contract.contains("\\"reply\\":\\"one or two short natural spoken sentences"));
     }
 
     @Test
     void incomingDialogueContractMatchesActionFirstTrainingAndRejectsSilence() {
         String contract = PACLanguageRuntime.turnOutputContract();
 
-        assertTrue(contract.indexOf("\"action\":")
-                < contract.indexOf("\"reply\":"));
-        assertTrue(contract.contains("Choose the action first"));
-        assertTrue(contract.contains("For incoming messages, answer naturally"));
-        assertTrue(contract.contains("do not use [SILENCE]"));
-        assertTrue(contract.contains("COLLECT_VISIBLE_ITEM"));
+        assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("FOLLOW_SPEAKER means leave this spot and accompany the speaker"));
+        assertTrue(contract.contains("STOP means remain at the current position and stop moving"));
+        assertTrue(contract.contains("COLLECT_VISIBLE_ITEM means pick up an item"));
+        assertTrue(contract.contains("For incoming messages, answer naturally and do not use [SILENCE]."));
+        assertTrue(contract.contains("Never put an object, array, action label, or second JSON structure inside reply."));
+        assertTrue(contract.contains("Use NONE when the request is ambiguous"));
+        assertFalse(contract.contains("\\"action\\":\\"NONE\\""));
+        assertFalse(contract.contains("one or two short natural spoken sentences"));
+        assertTrue(contract.contains("grounded warning about a named person"));
     }
 
     @Test
