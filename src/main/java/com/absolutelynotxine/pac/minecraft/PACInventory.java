@@ -10,6 +10,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ShieldItem;
 
 /**
  * Player-shaped persistent inventory:
@@ -123,6 +124,75 @@ public final class PACInventory {
 
     public ItemStack offhandStack() {
         return slots.getItem(OFFHAND_SLOT);
+    }
+
+    /**
+     * Equips discovered armour into empty body slots and a discovered shield into
+     * an empty offhand. Existing equipment is never replaced, and all moved
+     * stacks remain inside this subject's private inventory.
+     */
+    public int equipAvailableDefensiveGear() {
+        if (owner == null || owner.isRemoved() || owner.level().isClientSide) return 0;
+
+        int equipped = 0;
+        for (int armourSlot = ARMOUR_SLOT_START; armourSlot < OFFHAND_SLOT; armourSlot++) {
+            if (!slots.getItem(armourSlot).isEmpty()) continue;
+            EquipmentSlot target = equipmentSlotForContainerIndex(armourSlot);
+            int sourceSlot = findArmourSource(target);
+            if (sourceSlot >= 0 && moveOneToEquipment(sourceSlot, armourSlot)) {
+                equipped++;
+            }
+        }
+
+        if (slots.getItem(OFFHAND_SLOT).isEmpty()) {
+            int shieldSource = findShieldSource();
+            if (shieldSource >= 0 && moveOneToEquipment(shieldSource, OFFHAND_SLOT)) {
+                equipped++;
+            }
+        }
+        return equipped;
+    }
+
+    static boolean isAutomaticShieldCandidate(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && stack.getItem() instanceof ShieldItem;
+    }
+
+    private int findArmourSource(EquipmentSlot target) {
+        for (int slot = 0; slot < MAIN_SLOT_COUNT; slot++) {
+            ItemStack candidate = slots.getItem(slot);
+            if (!candidate.isEmpty() && candidate.canEquip(target, owner)) return slot;
+        }
+        return -1;
+    }
+
+    private int findShieldSource() {
+        for (int slot = 0; slot < MAIN_SLOT_COUNT; slot++) {
+            if (isAutomaticShieldCandidate(slots.getItem(slot))) return slot;
+        }
+        return -1;
+    }
+
+    private boolean moveOneToEquipment(int sourceSlot, int targetSlot) {
+        if (sourceSlot < 0 || sourceSlot >= MAIN_SLOT_COUNT
+                || targetSlot < ARMOUR_SLOT_START || targetSlot > OFFHAND_SLOT
+                || !slots.getItem(targetSlot).isEmpty()) {
+            return false;
+        }
+        ItemStack source = slots.getItem(sourceSlot);
+        if (source.isEmpty()) return false;
+        EquipmentSlot equipmentSlot = equipmentSlotForContainerIndex(targetSlot);
+        if (equipmentSlot == EquipmentSlot.OFFHAND) {
+            if (!isAutomaticShieldCandidate(source)) return false;
+        } else if (!source.canEquip(equipmentSlot, owner)) {
+            return false;
+        }
+
+        ItemStack moved = source.split(1);
+        if (source.isEmpty()) slots.setItem(sourceSlot, ItemStack.EMPTY);
+        else slots.setChanged();
+        slots.setItem(targetSlot, moved);
+        slots.setChanged();
+        return true;
     }
 
     public boolean canAccept(ItemStack stack) {
