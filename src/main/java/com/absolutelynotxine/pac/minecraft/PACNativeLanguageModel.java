@@ -275,9 +275,11 @@ public final class PACNativeLanguageModel {
         int generatedCount = 0;
         float[][][] state = null;
         long[] nextInput = initialTokens;
-        float[][][] initialState = validatedStateOrZero(current, previousSubjectState);
 
         try {
+            // Metadata validation can throw OrtException and must share the
+            // same failure path as the native inference calls below.
+            float[][][] initialState = validatedStateOrZero(current, previousSubjectState);
             try (OnnxTensor tokenTensor = OnnxTensor.createTensor(env, new long[][]{nextInput});
                  OnnxTensor stateTensor = OnnxTensor.createTensor(env, initialState)) {
                 try (OrtSession.Result result = current.run(Map.of(
