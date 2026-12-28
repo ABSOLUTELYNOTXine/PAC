@@ -259,7 +259,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_committed_corpus_has_unique_dialogues_and_all_supported_actions(self):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 340)
+        self.assertGreaterEqual(len(examples), 370)
         self.assertEqual(len({prompt for prompt, _ in examples}), len(examples))
         action_counts: dict[str, int] = {}
         for _, target in examples:
@@ -275,10 +275,22 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertGreaterEqual(action_counts["COLLECT_VISIBLE_ITEM"], 40)
         concise_none_replies = sum(
             json.loads(target)["action"] == "NONE"
+            and json.loads(target)["reply"].strip().casefold() != "[silence]"
             and len(json.loads(target)["reply"].split()) <= 12
             for _, target in examples
         )
         self.assertGreaterEqual(concise_none_replies, 35)
+        initiative_examples = [
+            (prompt, target) for prompt, target in examples
+            if _message_from_prompt(prompt).startswith("Speak to ")
+        ]
+        self.assertGreaterEqual(len(initiative_examples), 30)
+        initiative_silences = sum(
+            json.loads(target)["reply"].strip().casefold() == "[silence]"
+            for _, target in initiative_examples
+        )
+        self.assertGreaterEqual(initiative_silences, 6)
+        self.assertGreaterEqual(len(initiative_examples) - initiative_silences, 24)
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
                 self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
