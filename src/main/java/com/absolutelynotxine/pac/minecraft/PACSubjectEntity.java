@@ -847,18 +847,11 @@ public final class PACSubjectEntity extends PathfinderMob {
     }
 
     static String resolveSavedSurfaceDimension(String storedDimension, String currentDimension) {
-        if (currentDimension == null || currentDimension.isBlank()) {
-            throw new IllegalArgumentException("current surface-memory dimension must not be blank");
-        }
-        return storedDimension == null || storedDimension.isBlank()
-                ? currentDimension.strip() : storedDimension.strip();
+        return PACSurfaceMemoryKey.resolveSavedDimension(storedDimension, currentDimension);
     }
 
     static String surfaceMemoryKey(String dimensionId, long position) {
-        if (dimensionId == null || dimensionId.isBlank()) {
-            throw new IllegalArgumentException("surface memory dimension must not be blank");
-        }
-        return dimensionId.strip() + "|" + Long.toUnsignedString(position);
+        return PACSurfaceMemoryKey.create(dimensionId, position);
     }
 
     private record SeenSurface(
