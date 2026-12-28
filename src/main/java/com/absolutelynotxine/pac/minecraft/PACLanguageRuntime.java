@@ -78,7 +78,7 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Proactive language requires a valid nearby addressee."));
         }
-        return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName))
+        return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName), subject.languageState())
                 .thenApply(PACLanguageRuntime::parseLanguageTurn)
                 .thenApply(LanguageTurn::reply);
     }
@@ -115,7 +115,7 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("A PAC subject may generate replies only for its addressed messages."));
         }
-        return submit(subject.getUUID(), buildTurnPrompt(subject, heard))
+        return submit(subject.getUUID(), buildTurnPrompt(subject, heard), subject.languageState())
                 .thenApply(PACLanguageRuntime::parseLanguageTurn);
     }
 
@@ -176,7 +176,8 @@ public final class PACLanguageRuntime {
         return new Prompt(base.system() + schema, "");
     }
 
-    private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
+    private static CompletableFuture<String> submit(
+            UUID subjectId, Prompt prompt, PACLanguageStateData subjectLanguageState) {
         Settings current = settings();
         if (!current.enabled()) {
             return CompletableFuture.failedFuture(
@@ -189,7 +190,7 @@ public final class PACLanguageRuntime {
 
         try {
             CompletableFuture<String> result = CompletableFuture.supplyAsync(
-                    () -> request(current, prompt), WORKER);
+                    () -> request(current, prompt, subjectLanguageState), WORKER);
             return result.whenComplete((ignored, failure) -> ACTIVE_SUBJECTS.remove(subjectId));
         } catch (RejectedExecutionException rejected) {
             ACTIVE_SUBJECTS.remove(subjectId);
@@ -198,12 +199,21 @@ public final class PACLanguageRuntime {
         }
     }
 
-    private static String request(Settings current, Prompt prompt) {
+    private static String request(
+            Settings current, Prompt prompt, PACLanguageStateData subjectLanguageState) {
         String completePrompt = prompt.system();
         if (!prompt.user().isBlank()) completePrompt += "\n" + prompt.user();
-        String generated = PACNativeLanguageModel.getInstance().generate(
-                completePrompt, current.maxOutputBytes());
-        return sanitizeGeneratedText(generated);
+        float[][][] priorState = subjectLanguageState == null
+                ? null : subjectLanguageState.snapshot();
+        PACNativeLanguageModel.GenerationResult generation =
+                PACNativeLanguageModel.getInstance().generate(
+                        completePrompt, current.maxOutputBytes(), priorState);
+        if (subjectLanguageState != null && generation.nextState() != null) {
+            // The state container is synchronized and belongs to exactly one
+            // entity. Entity NBT serializes a defensive snapshot on the server.
+            subjectLanguageState.update(generation.nextState());
+        }
+        return sanitizeGeneratedText(generation.text());
     }
 
     static String sanitizeGeneratedText(String value) {
@@ -317,7 +327,7 @@ public final class PACLanguageRuntime {
                 "[PAC_DIALOGUE_V1]\nSUBJECT=PAC\nLANGUAGE=English\n"
                         + "MESSAGE=Say one short greeting.\nTASK=reply-json\nOUTPUT=",
                 "");
-        return submit(UUID.randomUUID(), prompt);
+        return submit(UUID.randomUUID(), prompt, null);
     }
 
     /** Loads PAC's own trained ONNX model from the local config directory. */
