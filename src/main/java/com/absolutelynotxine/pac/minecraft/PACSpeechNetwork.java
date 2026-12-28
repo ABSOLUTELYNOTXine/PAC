@@ -343,7 +343,7 @@ public final class PACSpeechNetwork {
      * The receiving subject stores it as second-hand evidence, not as a direct
      * encounter. Each later retelling therefore remains lower-confidence.
      */
-    private static void shareGroundedSocialReport(
+    static void shareGroundedSocialReport(
             PACSubjectEntity speaker,
             java.util.UUID listenerId,
             PACLanguageRuntime.LanguageTurn turn,
