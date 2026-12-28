@@ -398,7 +398,8 @@ public final class PACSpeechNetwork {
         List<LivingEntity> matches = new java.util.ArrayList<>();
         for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
             if (!player.isSpectator()
-                    && player.getName().getString().equalsIgnoreCase(reportedName)) {
+                    && (player.getName().getString().equalsIgnoreCase(reportedName)
+                    || player.getDisplayName().getString().equalsIgnoreCase(reportedName))) {
                 matches.add(player);
             }
         }
