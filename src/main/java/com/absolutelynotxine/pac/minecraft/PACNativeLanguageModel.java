@@ -308,7 +308,7 @@ public final class PACNativeLanguageModel {
                         state = (float[][][]) result.get("next_state")
                                 .orElseThrow(() -> new IllegalStateException("Missing PAC language recurrent state."))
                                 .getValue();
-                        int token = sampleToken(logits[0], recentCounts);
+                        int token = sampleToken(logits[0], generated, generatedCount);
                         if (token == EOS_TOKEN || token == PAD_TOKEN || token == BOS_TOKEN) break;
                         generated[generatedCount++] = (byte) token;
                         nextInput = new long[]{token};
