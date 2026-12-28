@@ -689,6 +689,24 @@ class PACSmolFineTuneTests(unittest.TestCase):
         for prompt, target in examples:
             if _message_from_prompt(prompt) in observational_messages:
                 self.assertEqual("NONE", json.loads(target)["action"])
+
+        # First-person pickup plans belong to the speaker, not the addressed PAC subject.
+        speaker_owned_pickups = [
+          'I'll grab the sticks that are beside the path.',
+          'I'll pick up the two stones. They're right beside the slope.',
+          'I'll pick it up. It's still on the ground beside the door.',
+          'I'll collect both pieces of leather.',
+          'I'll pick it up. We can decide what to make with it later.',
+          'I'll gather the four pieces of coal.',
+          'I'll collect the feathers from the grass.',
+          'I'll take the two logs beside the path.',
+          'I'll pick up the three pieces that are visible here.',
+          'I'll collect it. I won't assume anything about where it came from.',
+          'I'll collect it before we head back.'
+]
+        for prompt, target in examples:
+            if _message_from_prompt(prompt) in speaker_owned_pickups:
+                self.assertEqual("NONE", json.loads(target)["action"])
         self.assertGreaterEqual(action_counts["NONE"], 180)
         self.assertGreaterEqual(action_counts["FOLLOW_SPEAKER"], 40)
         self.assertGreaterEqual(action_counts["STOP"], 40)
