@@ -211,10 +211,10 @@ jobs:
               {
                   "role": "user",
                   "content": (
-                      "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nLANGUAGE=English\\n"
-                      "STYLE=Speak like a real tribe member.\\n"
-                      "VISIBLE_COLLECTIBLE_ITEM=none\\n"
-                      "MESSAGE=Where is the dry path?\\nTASK=reply-json\\nOUTPUT="
+                      "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nLANGUAGE=English\n"
+                      "STYLE=Speak like a real tribe member.\n"
+                      "VISIBLE_COLLECTIBLE_ITEM=none\n"
+                      "MESSAGE=Where is the dry path?\nTASK=reply-json\nOUTPUT="
                   ),
               },
           ]
