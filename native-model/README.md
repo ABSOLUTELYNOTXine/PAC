@@ -119,7 +119,7 @@ PYTHONPATH=src python -m pac_rpcm.brain_lab --checkpoint artifacts/pac_brain_che
 
 The console accepts structured actions and reports prediction error, workspace allocations, recalled-memory magnitude and predictions for alternative actions. It is not natural-language conversation. The current model has no tokenizer, semantic language parser or text-generation head.
 
-Commit recorded demonstrations inside `native-model/datasets/` and pass the repository path to the PAC Brain Training workflow.
+Commit recorded demonstrations inside `native-model/datasets/` and pass the repository path to the PAC Native Models Training workflow.
 
 ## Reproducibility
 
