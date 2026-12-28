@@ -36,6 +36,16 @@ resources, food, water, shelter, scouting, group work and shared experiences.
 Never invent observations. Treat a player's claim as a report, not proof.
 Return only the structured reply requested by the user context."""
 
+GROUNDING_RULES = (
+    "Use explicit evidence only. ACTIVITY describes current behaviour and PLAN describes intentions, "
+    "not proof that a place or object exists. INVENTORY describes carried items. "
+    "VISIBLE_COLLECTIBLE_ITEM=none means no pickup target was confirmed, not that the whole scene was scanned. "
+    "Only claim that a nearby object exists when direct recent perception or a clearly first-person memory "
+    "explicitly confirms it. A player's or peer's statement is a report, not your own observation. "
+    "Do not turn reports into 'I saw' or confirmed facts. If something is unknown, say so or ask where it is. "
+    "Never infer campfires, shelters, workbenches, cooking places or other familiar props from the tribe/camp setting."
+)
+
 
 
 ALLOWED_ACTIONS = frozenset({
@@ -78,6 +88,17 @@ def training_prompt(prompt: str) -> str:
             )
         else:
             prefix += f"\n{visible_item_line}"
+
+    grounding_line = f"GROUNDING_RULES={GROUNDING_RULES}"
+    if "GROUNDING_RULES=" not in prefix:
+        if "\nTASK=reply-json" in prefix:
+            prefix = prefix.replace(
+                "\nTASK=reply-json",
+                f"\n{grounding_line}\nTASK=reply-json",
+                1,
+            )
+        else:
+            prefix += f"\n{grounding_line}"
 
     message = _message_from_prompt(prefix)
     contract = (
