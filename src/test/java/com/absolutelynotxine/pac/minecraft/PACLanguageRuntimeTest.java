@@ -58,7 +58,7 @@ class PACLanguageRuntimeTest {
         assertTrue(contract.contains("one plain JSON string"));
         assertTrue(contract.contains("grounded warning about a named person"));
         assertTrue(contract.contains("Do not add Markdown"));
-        assertFalse(contract.contains("one or two short natural spoken sentences, or [SILENCE]"));
+        assertFalse(contract.contains("\"reply\":\"one or two short natural spoken sentences"));
     }
 
     @Test
@@ -72,7 +72,7 @@ class PACLanguageRuntimeTest {
         assertTrue(contract.contains("For incoming messages, answer naturally and do not use [SILENCE]."));
         assertTrue(contract.contains("Never put an object, array, action label, or second JSON structure inside reply."));
         assertTrue(contract.contains("Use NONE when the request is ambiguous"));
-        assertFalse(contract.contains("\\\"reply\\\":\\\"one or two short natural spoken sentences"));
+        assertFalse(contract.contains("\"reply\":\"one or two short natural spoken sentences"));
         assertTrue(contract.contains("grounded warning about a named person"));
     }
 
@@ -126,7 +126,7 @@ class PACLanguageRuntimeTest {
         assertTrue(prompt.startsWith("TASK=reply-json"));
         assertTrue(prompt.contains("For peer-to-peer initiative, the action field must always be NONE."));
         assertTrue(prompt.contains("The reply field must always be one plain JSON string."));
-        assertFalse(prompt.contains("\\\"reply\\\":\\\"one or two short natural spoken sentences"));
+        assertFalse(prompt.contains("\"reply\":\"one or two short natural spoken sentences"));
     }
 
     @Test
