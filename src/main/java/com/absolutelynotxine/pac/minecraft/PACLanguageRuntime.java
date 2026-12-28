@@ -208,22 +208,34 @@ public final class PACLanguageRuntime {
         try {
             JsonObject object = JsonParser.parseString(
                     cleaned.substring(firstBrace, lastBrace + 1)).getAsJsonObject();
-            String reply = object.has("reply") && !object.get("reply").isJsonNull()
-                    ? object.get("reply").getAsString() : "";
+            // Parse the bounded action before free-form reply text. A malformed or
+            // nested reply must not erase an otherwise valid action proposal.
             ActionIntent action = ActionIntent.NONE;
-            if (object.has("action") && !object.get("action").isJsonNull()) {
+            JsonElement actionValue = object.get("action");
+            if (actionValue != null && actionValue.isJsonPrimitive()
+                    && actionValue.getAsJsonPrimitive().isString()) {
                 try {
                     action = ActionIntent.valueOf(
-                            object.get("action").getAsString().strip().toUpperCase(Locale.ROOT));
+                            actionValue.getAsString().strip().toUpperCase(Locale.ROOT));
                 } catch (IllegalArgumentException ignored) {
                     action = ActionIntent.NONE;
                 }
             }
-            String reportPerson = object.has("report_person") && !object.get("report_person").isJsonNull()
-                    ? object.get("report_person").getAsString().replaceAll("[\\r\\n]+", " ").strip()
+
+            JsonElement replyValue = object.get("reply");
+            String reply = replyValue != null && replyValue.isJsonPrimitive()
+                    && replyValue.getAsJsonPrimitive().isString()
+                    ? replyValue.getAsString() : SILENCE;
+
+            JsonElement reportPersonValue = object.get("report_person");
+            String reportPerson = reportPersonValue != null && reportPersonValue.isJsonPrimitive()
+                    && reportPersonValue.getAsJsonPrimitive().isString()
+                    ? reportPersonValue.getAsString().replaceAll("[\\r\\n]+", " ").strip()
                     : "";
-            String reportSentiment = object.has("report_sentiment") && !object.get("report_sentiment").isJsonNull()
-                    ? object.get("report_sentiment").getAsString().strip() : "neutral";
+            JsonElement reportSentimentValue = object.get("report_sentiment");
+            String reportSentiment = reportSentimentValue != null && reportSentimentValue.isJsonPrimitive()
+                    && reportSentimentValue.getAsJsonPrimitive().isString()
+                    ? reportSentimentValue.getAsString().strip() : "neutral";
             boolean negativeReport = reportSentiment.equalsIgnoreCase("negative")
                     && !reportPerson.isBlank();
             return new LanguageTurn(sanitizeGeneratedText(reply), action, reportPerson, negativeReport);
