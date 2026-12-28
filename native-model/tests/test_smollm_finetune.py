@@ -563,6 +563,11 @@ class PACSmolFineTuneTests(unittest.TestCase):
             and _has_recent_conversation_context(prompt)
         ]
         self.assertGreaterEqual(len(contextual_examples), 48)
+        multi_turn_context_examples = [
+            prompt for prompt, _ in contextual_examples
+            if "\\n" in prompt.split("RECENT_CONVERSATION=", 1)[1].split("\\nMESSAGE=", 1)[0]
+        ]
+        self.assertGreaterEqual(len(multi_turn_context_examples), 48)
         contextual_actions = {
             action: sum(json.loads(target)["action"] == action for _, target in contextual_examples)
             for action in ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
