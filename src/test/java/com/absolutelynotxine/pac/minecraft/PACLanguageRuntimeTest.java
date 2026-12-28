@@ -62,7 +62,6 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
-    @Test
     void incomingDialogueContractMatchesActionFirstTrainingAndRejectsSilence() {
         String contract = PACLanguageRuntime.turnOutputContract();
 
@@ -77,7 +76,6 @@ class PACLanguageRuntimeTest {
         assertTrue(contract.contains("grounded warning about a named person"));
     }
 
-    @Test
     @Test
     void structuredModelOutputPreservesTheActualReplyAndBoundedAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
@@ -131,7 +129,6 @@ class PACLanguageRuntimeTest {
         assertFalse(prompt.contains("one or two short natural spoken sentences"));
     }
 
-    @Test
     @Test
     void silenceSuppressesSpeechWithoutSuppressingTheAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
