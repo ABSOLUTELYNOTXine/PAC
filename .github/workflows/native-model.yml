@@ -159,6 +159,7 @@ jobs:
               "initiative_schema_rate": initiative.get("valid_schema_rate", 0.0) >= 0.50,
               "initiative_spoken_reply_rate": initiative.get("nonempty_reply_rate", 0.0) >= 0.25,
               "initiative_silence_recall": initiative.get("silence_recall", 0.0) >= 0.50,
+              "initiative_silence_precision": initiative.get("silence_precision", 0.0) >= 0.50,
               "follow_action_recall": per_action["FOLLOW_SPEAKER"]["recall"] >= (1.0 / 3.0),
               "stop_action_recall": per_action["STOP"]["recall"] >= (1.0 / 3.0),
               "collect_action_recall": per_action["COLLECT_VISIBLE_ITEM"]["recall"] >= (1.0 / 3.0),
