@@ -4,8 +4,11 @@ import com.absolutelynotxine.pac.core.PACCausalModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
@@ -251,9 +254,10 @@ public final class PACBehaviorController {
             double distance = Math.sqrt(subject.distanceToSqr(ground.point));
             double distancePreference = Math.min(1.0D, distance / VISUAL_RANGE);
             double uncertaintyBonus = (1.0D - expected.confidence()) * 0.12D;
-            double score = expected.expectedEffect() * 0.65D
-                    + uncertaintyBonus * curiosity + distancePreference * 0.10D
-                    + subject.getRandom().nextDouble() * 0.06D;
+            double score = expected.expectedEffect() * 0.48D
+                    + uncertaintyBonus * curiosity + distancePreference * 0.07D
+                    + ground.campScore * 0.22D
+                    + subject.getRandom().nextDouble() * 0.04D;
             Candidate candidate = new Candidate(ground, expected, score);
             if (best == null || candidate.score > best.score) best = candidate;
         }
@@ -351,10 +355,89 @@ public final class PACBehaviorController {
             candidates.set(index, candidates.get(swap));
             candidates.set(swap, item);
         }
-        if (candidates.size() > MAX_VISIBLE_TARGETS) {
-            return new ArrayList<>(candidates.subList(0, MAX_VISIBLE_TARGETS));
+        List<VisibleGround> bounded = candidates.size() > MAX_VISIBLE_TARGETS
+                ? new ArrayList<>(candidates.subList(0, MAX_VISIBLE_TARGETS))
+                : candidates;
+        List<VisibleGround> assessed = new ArrayList<>(bounded.size());
+        if (subject.level() instanceof ServerLevel serverLevel) {
+            PACTribeData tribe = PACTribeData.get(serverLevel.getServer());
+            for (VisibleGround ground : bounded) {
+                CampResources resources = surveyVisibleResources(subject, serverLevel, ground);
+                double score = resources.score();
+                assessed.add(new VisibleGround(
+                        ground.feet, ground.point, ground.context, score));
+                tribe.considerCampSite(
+                        serverLevel.dimension().location().toString(),
+                        ground.feet, score, subject.getUUID(),
+                        resources.water, resources.wood, resources.food,
+                        resources.stone, serverLevel.getGameTime());
+            }
+        } else {
+            assessed.addAll(bounded);
         }
-        return candidates;
+        return assessed;
+    }
+
+    /**
+     * Estimates campsite usefulness only from rays that start at the subject's
+     * eye and end around a currently visible ground candidate. No block search,
+     * heightmap, hidden container or remote chunk scan contributes.
+     */
+    private CampResources surveyVisibleResources(
+            PACSubjectEntity subject, ServerLevel level, VisibleGround ground) {
+        int water = 0;
+        int wood = 0;
+        int food = 0;
+        int stone = 0;
+        int open = 0;
+        double[][] offsets = {
+                {0.0D, 0.0D}, {3.0D, 0.0D}, {-3.0D, 0.0D},
+                {0.0D, 3.0D}, {0.0D, -3.0D},
+                {2.2D, 2.2D}, {-2.2D, 2.2D},
+                {2.2D, -2.2D}, {-2.2D, -2.2D}
+        };
+        Vec3 eye = subject.getEyePosition();
+        for (double[] offset : offsets) {
+            Vec3 end = new Vec3(
+                    ground.point.x + offset[0],
+                    ground.point.y + 2.2D,
+                    ground.point.z + offset[1]
+            );
+            BlockHitResult hit = level.clip(new ClipContext(
+                    eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, subject));
+            if (hit.getType() != HitResult.Type.BLOCK) {
+                open++;
+                continue;
+            }
+            BlockPos hitPosition = hit.getBlockPos();
+            BlockState state = level.getBlockState(hitPosition);
+            if (level.getFluidState(hitPosition).is(FluidTags.WATER)) water++;
+            if (state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)) wood++;
+            if (state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.WHEAT)
+                    || state.is(Blocks.CARROTS) || state.is(Blocks.POTATOES)
+                    || state.is(Blocks.BEETROOTS) || state.is(Blocks.MELON)
+                    || state.is(Blocks.PUMPKIN) || state.is(Blocks.BROWN_MUSHROOM)
+                    || state.is(Blocks.RED_MUSHROOM)) food++;
+            if (state.is(Blocks.STONE) || state.is(Blocks.COBBLESTONE)
+                    || state.is(Blocks.ANDESITE) || state.is(Blocks.DIORITE)
+                    || state.is(Blocks.GRANITE)) stone++;
+        }
+
+        int visibleThreats = level.getEntitiesOfClass(
+                Monster.class,
+                new AABB(ground.point, ground.point).inflate(6.0D),
+                monster -> monster.isAlive()
+                        && PACPerspective.canPerceiveEntity(subject, monster, 10.0D)
+        ).size();
+        double score = 0.12D
+                + Math.min(2, water) * 0.15D
+                + Math.min(3, wood) * 0.11D
+                + Math.min(2, food) * 0.16D
+                + Math.min(3, stone) * 0.06D
+                + Math.min(4, open) * 0.025D
+                - Math.min(3, visibleThreats) * 0.14D;
+        return new CampResources(
+                water, wood, food, stone, open, visibleThreats, clamp(score, 0.0D, 1.0D));
     }
 
     public void applyLanguageIntent(
@@ -833,7 +916,15 @@ public final class PACBehaviorController {
         COLLECT_VISIBLE_ITEM
     }
 
-    private record VisibleGround(BlockPos feet, Vec3 point, String context) {
+    private record VisibleGround(BlockPos feet, Vec3 point, String context, double campScore) {
+        private VisibleGround(BlockPos feet, Vec3 point, String context) {
+            this(feet, point, context, 0.0D);
+        }
+    }
+
+    private record CampResources(
+            int water, int wood, int food, int stone, int open,
+            int visibleThreats, double score) {
     }
 
     private record Candidate(VisibleGround ground, PACCausalModel.Prediction prediction,
