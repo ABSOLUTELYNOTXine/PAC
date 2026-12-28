@@ -72,7 +72,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     private final Map<UUID, Long> lastPeerConversationAt = new HashMap<>();
     private UUID visiblePlayerId;
     private UUID visibleSubjectId;
-    private final LinkedHashMap<Long, SeenSurface> lastSeenSurfaces = new LinkedHashMap<>();
+    private final LinkedHashMap<String, SeenSurface> lastSeenSurfaces = new LinkedHashMap<>();
     private Vec3 pendingAuditoryCue;
     private long pendingAuditoryCueAt = Long.MIN_VALUE;
 
@@ -234,9 +234,11 @@ public final class PACSubjectEntity extends PathfinderMob {
             return;
         }
 
+        String dimensionId = serverLevel.dimension().location().toString();
         long positionKey = supportPosition.asLong();
+        String surfaceKey = surfaceMemoryKey(dimensionId, positionKey);
         long now = serverLevel.getGameTime();
-        SeenSurface previous = lastSeenSurfaces.get(positionKey);
+        SeenSurface previous = lastSeenSurfaces.get(surfaceKey);
         if (previous != null && previous.context.equals(context)
                 && now - previous.lastSeenAt < SURFACE_REPEAT_TICKS) {
             return;
@@ -247,7 +249,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         mind.experience(new Experience(
                 now,
                 Experience.Kind.PERCEPTION,
-                "visible_surface:" + context + "@" + supportPosition.getX()
+                "visible_surface:" + dimensionId + ":" + context + "@" + supportPosition.getX()
                         + "," + supportPosition.getY() + "," + supportPosition.getZ(),
                 null,
                 Map.of(
@@ -257,13 +259,14 @@ public final class PACSubjectEntity extends PathfinderMob {
                 )
         ));
         mind.recordWorldRelation(
-                "surface:" + supportPosition.asLong(), "has_material", context,
+                "surface:" + surfaceKey, "has_material", context,
                 true, 0.94D, "direct_visual_ray", now);
 
-        lastSeenSurfaces.remove(positionKey);
-        lastSeenSurfaces.put(positionKey, new SeenSurface(context, now));
+        lastSeenSurfaces.remove(surfaceKey);
+        lastSeenSurfaces.put(surfaceKey,
+                new SeenSurface(dimensionId, positionKey, context, now));
         while (lastSeenSurfaces.size() > MAX_TRACKED_VISIBLE_SURFACES) {
-            Iterator<Long> iterator = lastSeenSurfaces.keySet().iterator();
+            Iterator<String> iterator = lastSeenSurfaces.keySet().iterator();
             if (!iterator.hasNext()) break;
             iterator.next();
             iterator.remove();
@@ -625,11 +628,12 @@ public final class PACSubjectEntity extends PathfinderMob {
         tag.put("pac_last_perceived_at", contactTimes);
 
         ListTag visibleSurfaces = new ListTag();
-        lastSeenSurfaces.forEach((position, seen) -> {
+        lastSeenSurfaces.forEach((key, seen) -> {
             CompoundTag item = new CompoundTag();
-            item.putLong("position", position);
-            item.putString("context", seen.context);
-            item.putLong("lastSeenAt", seen.lastSeenAt);
+            item.putString("dimension", seen.dimension());
+            item.putLong("position", seen.position());
+            item.putString("context", seen.context());
+            item.putLong("lastSeenAt", seen.lastSeenAt());
             visibleSurfaces.add(item);
         });
         tag.put("pac_visible_surfaces", visibleSurfaces);
@@ -672,13 +676,20 @@ public final class PACSubjectEntity extends PathfinderMob {
         }
         lastSeenSurfaces.clear();
         ListTag visibleSurfaces = tag.getList("pac_visible_surfaces", Tag.TAG_COMPOUND);
+        String currentDimension = level().dimension().location().toString();
         for (int index = 0; index < visibleSurfaces.size()
                 && lastSeenSurfaces.size() < MAX_TRACKED_VISIBLE_SURFACES; index++) {
             CompoundTag item = visibleSurfaces.getCompound(index);
             String context = item.getString("context");
             if (context.isBlank()) continue;
-            lastSeenSurfaces.put(item.getLong("position"),
-                    new SeenSurface(context, item.getLong("lastSeenAt")));
+            // Earlier PAC saves did not store a dimension. Attribute those
+            // legacy observations to the dimension in which the entity loads.
+            String dimensionId = item.contains("dimension", Tag.TAG_STRING)
+                    ? item.getString("dimension") : currentDimension;
+            if (dimensionId.isBlank()) dimensionId = currentDimension;
+            long position = item.getLong("position");
+            lastSeenSurfaces.put(surfaceMemoryKey(dimensionId, position),
+                    new SeenSurface(dimensionId, position, context, item.getLong("lastSeenAt")));
         }
 
         getPersistentData().putBoolean("pac_subject", true);
@@ -822,6 +833,15 @@ public final class PACSubjectEntity extends PathfinderMob {
         return visibleSubjectId;
     }
 
-    private record SeenSurface(String context, long lastSeenAt) {
+    static String surfaceMemoryKey(String dimensionId, long position) {
+        if (dimensionId == null || dimensionId.isBlank()) {
+            throw new IllegalArgumentException("surface memory dimension must not be blank");
+        }
+        return dimensionId.strip() + "|" + Long.toUnsignedString(position);
+    }
+
+    private record SeenSurface(
+            String dimension, long position, String context, long lastSeenAt
+    ) {
     }
 }
