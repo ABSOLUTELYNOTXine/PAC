@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import re
 from pathlib import Path
@@ -36,8 +37,9 @@ ALLOWED_ACTIONS = frozenset({
 })
 
 OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with exactly these four string keys:
-{"reply":"one or two short natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
+OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
+{"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"one or two short natural spoken sentences"}
+Choose the action first, before writing the reply.
 The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
 Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
 For proactive messages that begin with "Speak to", reply with exactly [SILENCE] when there is no useful information grounded in personal memory or current perception. For incoming messages, answer naturally instead of using [SILENCE].
@@ -327,6 +329,19 @@ def score_action_predictions(
         "per_action": per_action,
     }
 
+def action_priority_token_ids(tokenizer) -> frozenset[int]:
+    """Return tokenizer IDs used by the bounded PAC action labels."""
+    token_ids: set[int] = set()
+    for action in sorted(ALLOWED_ACTIONS):
+        encoded = tokenizer.encode(action, add_special_tokens=False)
+        if not encoded:
+            raise ValueError(f"tokenizer produced no IDs for PAC action {action}")
+        token_ids.update(int(token_id) for token_id in encoded)
+    if not token_ids:
+        raise ValueError("tokenizer produced no PAC action-token IDs")
+    return frozenset(token_ids)
+
+
 def encode_dialogue(
     tokenizer,
     prompt: str,
@@ -415,6 +430,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 attention_mask=attention,
                 max_new_tokens=MAX_NEW_TOKENS,
                 do_sample=False,
+                repetition_penalty=1.08,
                 use_cache=True,
                 pad_token_id=tokenizer.pad_token_id,
                 eos_token_id=tokenizer.eos_token_id,
@@ -552,6 +568,8 @@ def weighted_causal_lm_batch_loss(
     labels: torch.Tensor,
     sample_weights: list[float],
     gradient_accumulation: int,
+    priority_token_ids: frozenset[int] | set[int] = frozenset(),
+    priority_token_weight: float = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return a per-example weighted causal-LM loss while ignoring padded labels."""
     if logits.ndim != 3 or labels.ndim != 2:
@@ -564,6 +582,10 @@ def weighted_causal_lm_batch_loss(
         raise ValueError("gradient_accumulation must be positive")
     if labels.shape[1] < 2:
         raise ValueError("batched PAC dialogue must contain at least two tokens")
+    if not math.isfinite(priority_token_weight) or priority_token_weight < 1.0:
+        raise ValueError("priority_token_weight must be finite and at least one")
+    if any(not isinstance(token_id, int) or token_id < 0 for token_id in priority_token_ids):
+        raise ValueError("priority token IDs must be non-negative integers")
 
     shift_logits = logits[:, :-1, :].contiguous()
     shift_labels = labels[:, 1:].contiguous()
@@ -573,8 +595,20 @@ def weighted_causal_lm_batch_loss(
         ignore_index=-100,
         reduction="none",
     )
-    supervised_tokens = (shift_labels != -100).sum(dim=1).clamp_min(1)
-    per_example_losses = token_losses.sum(dim=1) / supervised_tokens
+    supervised_mask = shift_labels.ne(-100)
+    token_weights = supervised_mask.to(dtype=token_losses.dtype)
+    if priority_token_ids and priority_token_weight > 1.0:
+        priority_mask = torch.zeros_like(supervised_mask)
+        for token_id in priority_token_ids:
+            priority_mask |= shift_labels.eq(token_id)
+        token_weights = torch.where(
+            priority_mask,
+            torch.full_like(token_weights, priority_token_weight),
+            token_weights,
+        )
+    per_example_losses = (
+        token_losses * token_weights
+    ).sum(dim=1) / token_weights.sum(dim=1).clamp_min(1.0)
     weights = torch.tensor(
         sample_weights,
         dtype=per_example_losses.dtype,
@@ -629,6 +663,8 @@ def train(
 
     class_loss_weights = action_class_loss_weights(train_examples)
     dialogue_group_loss_weights = dialogue_training_group_loss_weights(train_examples)
+    action_tokens = action_priority_token_ids(tokenizer)
+    action_token_loss_weight = 3.0
     encoded_train = [
         (
             *encode_dialogue(tokenizer, prompt, completion, max_sequence_length),
@@ -693,6 +729,8 @@ def train(
                 labels,
                 sample_weights,
                 accumulation_divisor,
+                priority_token_ids=action_tokens,
+                priority_token_weight=action_token_loss_weight,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
@@ -747,9 +785,12 @@ def train(
         "action_class_loss_weights": class_loss_weights,
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
-            "equal total contribution per action class; split NONE equally across "
-            "incoming, proactive speech and proactive silence"
+            "equal total contribution per action class and dialogue group; action-label "
+            "tokens receive a 3x token loss weight so the bounded decision is not drowned "
+            "out by the longer natural-language reply"
         ),
+        "action_token_loss_weight": action_token_loss_weight,
+        "action_priority_token_count": len(action_tokens),
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "micro_batch_size": micro_batch_size,
