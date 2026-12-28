@@ -606,6 +606,10 @@ public final class PACSpeechNetwork {
         ListTag inbox = data.getList(INBOX_KEY, Tag.TAG_COMPOUND);
         if (containsMessageId(inbox, message.messageId())) return;
         if (recordHearing && listener instanceof PACSubjectEntity subject) {
+            // An in-flight message may already have left the NBT inbox while
+            // inference is running. Consult the persistent per-subject ledger
+            // as well, but allow enqueueRetry() to requeue that same message.
+            if (subject.conversationState().hasRecordedMessageId(message.messageId())) return;
             subject.mind().hear(message);
         }
         while (inbox.size() >= MAX_PENDING_MESSAGES) inbox.remove(0);
