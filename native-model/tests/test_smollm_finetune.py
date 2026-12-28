@@ -219,6 +219,35 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertFalse(_has_recent_conversation_context(empty_history))
         self.assertEqual(dialogue_training_group_key(empty_history, target), "NONE:incoming")
 
+    def test_initiative_none_action_metric_detects_an_illegal_motion_action(self):
+        initiative_prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "MESSAGE=Speak to Flint only when you have something useful to discuss.\\n"
+            "TASK=reply-json"
+        )
+        expected = json.dumps({
+            "reply": "[SILENCE]",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        generated = json.dumps({
+            "reply": "Come with me.",
+            "action": "FOLLOW_SPEAKER",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        metrics = evaluate_generation(
+            FakeEvaluationModel(),
+            FakeEvaluationTokenizer([generated]),
+            [(initiative_prompt, expected)],
+            torch.device("cpu"),
+        )
+
+        initiative = metrics["interaction_quality"]["initiative"]
+        self.assertEqual(initiative["none_action_rate"], 0.0)
+        self.assertEqual(metrics["action_classification"]["accuracy"], 0.0)
+
     def test_generation_report_measures_contextual_incoming_separately(self):
         contextual_prompt = (
             "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
