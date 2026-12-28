@@ -48,7 +48,7 @@ public final class PACCommands {
                         .then(Commands.literal("unload").executes(PACCommands::brainUnload)))
                 .then(Commands.literal("language")
                         .then(Commands.literal("status").executes(PACCommands::languageStatus))
-                        .then(Commands.literal("start").executes(PACCommands::languageStart))
+                        .then(Commands.literal("load").executes(PACCommands::languageLoad))
                         .then(Commands.literal("reload").executes(PACCommands::languageReload))
                         .then(Commands.literal("test").executes(PACCommands::languageTest))
                         .then(Commands.literal("set")
@@ -68,17 +68,17 @@ public final class PACCommands {
         return 1;
     }
 
-    private static int languageStart(CommandContext<CommandSourceStack> context) {
+    private static int languageLoad(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
         source.sendSuccess(() -> Component.literal(
-                "PAC local language server startup requested. The first run may download the Qwen model."),
+                "Loading PAC's own trained language model from config/pac/pac_language_step.onnx."),
                 false);
-        PACLanguageRuntime.startLocalServer(true).whenComplete((message, failure) ->
+        PACLanguageRuntime.loadModel().whenComplete((message, failure) ->
                 server.execute(() -> {
                     if (failure != null) {
                         source.sendFailure(Component.literal(
-                                "PAC language server startup failed: " + rootMessage(failure)));
+                                "PAC-native language model load failed: " + rootMessage(failure)));
                     } else {
                         source.sendSuccess(() -> Component.literal(message), false);
                     }
@@ -96,14 +96,14 @@ public final class PACCommands {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
         source.sendSuccess(() -> Component.literal(
-                "PAC local language probe queued. Expected reply: PAC_OK."), false);
+                "PAC-native language generation test queued."), false);
         PACLanguageRuntime.testConnection().whenComplete((reply, failure) -> server.execute(() -> {
             if (failure != null) {
                 source.sendFailure(Component.literal(
-                        "PAC local language probe failed: " + rootMessage(failure)));
+                        "PAC-native language test failed: " + rootMessage(failure)));
             } else {
                 source.sendSuccess(() -> Component.literal(
-                        "PAC local language probe returned: " + reply), false);
+                        "PAC-native language model replied: " + reply), false);
             }
         }));
         return 1;
@@ -339,6 +339,7 @@ public final class PACCommands {
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         PACBrainOnnxRuntime.getInstance().unloadAsync();
+        PACNativeLanguageModel.getInstance().shutdown();
     }
 
     private static int spawnTribe(CommandContext<CommandSourceStack> context) {
