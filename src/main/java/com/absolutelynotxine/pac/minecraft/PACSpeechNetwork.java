@@ -52,6 +52,8 @@ public final class PACSpeechNetwork {
             case WARNING, DISAGREEMENT -> 0.35D;
             default -> 0.50D;
         };
+        int recipientsReached = speak(level, speaker, message);
+        if (recipientsReached <= 0) return 0;
         mind.experience(new Experience(
                 message.createdAt(),
                 Experience.Kind.COMMUNICATION,
@@ -64,20 +66,13 @@ public final class PACSpeechNetwork {
                         "reliability", 0.5D
                 )
         ));
-        return speak(level, speaker, message);
+        return recipientsReached;
     }
 
     public static int speak(ServerLevel level, LivingEntity speaker, SpeechMessage message) {
         if (level == null || speaker == null || message == null || level.isClientSide
                 || !isActiveSubject(speaker) || !speaker.getUUID().equals(message.speakerId())) {
             return 0;
-        }
-
-        // This method is invoked only for an accepted subject utterance, after
-        // its caller has revalidated the speaker and addressee on the server thread.
-        // Store the outgoing turn here rather than when generation merely finishes.
-        if (speaker instanceof PACSubjectEntity subject) {
-            subject.conversationState().recordMessage(message);
         }
 
         int subjectsReached = 0;
@@ -123,7 +118,11 @@ public final class PACSpeechNetwork {
                 );
             }
         }
-        return subjectsReached + playersReached;
+        int recipientsReached = subjectsReached + playersReached;
+        if (recipientsReached > 0 && speaker instanceof PACSubjectEntity subject) {
+            subject.conversationState().recordMessage(message);
+        }
+        return recipientsReached;
     }
 
     /**
@@ -300,7 +299,7 @@ public final class PACSpeechNetwork {
                                 && !isMessageExpired(now, heard.createdAt())) {
                             // Preserve the utterance when the local model disconnects.
                             // The ordinary response cooldown bounds retries.
-                            enqueue(subject, heard);
+                            enqueueRetry(subject, heard);
                         }
                         long last = LAST_LANGUAGE_FAILURE_LOG.getOrDefault(subjectId, Long.MIN_VALUE);
                         if (last == Long.MIN_VALUE || requestedAt - last >= 200L) {
@@ -591,13 +590,38 @@ public final class PACSpeechNetwork {
     }
 
     private static void enqueue(LivingEntity listener, SpeechMessage message) {
-        if (listener instanceof PACSubjectEntity subject) {
-            subject.mind().hear(message);
-        }
+        enqueue(listener, message, true);
+    }
+
+    private static void enqueueRetry(LivingEntity listener, SpeechMessage message) {
+        // The message was already heard on first delivery. Requeue it for a
+        // failed local generation without creating another social experience.
+        enqueue(listener, message, false);
+    }
+
+    private static void enqueue(
+            LivingEntity listener, SpeechMessage message, boolean recordHearing) {
+        if (listener == null || message == null) return;
         CompoundTag data = listener.getPersistentData();
         ListTag inbox = data.getList(INBOX_KEY, Tag.TAG_COMPOUND);
+        if (containsMessageId(inbox, message.messageId())) return;
+        if (recordHearing && listener instanceof PACSubjectEntity subject) {
+            subject.mind().hear(message);
+        }
         while (inbox.size() >= MAX_PENDING_MESSAGES) inbox.remove(0);
         inbox.add(message.save());
         data.put(INBOX_KEY, inbox);
+    }
+
+    static boolean containsMessageId(ListTag inbox, java.util.UUID messageId) {
+        if (inbox == null || messageId == null) return false;
+        for (int index = 0; index < inbox.size(); index++) {
+            CompoundTag queued = inbox.getCompound(index);
+            if (queued.hasUUID("messageId")
+                    && messageId.equals(queued.getUUID("messageId"))) {
+                return true;
+            }
+        }
+        return false;
     }
 }
