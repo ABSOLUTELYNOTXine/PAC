@@ -9,6 +9,7 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ShieldItem;
 
@@ -154,7 +155,12 @@ public final class PACInventory {
     }
 
     static boolean isAutomaticShieldCandidate(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.getItem() instanceof ShieldItem;
+        return stack != null && !stack.isEmpty()
+                && isAutomaticShieldItemClass(stack.getItem().getClass());
+    }
+
+    static boolean isAutomaticShieldItemClass(Class<?> itemType) {
+        return itemType != null && ShieldItem.class.isAssignableFrom(itemType);
     }
 
     private int findArmourSource(EquipmentSlot target) {
