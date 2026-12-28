@@ -76,7 +76,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             rows.append({
                 "prompt": (
                     f"[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
-                    f"MESSAGE=Where is route {index}?\\nTASK=reply-json"
+                    f"MESSAGE=Where is route {index}?\nTASK=reply-json"
                 ),
                 "completion": json.dumps({
                     "reply": f"The route is near marker {index}.",
