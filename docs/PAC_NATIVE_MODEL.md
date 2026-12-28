@@ -12,41 +12,17 @@ These are not yet one unified neural architecture. PACBrain currently updates pe
 
 The predictive model is now connected to the live Forge sensory loop: the server captures a subject's own 128-feature observation and the motor command that produced its current body state, runs ONNX inference asynchronously, and commits recurrent/associative state back to the same subject UUID. The Java intention controller still owns movement and interaction; PACBrain outputs do not yet select or execute actions. The subject inventory now has the standard 36 main/hotbar positions plus four armour and one offhand position; these equipment slots mirror to vanilla LivingEntity equipment so normal armour attributes and hand queries can use them. The selected hotbar slot is persisted independently for each subject. The schema-v2 motor contract exposes only three one-hot selection channels, so the model does not yet control all nine hotbar slots.
 
-## PAC-native conversational language model
+## Compact embedded conversational model
 
-The previous Qwen/llama.cpp integration has been removed. PAC does not use a third-party pretrained language model, external inference server, hosted language API or downloaded weights.
+The live dialogue runtime uses SmolLM2-135M-Instruct as a compact pretrained base. PAC fine-tunes it with LoRA on original tribe dialogue examples and merges those updates into the local model weights before export. The ONNX Runtime GenAI builder converts the merged model to INT4 CPU format. The base model is distributed under Apache-2.0; its source URL, attribution and license text are included in the model bundle. PAC does not claim the original base weights or architecture as proprietary.
 
-The language faculty is a separate architecture authored in `native-model/src/pac_rpcm/language.py`:
-- a PAC-owned reversible UTF-8 byte tokenizer with 256 byte values and three special tokens;
-- a two-layer recurrent GRU language generator, default hidden size 128;
-- random initialization and training from scratch;
-- an original PAC tribe dialogue seed corpus under `native-model/datasets/language/`;
-- its own held-out-example training and validation path;
-- a stateful ONNX step export, checked against PyTorch and ONNX Runtime over successive recurrent steps.
+The fine-tune target is informal English speech between individual tribe members, not assistant-style explanations. It covers scouting, camp choices, ordinary daily life, resources, disagreement, uncertainty, requests, cooperation, warnings and apologies. The initial corpus contains 155 original PAC situations. It is a small style/domain adaptation set, not evidence of broad human-level language understanding. The workflow evaluates held-out JSON/action validity and saves sample generations for inspection.
 
-The Java `PACNativeLanguageModel` loads the PAC graph from `config/pac/pac_language_step.onnx` and performs token-by-token generation in-process. The Forge JAR contains the trained ONNX graph under `assets/pac/models/`; if the config copy is absent, the first `/pac language load` extracts it automatically. A user-provided file in `config/pac` remains an override. It does not contact localhost or start another program. The byte vocabulary can represent Unicode input, but generated in-game dialogue is intentionally English-only.
+The Forge runtime is in-process ONNX Runtime GenAI Java/JNI. There is no local HTTP server, hosted API or separate model program. The combined CI workflow downloads the pinned ONNX Runtime GenAI source, builds its Java binding/native Windows libraries against ONNX Runtime 1.26.0, fine-tunes SmolLM2, exports INT4 CPU model files and embeds the complete model directory and runtime classes into the Forge JAR. The first `/pac language load` extracts the model directory to `config/pac/smollm2-135m-instruct-int4-cpu`; a complete user-provided directory there remains an override.
 
-The committed corpus now contains 155 original short situations covering scouting, camp planning, supplies, peer conversation, uncertainty, warnings and apologies. It is a seed corpus, not a large natural-language dataset. A successful training run and numerical ONNX parity do not establish fluent or reliable conversation. The model still needs substantially more varied original dialogue, held-out language evaluation, real in-game latency measurements and grounded multi-turn tests. Do not describe the seed model as a finished open-domain conversational system.
+Each generation receives the subject's own memories, evidence-based beliefs, active questions, relationship estimate, current activity, inventory, shared camp-plan summary and recent dialogue history. The last eight dialogue turns are stored in that subject's NBT. Conversation history, relationship estimates, autobiographical memory and the predictive model's recurrent state are not shared between tribe members.
 
-The shared language weights are an initial common capability. Each subject's own memories, beliefs, questions, inventory summary and relationship estimate are supplied from that subject's private state at generation time. No private memory is copied between subjects by the language runtime. Individual language adaptation and persistent conversational hidden state remain future work.
-
-Training and export:
-
-```bash
-cd native-model
-PYTHONPATH=src python -m pac_rpcm.language_training \
-  --dataset datasets/language/seed_dialogues.jsonl \
-  --output artifacts/pac_language_checkpoint.pt \
-  --epochs 8 --batch-size 8 --sequence-length 1536
-PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
-  --checkpoint artifacts/pac_language_checkpoint.pt \
-  --output artifacts/pac_language_step.onnx \
-  --manifest artifacts/pac_language_step.json
-```
-
-The combined GitHub Actions workflow tests, trains and exports this model alongside PACBrain, then embeds the language ONNX file inside the Forge JAR. Users only need the Forge artifact; `/pac language load` extracts the model automatically on first use.
-
-PyTorch is used as the tensor/training framework and ONNX Runtime as the local graph executor. Neither supplies PAC with pretrained language weights or a third-party model architecture.
+The earlier PAC byte-GRU remains an experimental from-scratch language research model under `native-model/src/pac_rpcm/language.py`. It is not the live dialogue backend because evaluation showed its generated conversation was not yet reliable. Keeping the experiment does not make it equivalent in quality to the fine-tuned SmolLM2 backend.
 
 ## PACBrain v0.2
 
