@@ -308,9 +308,7 @@ public final class PACSpeechNetwork {
                         }
                         return;
                     }
-                    if (turn == null || turn.reply().isBlank()
-                            || turn.reply().equalsIgnoreCase("[SILENCE]")
-                            || subject.isRemoved() || !subject.isAlive()
+                    if (turn == null || subject.isRemoved() || !subject.isAlive()
                             || subject.level() != level) {
                         return;
                     }
@@ -327,7 +325,12 @@ public final class PACSpeechNetwork {
 
                     // A language output is a proposal, not authority. The subject's
                     // motor controller validates it against current perception and contact.
+                    // Apply a validated action even when the model deliberately chose silence:
+                    // [SILENCE] suppresses speech, not the action field that came first.
                     subject.applyLanguageIntent(heard.speakerId(), turn.action());
+                    if (turn.reply().isBlank() || turn.reply().equalsIgnoreCase("[SILENCE]")) {
+                        return;
+                    }
                     SpeechMessage response = SpeechMessage.create(
                             subjectId,
                             subject.getDisplayName().getString(),
