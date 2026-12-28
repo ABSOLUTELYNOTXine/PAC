@@ -163,7 +163,7 @@ public final class PACMind {
                 Map.of(
                         "personal_relevance", 1.0D,
                         "urgency", 0.9D,
-                        "severity", clamp(severity),
+                        "severity", clamp(severity, 0.0D, 1.0D),
                         "novelty", 0.35D
                 )
         ));
@@ -204,8 +204,8 @@ public final class PACMind {
                 "social_report_about:" + (reportedName == null ? "unknown" : reportedName),
                 reporter,
                 Map.of(
-                        "reported_hostility", clamp(hostility),
-                        "report_reliability", clamp(reliability),
+                        "reported_hostility", clamp(hostility, 0.0D, 1.0D),
+                        "report_reliability", clamp(reliability, 0.0D, 1.0D),
                         "personal_relevance", 0.55D,
                         "novelty", 0.25D
                 )
