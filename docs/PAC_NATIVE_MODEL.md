@@ -114,9 +114,9 @@ The common initial model may learn generic sensorimotor regularities in controll
 
 ## Language boundary
 
-Live in-game dialogue uses SmolLM2-135M-Instruct, fine-tuned by PAC with LoRA on the 249 original examples in native-model/datasets/language/. The merged weights are exported to INT4 CPU ONNX Runtime GenAI and run inside Forge without a separate model server. The base model is Apache-2.0 and its attribution/license are bundled. Generated in-game dialogue remains English-only. The PAC byte-GRU is a separate from-scratch research experiment, not the live model.
+Live in-game dialogue uses SmolLM2-135M-Instruct, fine-tuned by PAC with LoRA on the 309 original examples in native-model/datasets/language/. The merged weights are exported to INT4 CPU ONNX Runtime GenAI and run inside Forge without a separate model server. The base model is Apache-2.0 and its attribution/license are bundled. Generated in-game dialogue remains English-only. The PAC byte-GRU is a separate from-scratch research experiment, not the live model.
 
-The Java prompt includes the individual subject's recent memories, evidence-based beliefs, active questions, relationship estimates, current activity, carried items, tribal plan evidence and recent dialogue. Each subject persists its own last eight conversational turns in entity NBT. Model weights are a shared starting capability, while private memories, conversation history and relationship state remain individual. The 249-example corpus is still modest, so grounded multi-turn semantic competence remains to be verified.
+The Java prompt includes the individual subject's recent memories, evidence-based beliefs, active questions, relationship estimates, current activity, carried items, tribal plan evidence and recent dialogue. Each subject persists its own last eight conversational turns in entity NBT. Model weights are a shared starting capability, while private memories, conversation history and relationship state remain individual. The 309-example corpus is still modest, so grounded multi-turn semantic competence remains to be verified.
 
 PACBrain remains the distinct predictive/sensorimotor model. It has no text-generation head and is not currently the source of language-model weights.
 
