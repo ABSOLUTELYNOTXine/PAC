@@ -48,6 +48,18 @@ public final class PACLanguageRuntime {
     private static final Pattern PARTIAL_ACTION_PATTERN = Pattern.compile(
             "\"action\"\\s*:\\s*\"(NONE|FOLLOW_SPEAKER|STOP|COLLECT_VISIBLE_ITEM)\"",
             Pattern.CASE_INSENSITIVE);
+    private static final String TURN_OUTPUT_CONTRACT = """
+            OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
+            {"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"one or two short natural spoken sentences"}
+            Choose the action first, before writing the reply.
+            The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
+            Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
+            For incoming messages, answer naturally; do not use [SILENCE].
+            Use COLLECT_VISIBLE_ITEM only when VISIBLE_COLLECTIBLE_ITEM names an available visible item; otherwise use NONE.
+            Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
+            Set report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
+            Do not add Markdown, commentary, explanations or any text before or after the JSON object.
+            """;
     private static final String INITIATIVE_OUTPUT_CONTRACT = """
             OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
             {"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"one or two short natural spoken sentences, or [SILENCE]"}
@@ -213,19 +225,11 @@ public final class PACLanguageRuntime {
 
     private static Prompt buildTurnPrompt(PACSubjectEntity subject, SpeechMessage heard) {
         Prompt base = buildReplyPrompt(subject, heard);
-        String schema = """
-                TASK=reply-json
-                OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
-                {"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"one or two short natural spoken sentences"}
-                Choose the action first, before writing the reply.
-                The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
-                Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
-                Use COLLECT_VISIBLE_ITEM only when VISIBLE_COLLECTIBLE_ITEM names an available visible item; otherwise use NONE.
-                Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
-                Use report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
-                Do not add Markdown, commentary, explanations or any text before or after the JSON object.
-                """;
-        return new Prompt(base.system() + schema, "");
+        return new Prompt(base.system() + TURN_OUTPUT_CONTRACT, "");
+    }
+
+    static String turnOutputContract() {
+        return TURN_OUTPUT_CONTRACT;
     }
 
     private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
