@@ -1,0 +1,62 @@
+package com.absolutelynotxine.pac.minecraft;
+
+import net.minecraft.nbt.CompoundTag;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PACConversationStateDataTest {
+    @Test
+    void eachSubjectOwnsAnIndependentRecentDialogueWindow() {
+        PACConversationStateData ash = new PACConversationStateData();
+        PACConversationStateData flint = new PACConversationStateData();
+
+        ash.record("Player", "Have you found water?");
+        ash.record("Ash", "I saw a stream east of camp.");
+        flint.record("Flint", "I am looking for dry ground.");
+
+        assertTrue(ash.promptContext().contains("Have you found water?"));
+        assertFalse(ash.promptContext().contains("I am looking for dry ground."));
+        assertTrue(flint.promptContext().contains("I am looking for dry ground."));
+        assertFalse(flint.promptContext().contains("Have you found water?"));
+    }
+
+    @Test
+    void dialogueHistorySurvivesEntityNbtSaveAndLoad() {
+        PACConversationStateData original = new PACConversationStateData();
+        original.record("Player", "There is a cave near the river.");
+        original.record("Ash", "I haven't seen it. Show me where.");
+
+        CompoundTag tag = new CompoundTag();
+        original.save(tag);
+
+        PACConversationStateData restored = new PACConversationStateData();
+        restored.load(tag);
+
+        assertEquals(original.snapshot(), restored.snapshot());
+        assertTrue(restored.promptContext().contains("I haven't seen it."));
+    }
+
+    @Test
+    void historyIsBoundedAndOldestTurnsAreDiscarded() {
+        PACConversationStateData data = new PACConversationStateData();
+        for (int index = 0; index < 20; index++) {
+            data.record("Ash", "Turn " + index);
+        }
+
+        assertEquals(8, data.snapshot().size());
+        assertFalse(data.promptContext().contains("Turn 0"));
+        assertTrue(data.promptContext().contains("Turn 19"));
+    }
+
+    @Test
+    void silenceAndEmptyTurnsAreNotStored() {
+        PACConversationStateData data = new PACConversationStateData();
+        data.record("Ash", "[SILENCE]");
+        data.record("Player", "  ");
+        data.record("Flint", "We should check the stream.");
+
+        assertEquals(1, data.snapshot().size());
+        assertEquals("We should check the stream.", data.snapshot().get(0).text());
+    }
+}
