@@ -46,6 +46,8 @@ public final class PACSmolLanguageModel {
     public static final String MODEL_DIRECTORY_NAME = "smollm2-135m-instruct-int4-cpu";
     private static final String RESOURCE_ROOT =
             "/assets/pac/models/" + MODEL_DIRECTORY_NAME + "/";
+    private static final String PAC_OWNED_MANIFEST_HEADER =
+            "# PAC-EMBEDDED-MODEL-MANIFEST-V1";
     private static final int DEFAULT_MAX_NEW_TOKENS = 128;
     private static final int MAX_NEW_TOKENS = 192;
     private static final int MAX_TOTAL_TOKENS = 4096;
@@ -251,13 +253,16 @@ public final class PACSmolLanguageModel {
 
         String embeddedManifest = readEmbeddedManifest();
         List<String> manifestLines = embeddedManifest.lines().toList();
-        List<String> previousManifestLines = Files.isRegularFile(manifest)
+        boolean manifestExists = Files.isRegularFile(manifest);
+        List<String> previousManifestLines = manifestExists
                 ? Files.readAllLines(manifest, StandardCharsets.UTF_8) : List.of();
+        boolean coreFilesPresent = Files.isRegularFile(config) && Files.isRegularFile(graph)
+                && Files.isRegularFile(tokenizerFile) && Files.isRegularFile(tokenizerConfig);
         if (isCurrentBundle(directory, embeddedManifest)) return;
-        if (!Files.isRegularFile(manifest) && !Files.exists(extractingMarker)
-                && Files.isRegularFile(config) && Files.isRegularFile(graph)
-                && Files.isRegularFile(tokenizerFile) && Files.isRegularFile(tokenizerConfig)) {
-            // Respect a complete user-provided GenAI model directory.
+        if (shouldPreserveExistingModelDirectory(
+                Files.exists(extractingMarker), coreFilesPresent,
+                manifestExists ? previousManifestLines : null)) {
+            // A model without a PAC-owned manifest is user-managed and remains an override.
             return;
         }
 
@@ -322,7 +327,10 @@ public final class PACSmolLanguageModel {
                 || !allManifestFilesPresent(directory, manifestLines)) {
             throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory.");
         }
-        removeObsoleteBundleFiles(directory, previousManifestLines, currentBundleFiles);
+        removeObsoleteBundleFiles(
+                directory,
+                isPacOwnedManifest(previousManifestLines) ? previousManifestLines : List.of(),
+                currentBundleFiles);
         Files.writeString(manifest, embeddedManifest, StandardCharsets.UTF_8);
         Files.deleteIfExists(extractingMarker);
     }
@@ -333,13 +341,36 @@ public final class PACSmolLanguageModel {
             if (stream == null) {
                 throw new IOException("Embedded SmolLM2 model manifest is missing from the PAC JAR.");
             }
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            String manifest = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            if (!isPacOwnedManifest(manifest.lines().toList())) {
+                throw new IOException("Embedded SmolLM2 model manifest has an unknown format header.");
+            }
+            return manifest;
         }
+    }
+
+    static boolean isPacOwnedManifest(List<String> entries) {
+        if (entries == null) return false;
+        for (String entry : entries) {
+            if (entry == null || entry.isBlank()) continue;
+            return PAC_OWNED_MANIFEST_HEADER.equals(entry.strip());
+        }
+        return false;
+    }
+
+    static boolean shouldPreserveExistingModelDirectory(
+            boolean extractionInterrupted,
+            boolean coreFilesPresent,
+            List<String> installedManifestLines
+    ) {
+        return !extractionInterrupted && coreFilesPresent
+                && !isPacOwnedManifest(installedManifestLines);
     }
 
     static boolean isCurrentBundle(Path directory, String embeddedManifest) {
         Path manifest = directory.resolve("pac-model-manifest.txt");
-        if (!Files.isRegularFile(manifest) || embeddedManifest == null) return false;
+        if (!Files.isRegularFile(manifest) || embeddedManifest == null
+                || !isPacOwnedManifest(embeddedManifest.lines().toList())) return false;
         try {
             String installedManifest = Files.readString(manifest, StandardCharsets.UTF_8);
             return installedManifest.equals(embeddedManifest)
@@ -356,7 +387,8 @@ public final class PACSmolLanguageModel {
     static void removeObsoleteBundleFiles(
             Path directory, List<String> previousEntries, Set<Path> currentBundleFiles
     ) throws IOException {
-        if (directory == null || previousEntries == null || currentBundleFiles == null) return;
+        if (directory == null || previousEntries == null || currentBundleFiles == null
+                || !isPacOwnedManifest(previousEntries)) return;
         Path root = directory.toAbsolutePath().normalize();
         for (String entry : previousEntries) {
             if (entry == null || entry.isBlank() || entry.strip().startsWith("#")) continue;
