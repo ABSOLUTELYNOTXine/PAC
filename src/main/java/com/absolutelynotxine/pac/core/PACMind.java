@@ -57,6 +57,7 @@ public final class PACMind {
         };
         double warmth = switch (message.act()) {
             case GREETING -> 0.65D;
+            case APOLOGY -> 0.80D;
             case OFFER -> 0.60D;
             case FAREWELL -> 0.55D;
             case WARNING, DISAGREEMENT -> 0.25D;
@@ -147,6 +148,43 @@ public final class PACMind {
 
     public synchronized Relationship relationshipWith(UUID other) {
         return socialModel.relationshipWith(other);
+    }
+
+    /** Records a directly experienced attack as personal evidence about its source. */
+    public synchronized void recordAggression(
+            UUID aggressorId, String aggressorName, double severity, long occurredAt) {
+        if (!alive || aggressorId == null || aggressorId.equals(subjectId)) return;
+        socialModel.observeAggression(aggressorId, severity, occurredAt);
+        experience(new Experience(
+                occurredAt,
+                Experience.Kind.THREAT,
+                "was_hit_by:" + (aggressorName == null ? "unknown" : aggressorName),
+                aggressorId,
+                Map.of(
+                        "personal_relevance", 1.0D,
+                        "urgency", 0.9D,
+                        "severity", clamp(severity),
+                        "novelty", 0.35D
+                )
+        ));
+    }
+
+    /** A recognized apology repairs trust cautiously while preserving the memory. */
+    public synchronized void acceptApology(UUID apologizerId, long occurredAt) {
+        if (!alive || apologizerId == null || apologizerId.equals(subjectId)) return;
+        experience(new Experience(
+                occurredAt,
+                Experience.Kind.SOCIAL_INTERACTION,
+                "apology_received",
+                apologizerId,
+                Map.of(
+                        "warmth", 0.78D,
+                        "reliability", 0.58D,
+                        "personal_relevance", 0.85D,
+                        "novelty", 0.15D
+                )
+        ));
+        socialModel.acceptApology(apologizerId, occurredAt);
     }
 
     /** Predicts the result of an action in a context previously experienced by this subject. */
