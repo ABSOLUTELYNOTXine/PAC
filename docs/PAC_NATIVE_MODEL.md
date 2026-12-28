@@ -136,7 +136,7 @@ The common initial model may learn generic sensorimotor regularities in controll
 
 ## Language boundary
 
-Live in-game dialogue uses the separate PACLanguageModel through PACLanguageRuntime. Its own byte tokenizer and recurrent decoder are trained from random initialization using the original corpus in native-model/datasets/language/. The current starter set has 50 short dialogue examples and is English-heavy. This is the beginning of a PAC language faculty, not yet a capable open-domain conversational model. English is the default; Russian can be selected with /pac language set Russian, but fluent Russian generation has not been demonstrated.
+Live in-game dialogue uses the separate PACLanguageModel through PACLanguageRuntime. Its own byte tokenizer and recurrent decoder are trained from random initialization using the original corpus in native-model/datasets/language/. The current original starter set has 155 dialogue examples and is English-only. This is the beginning of a PAC language faculty, not yet a capable open-domain conversational model. English is the default; Russian can be selected with /pac language set Russian, but fluent Russian generation has not been demonstrated.
 
 The Java prompt includes only the individual subject's recent memories, evidence-based beliefs, active questions, relationship estimates, current activity, carried items and current utterance. Model weights are a shared starting capability; private memories and relationship state remain individual. The language model currently has no large-scale original corpus, dialogue-quality benchmark or demonstrated multi-turn semantic competence. Individual language adaptation and stronger grounding remain research tasks.
 
