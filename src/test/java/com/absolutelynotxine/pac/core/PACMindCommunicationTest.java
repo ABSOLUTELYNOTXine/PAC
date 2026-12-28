@@ -74,6 +74,21 @@ class PACMindCommunicationTest {
     }
 
     @Test
+    void secondHandReportConfidenceIsPrivateAndSurvivesSaveAndLoad() {
+        UUID subject = UUID.randomUUID();
+        UUID reporter = UUID.randomUUID();
+        UUID reportedPerson = UUID.randomUUID();
+        PACMind mind = new PACMind(subject);
+
+        mind.receiveSocialReport(reportedPerson, "Morplin", 0.8D, 0.55D, reporter, 120L);
+
+        assertEquals(0.55D, mind.latestSocialReportReliability("Morplin"), 1.0e-9D);
+        assertEquals(0.0D, mind.latestSocialReportReliability("Someone else"), 1.0e-9D);
+        PACMind restored = PACMind.load(mind.save());
+        assertEquals(0.55D, restored.latestSocialReportReliability("Morplin"), 1.0e-9D);
+    }
+
+    @Test
     void heardSpeechSurvivesWorldSaveAndLoad() {
         UUID subject = UUID.randomUUID();
         UUID speaker = UUID.randomUUID();
