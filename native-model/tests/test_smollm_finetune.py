@@ -12,7 +12,7 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss, action_priority_token_ids,
+    weighted_causal_lm_batch_loss, action_priority_token_ids, validate_action_token_coverage,
     _has_recent_conversation_context, _message_from_prompt,
 )
 
@@ -26,7 +26,9 @@ class FakeChatTokenizer:
         return [11, 12, 13, 14, 15, 21, 22, 23, 2]
 
     def encode(self, text, add_special_tokens=False):
-        return [len(text), sum(text.encode("utf-8")) % 997 + 100]
+        if text in {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}:
+            return [21, 22]
+        return [31, 32]
 
 
 class FakeEvaluationTokenizer:
@@ -391,6 +393,49 @@ class PACSmolFineTuneTests(unittest.TestCase):
         weighted_loss.backward()
         self.assertIsNotNone(logits.grad)
         self.assertTrue(torch.isfinite(logits.grad).all())
+
+    def test_action_token_coverage_requires_real_supervised_target_overlap(self):
+        examples = [
+            ("prompt", json.dumps({
+                "action": "NONE", "reply": "Hello",
+                "report_person": "", "report_sentiment": "neutral",
+            })),
+            ("prompt", json.dumps({
+                "action": "FOLLOW_SPEAKER", "reply": "I'm coming",
+                "report_person": "", "report_sentiment": "neutral",
+            })),
+            ("prompt", json.dumps({
+                "action": "STOP", "reply": "Wait here",
+                "report_person": "", "report_sentiment": "neutral",
+            })),
+            ("prompt", json.dumps({
+                "action": "COLLECT_VISIBLE_ITEM", "reply": "I'll get it",
+                "report_person": "", "report_sentiment": "neutral",
+            })),
+        ]
+        encoded = [
+            ([11, 21, 22], [-100, 21, 22], 1.0)
+            for _ in examples
+        ]
+
+        coverage = validate_action_token_coverage(FakeChatTokenizer(), examples, encoded)
+
+        self.assertEqual(coverage, {
+            "NONE": 1,
+            "FOLLOW_SPEAKER": 1,
+            "STOP": 1,
+            "COLLECT_VISIBLE_ITEM": 1,
+        })
+
+    def test_action_token_coverage_rejects_missing_action_token_ids(self):
+        example = ("prompt", json.dumps({
+            "action": "FOLLOW_SPEAKER", "reply": "I'm coming",
+            "report_person": "", "report_sentiment": "neutral",
+        }))
+        encoded = [([11, 41, 42], [-100, 41, 42], 1.0)]
+
+        with self.assertRaisesRegex(ValueError, "do not occur in its supervised target"):
+            validate_action_token_coverage(FakeChatTokenizer(), [example], encoded)
 
     def test_action_priority_token_ids_cover_the_complete_bounded_action_vocabulary(self):
         token_ids = action_priority_token_ids(FakeChatTokenizer())
