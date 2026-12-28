@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 
 from pac_rpcm.smollm_finetune import (
-    encode_dialogue, is_valid_payload_schema, load_examples,
+    ACTION_TOKEN_LOSS_WEIGHT, encode_dialogue, is_valid_payload_schema, load_examples,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
@@ -408,15 +408,18 @@ class PACSmolFineTuneTests(unittest.TestCase):
         weighted_loss, per_example = weighted_causal_lm_batch_loss(
             logits, labels, [1.0], 1,
             priority_token_ids=frozenset({2}),
-            priority_token_weight=3.0,
+            priority_token_weight=8.0,
         )
         token_losses = torch.nn.functional.cross_entropy(
             logits[0, :-1, :], labels[0, 1:], reduction="none"
         )
-        expected = (token_losses[0] * 3.0 + token_losses[1]) / 4.0
+        expected = (token_losses[0] * 8.0 + token_losses[1]) / 9.0
 
         torch.testing.assert_close(per_example[0], expected)
         torch.testing.assert_close(weighted_loss, expected)
+
+    def test_training_prioritizes_action_tokens_with_an_eightfold_weight(self):
+        self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 8.0)
 
     def test_action_token_loss_weight_rejects_invalid_values(self):
         logits = torch.zeros(1, 3, 5)
