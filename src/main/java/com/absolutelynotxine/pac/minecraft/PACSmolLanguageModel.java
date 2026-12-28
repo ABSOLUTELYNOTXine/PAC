@@ -226,7 +226,7 @@ public final class PACSmolLanguageModel {
                 + "<|im_start|>assistant\n";
     }
 
-    private static String cleanGeneratedText(String generated) {
+    static String cleanGeneratedText(String generated) {
         if (generated == null) return "[SILENCE]";
         String value = generated
                 .replaceAll("(?s)<\|im_end\|>.*$", "")
