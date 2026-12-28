@@ -315,6 +315,8 @@ public final class PACLanguageRuntime {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("PAC language generation was interrupted.", exception);
+        } catch (IllegalStateException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             throw new IllegalStateException("Invalid response from the local PAC language model.", exception);
         }
@@ -360,6 +362,7 @@ public final class PACLanguageRuntime {
                 """.formatted(identity, language, language);
 
         StringBuilder context = new StringBuilder();
+        context.append("Current shared tribal plan: ").append(tribePlanContext(subject)).append('\n');
         context.append("You are part of a tribe. Ordinary conversations can cover scouting, "
                 + "food, water, shelter, safety, resources, shared work, disagreements and plans. "
                 + "Do not merely repeat that you see another person.\n");
@@ -413,7 +416,8 @@ public final class PACLanguageRuntime {
                 + ": familiarity=" + format(relationship.familiarity())
                 + ", trust=" + format(relationship.trust())
                 + ", bond=" + format(relationship.bond())
-                + ".\nYour current activity: " + subject.describeCurrentAction(false)
+                + ".\nCurrent shared tribal plan: " + tribePlanContext(subject)
+                + "\nYour current activity: " + subject.describeCurrentAction(false)
                 + "\nYour current destination: " + subject.describeCurrentDestination(false)
                 + "\nItems you carry: " + subject.describeInventory()
                 + "\nRecent personal memories:\n" + recentMemoryText(subject)
@@ -423,6 +427,14 @@ public final class PACLanguageRuntime {
                 + subject.mind().reasoningCore().languageGoals(3)
                 + "\nChoose one useful, specific contribution to the conversation or [SILENCE].";
         return new Prompt(system, user);
+    }
+
+    private static String tribePlanContext(PACSubjectEntity subject) {
+        if (subject != null && subject.level() instanceof ServerLevel level
+                && PACTribeData.get(level.getServer()).memberIndex(subject.getUUID()) >= 0) {
+            return PACTribeData.get(level.getServer()).planSummary();
+        }
+        return "No shared tribal plan is known.";
     }
 
     private static String recentMemoryText(PACSubjectEntity subject) {
@@ -552,8 +564,8 @@ public final class PACLanguageRuntime {
                         true,
                         "http://127.0.0.1:8080/v1/chat/completions",
                         "pac-local",
-                        96,
-                        45,
+                        192,
+                        60,
                         "English"
                 );
                 Files.writeString(path, GSON.toJson(defaults) + System.lineSeparator(),
@@ -567,8 +579,8 @@ public final class PACLanguageRuntime {
             String endpoint = json.has("endpoint") ? json.get("endpoint").getAsString()
                     : "http://127.0.0.1:8080/v1/chat/completions";
             String model = json.has("model") ? json.get("model").getAsString() : "pac-local";
-            int maxTokens = json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 96;
-            int timeout = json.has("timeoutSeconds") ? json.get("timeoutSeconds").getAsInt() : 45;
+            int maxTokens = json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 192;
+            int timeout = json.has("timeoutSeconds") ? json.get("timeoutSeconds").getAsInt() : 60;
             String language = json.has("language")
                     ? normalizeLanguageOrDefault(json.get("language").getAsString()) : "English";
             if (maxTokens < 24 || maxTokens > 256) maxTokens = 192;
@@ -581,8 +593,8 @@ public final class PACLanguageRuntime {
                     true,
                     "http://127.0.0.1:8080/v1/chat/completions",
                     "pac-local",
-                    96,
-                    45,
+                    192,
+                    60,
                     "English"
             );
         }
