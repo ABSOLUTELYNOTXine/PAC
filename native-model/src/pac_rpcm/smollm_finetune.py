@@ -109,6 +109,8 @@ def evaluate_generation(model, tokenizer, examples, device, limit=24) -> dict[st
     valid_json = 0
     nonempty_reply = 0
     valid_action = 0
+    replies: list[str] = []
+    assistant_style_replies = 0
     samples: list[dict[str, str]] = []
     for prompt, expected in selected:
         messages = [
@@ -152,7 +154,15 @@ def evaluate_generation(model, tokenizer, examples, device, limit=24) -> dict[st
         valid_json += 1
         reply = payload.get("reply")
         if isinstance(reply, str) and reply.strip():
+            clean_reply = reply.strip()
             nonempty_reply += 1
+            replies.append(clean_reply.casefold())
+            lowered = clean_reply.casefold()
+            if any(phrase in lowered for phrase in (
+                "as an ai", "as a language model", "how can i assist",
+                "how may i help", "i can help you with that", "certainly, i can help",
+            )):
+                assistant_style_replies += 1
         if payload.get("action") in {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}:
             valid_action += 1
         if len(samples) < 12:
@@ -169,6 +179,8 @@ def evaluate_generation(model, tokenizer, examples, device, limit=24) -> dict[st
         "valid_json_rate": valid_json / denominator,
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
+        "unique_reply_rate": len(set(replies)) / max(1, len(replies)),
+        "assistant_style_reply_rate": assistant_style_replies / max(1, len(replies)),
         "samples": samples,
     }
 
