@@ -44,7 +44,7 @@ public final class PACConflictController {
         attacks = Math.min(8, attacks + 1);
         lastAttackTick = now;
         subject.mind().recordAggression(attacker.getUUID(),
-                attacker.getName().getString(), Math.min(1.0D, Math.max(0.15D, damage / 6.0D)), now);
+                attacker.getDisplayName().getString(), Math.min(1.0D, Math.max(0.15D, damage / 6.0D)), now);
         warn(subject, attacker, now);
     }
 
