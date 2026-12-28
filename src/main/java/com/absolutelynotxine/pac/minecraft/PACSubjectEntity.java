@@ -163,7 +163,10 @@ public final class PACSubjectEntity extends PathfinderMob {
             }
 
             double distance = distanceToSqr(player);
-            if (distance < nearestDistance) {
+            if (PACSocialContact.isEligibleConversationPlayer(
+                    player.level() == serverLevel, player.isAlive(),
+                    player.isSpectator(), player.isCreative())
+                    && distance < nearestDistance) {
                 nearestVisible = player;
                 nearestDistance = distance;
             }
