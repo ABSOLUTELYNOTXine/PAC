@@ -110,7 +110,7 @@
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
 - [x] Include the nearest line-of-sight visible and storable dropped item in dialogue context before the model can propose collection
 - [x] Add action-stratified held-out evaluation with exact action accuracy and per-class precision, recall and F1
-- [x] Expand the dialogue corpus to 529 authored situations (335 NONE, 66 FOLLOW_SPEAKER, 64 STOP and 64 COLLECT_VISIBLE_ITEM)
+- [x] Expand the dialogue corpus to 529 authored situations (337 NONE, 64 FOLLOW_SPEAKER, 64 STOP and 64 COLLECT_VISIBLE_ITEM)
 - [x] Add 96 incoming multi-turn contexts, balanced at 24 per action, and evaluate them in a separate held-out group
 - [x] Expand proactive dialogue to 48 grounded openers and 36 deliberate-silence examples
 - [x] Canonicalize generated action JSON before free-form reply text and strengthen action-token training loss to 8x
