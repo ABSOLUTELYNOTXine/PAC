@@ -7,11 +7,13 @@ public final class PACDeathTransferPolicy {
 
     public static boolean shouldTransfer(boolean pacSubject,
                                          boolean alreadyTerminal,
+                                         boolean transferPreviouslyFailed,
                                          boolean inLimbo,
                                          float currentHealth,
                                          float mitigatedDamage) {
         return pacSubject
                 && !alreadyTerminal
+                && !transferPreviouslyFailed
                 && !inLimbo
                 && Float.isFinite(currentHealth)
                 && currentHealth > 0.0F

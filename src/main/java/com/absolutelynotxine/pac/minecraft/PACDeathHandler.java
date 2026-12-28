@@ -30,6 +30,7 @@ public final class PACDeathHandler {
         if (!PACDeathTransferPolicy.shouldTransfer(
                 data.getBoolean("pac_subject"),
                 data.getBoolean("pac_terminal_death"),
+                data.getBoolean("pac_limbo_transfer_failed"),
                 inLimbo,
                 entity.getHealth(),
                 event.getAmount())) {
