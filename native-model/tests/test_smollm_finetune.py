@@ -62,16 +62,26 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_dataset_prompt_receives_the_same_structured_output_contract(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "valid.jsonl"
-            row = {
-                "prompt": "[PAC_DIALOGUE_V1]\nMESSAGE=Where is the stream?\nTASK=reply-json\nOUTPUT=",
-                "completion": json.dumps({
-                    "reply": "I saw it east of camp.",
-                    "action": "NONE",
-                    "report_person": "",
-                    "report_sentiment": "neutral",
-                }),
-            }
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            rows = []
+            for index in range(40):
+                rows.append({
+                    "prompt": (
+                        "[PAC_DIALOGUE_V1]\n"
+                        f"SUBJECT=Subject{index}\n"
+                        f"MESSAGE=Where is the stream number {index}?\n"
+                        "TASK=reply-json\nOUTPUT="
+                    ),
+                    "completion": json.dumps({
+                        "reply": f"I saw stream {index} east of camp.",
+                        "action": "NONE",
+                        "report_person": "",
+                        "report_sentiment": "neutral",
+                    }),
+                })
+            path.write_text(
+                "".join(json.dumps(row) + "\n" for row in rows),
+                encoding="utf-8",
+            )
             loaded = load_examples(path)
         prompt = loaded[0][0]
         self.assertIn("FOLLOW_SPEAKER", prompt)
