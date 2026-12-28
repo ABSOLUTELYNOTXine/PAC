@@ -158,7 +158,7 @@ public final class PACMind {
                 experience.kind() == kind && experience.concept().startsWith(prefix));
     }
 
-    /** Returns unique matching personal concepts in the order they were learned. */
+    /** Returns the newest unique matching personal concepts first. */
     public synchronized List<String> experienceConceptsWithPrefix(
             Experience.Kind kind,
             String prefix,
@@ -166,7 +166,9 @@ public final class PACMind {
     ) {
         if (kind == null || prefix == null || prefix.isBlank() || limit <= 0) return List.of();
         LinkedHashSet<String> concepts = new LinkedHashSet<>();
-        for (Experience experience : memory.snapshot()) {
+        List<Experience> snapshot = memory.snapshot();
+        for (int index = snapshot.size() - 1; index >= 0; index--) {
+            Experience experience = snapshot.get(index);
             if (experience.kind() != kind || !experience.concept().startsWith(prefix)) continue;
             concepts.add(experience.concept());
             if (concepts.size() >= limit) break;
