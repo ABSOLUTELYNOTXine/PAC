@@ -48,6 +48,17 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void proactiveDialogueHasAnExplicitTrainingAlignedOutputContract() {
+        String contract = PACLanguageRuntime.initiativeOutputContract();
+
+        assertTrue(contract.contains("\"reply\":\"one or two short natural spoken sentences, or [SILENCE]\""));
+        assertTrue(contract.contains("\"action\":\"NONE\""));
+        assertTrue(contract.contains("only when you have no useful information grounded in personal memory or current perception"));
+        assertTrue(contract.contains("grounded warning about a named person"));
+        assertTrue(contract.contains("Do not add Markdown"));
+    }
+
+    @Test
     void structuredModelOutputPreservesTheActualReplyAndBoundedAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
                 "{\"reply\":\"I can come with you.\",\"action\":\"FOLLOW_SPEAKER\","
