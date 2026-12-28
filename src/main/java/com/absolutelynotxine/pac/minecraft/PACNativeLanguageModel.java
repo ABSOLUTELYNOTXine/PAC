@@ -36,8 +36,8 @@ public final class PACNativeLanguageModel {
     public static final int BOS_TOKEN = 256;
     public static final int EOS_TOKEN = 257;
     public static final int PAD_TOKEN = 258;
-    public static final int DEFAULT_MAX_OUTPUT_BYTES = 384;
-    private static final int MAX_CONTEXT_BYTES = 1024;
+    public static final int DEFAULT_MAX_OUTPUT_BYTES = 256;
+    private static final int MAX_CONTEXT_BYTES = 1536;
     private static final int MAX_OUTPUT_LIMIT = 512;
     private static final double TEMPERATURE = 0.82D;
     private static final double REPETITION_PENALTY = 1.08D;
