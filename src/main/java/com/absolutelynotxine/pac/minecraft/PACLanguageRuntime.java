@@ -315,7 +315,11 @@ public final class PACLanguageRuntime {
                         subject.conversationState().promptContext(), 520)).append('\n')
                 .append("MESSAGE=Speak to ").append(peerName)
                 .append(" only when you have something useful to discuss.\n")
-                .append("TASK=reply-json\nOUTPUT=");
+                .append("TASK=reply-json\n")
+                .append("OUTPUT=Return exactly one JSON object with keys reply, action, report_person, report_sentiment. ")
+                .append("For peer dialogue, action must be NONE. report_person is empty and report_sentiment neutral ")
+                .append("unless you are deliberately passing on a personally grounded warning. ")
+                .append("No Markdown or text outside the JSON object.\n");
         return new Prompt(context.toString(), "");
     }
 
