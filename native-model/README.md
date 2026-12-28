@@ -26,7 +26,7 @@ Train it from random initialization:
 PYTHONPATH=src python -m pac_rpcm.language_training \
   --dataset datasets/language/seed_dialogues.jsonl \
   --output artifacts/pac_language_checkpoint.pt \
-  --epochs 8 --batch-size 8 --sequence-length 1024 \
+  --epochs 8 --batch-size 8 --sequence-length 1536 \
   --hidden-size 128 --layers 2 --device cpu
 ```
 
