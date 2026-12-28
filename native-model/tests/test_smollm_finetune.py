@@ -255,7 +255,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(accumulation_group_example_count(327, 0, 4, 8), 8)
         self.assertEqual(accumulation_group_example_count(327, 1, 4, 8), 8)
         self.assertEqual(accumulation_group_example_count(327, 2, 4, 8), 8)
-        self.assertEqual(accumulation_group_example_count(327, 80, 4, 8), 8)
+        self.assertEqual(accumulation_group_example_count(327, 78, 4, 8), 8)
+        self.assertEqual(accumulation_group_example_count(327, 79, 4, 8), 8)
+        self.assertEqual(accumulation_group_example_count(327, 80, 4, 8), 7)
         self.assertEqual(accumulation_group_example_count(327, 81, 4, 8), 7)
 
     def test_accumulation_group_normalizer_rejects_invalid_boundaries(self):
