@@ -101,7 +101,9 @@ def parse_structured_output(text: str) -> dict[str, object] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def is_valid_payload_schema(payload: dict[str, object]) -> bool:
+def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
+    if not isinstance(payload, dict):
+        return False
     required = {"reply", "action", "report_person", "report_sentiment"}
     if set(payload) != required:
         return False
@@ -112,7 +114,13 @@ def is_valid_payload_schema(payload: dict[str, object]) -> bool:
     if not isinstance(reply, str) or not reply.strip():
         return False
     # Reject common data-generation placeholders even though they are non-empty strings.
-    if reply.strip().casefold() in {"undefined", "null", "n/a", "tbd", "placeholder"}:
+    reply_text = reply.strip()
+    if reply_text.casefold() in {"undefined", "null", "n/a", "tbd", "placeholder"}:
+        return False
+    # Reply is spoken text, never a second JSON object or array serialized as a string.
+    if reply_text.startswith("{") or (
+        reply_text.startswith("[") and reply_text.casefold() != "[silence]"
+    ):
         return False
     if not isinstance(action, str) or action not in ALLOWED_ACTIONS:
         return False
@@ -527,6 +535,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "expected_silences": 0,
             "correct_silences": 0,
             "predicted_silences": 0,
+            "none_action_predictions": 0,
         })
         bucket["examples"] += 1
         messages = [
@@ -602,6 +611,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 valid_schema += 1
                 bucket["valid_schema"] += 1
 
+        if interaction_type == "initiative" and predicted_action == "NONE":
+            bucket["none_action_predictions"] += 1
+
         expected_actions.append(expected_action)
         predicted_actions.append(predicted_action)
         normalised_source = _normalise_for_echo(source_message)
@@ -639,6 +651,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "nonempty_reply_rate": spoken / count,
             "silence_rate": counts["silence_replies"] / count,
             "expected_silence_examples": counts["expected_silences"],
+            "none_action_rate": counts["none_action_predictions"] / count,
             "silence_precision": counts["correct_silences"] / max(1, counts["predicted_silences"]),
             "silence_recall": counts["correct_silences"] / max(1, counts["expected_silences"]),
             "assistant_style_reply_rate": counts["assistant_style_replies"] / max(1, spoken),

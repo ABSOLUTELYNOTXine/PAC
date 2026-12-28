@@ -179,6 +179,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_recall"], 1.0)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_precision"], 1.0)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["nonempty_reply_rate"], 0.0)
+        self.assertEqual(metrics["interaction_quality"]["initiative"]["none_action_rate"], 1.0)
         self.assertEqual(
             {sample["interaction_type"] for sample in metrics["samples"]},
             {"incoming", "initiative"},
@@ -697,6 +698,24 @@ class PACSmolFineTuneTests(unittest.TestCase):
         )
         self.assertFalse(is_valid_payload_schema(extra_fields))
 
+    def test_structured_output_rejects_nested_json_in_the_reply_string(self):
+        for nested in ('{"action":"NONE"}', '["hello","there"]', "[nested data]"):
+            payload = {
+                "reply": nested,
+                "action": "NONE",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            }
+            with self.subTest(reply=nested):
+                self.assertFalse(is_valid_payload_schema(payload))
+        self.assertTrue(is_valid_payload_schema({
+            "reply": "[SILENCE]",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        }))
+        self.assertFalse(is_valid_payload_schema(None))
+
     def test_structured_output_rejects_nonempty_placeholder_replies(self):
         for placeholder in ("undefined", "null", "n/a", "TBD", "placeholder"):
             payload = {
@@ -799,8 +818,41 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "don't move", "do not move", "no more walking", "don't follow",
             "do not follow", "don't go anywhere", "keep this spot",
         )
+        current_position_markers = (
+            "here", "where you are", "stay put", "hold position",
+            "hold your place", "hold where you are", "stop there",
+            "this patch", "don't go anywhere", "do not go anywhere",
+        )
+        location_dependent_phrases = (
+            "outside", "on this side", "behind that", "behind the",
+            "beside the", "before the", "before that", "at the edge",
+            "hold back", "follow me", "follow any farther",
+            "walk under", "step onto", "crawl inside", "enter until",
+        )
+        for prompt, target in examples:
+            if json.loads(target)["action"] != "STOP":
+                continue
+            message = _message_from_prompt(prompt).casefold()
+            with self.subTest(stop_location=message):
+                if any(phrase in message for phrase in location_dependent_phrases):
+                    self.assertTrue(
+                        any(marker in message for marker in current_position_markers),
+                        "Location-dependent STOP must clearly hold the current position.",
+                    )
         obsolete_ambiguous_stop_targets = {
             "Stay back from the water for now.",
+            "Hold back and let me pass.",
+            "Stop following me for now.",
+            "Don't follow any farther.",
+            "Wait outside. Don't enter until I come back.",
+            "Wait on this side. Don't step onto it.",
+            "Hold on. Don't walk farther into the mud.",
+            "Wait outside until I can see the floor.",
+            "Wait. Don't step onto the bridge.",
+            "Pause. I need to check this.",
+            "Wait for my signal.",
+            "Wait until the others catch up.",
+            "Hold on. Let me look first.",
             "Wait here. Don't go underneath it.",
             "Don't go into the trees yet.",
             "Don't go into the water yet.",
