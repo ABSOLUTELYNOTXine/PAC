@@ -35,8 +35,6 @@ public final class PACBehaviorController {
     private static final double VISUAL_RANGE = 12.0D;
     private static final int MAX_VISIBLE_TARGETS = 10;
     private static final int DECISION_INTERVAL_TICKS = 10;
-    private static final int CONTROL_TRIAL_ONE_IN = 16;
-    private static final int CONTROL_TRIAL_TICKS = 40;
     private static final int MAX_EXPLORE_TICKS = 220;
     private static final int MAX_SOCIAL_TICKS = 160;
     private static final int STUCK_TICKS = 60;
@@ -58,7 +56,8 @@ public final class PACBehaviorController {
     private UUID socialTargetId;
     private UUID pendingSocialTargetId;
     private UUID itemTargetId;
-    private boolean controlTrial;
+    private Vec3 waterTarget;
+    private int nextWaterSurveyTick;
     private boolean followingTribeLeader;
     private UUID followingPlayerId;
     private boolean explicitlyStopped;
@@ -74,9 +73,16 @@ public final class PACBehaviorController {
         if (subject == null || level == null || !subject.isAlive()) return;
 
         if (subject.isInWaterOrBubble()) {
-            stopCurrentAction(subject, false);
+            if (subject.isInWater()) {
+                tickWaterMovement(subject, level);
+            } else {
+                // Bubble columns keep their native vertical impulse. Preserve the
+                // interrupted intention so the subject can resume after surfacing.
+                subject.stopPlayerMovement();
+            }
             return;
         }
+        waterTarget = null;
 
         if (pendingSocialTargetId != null) {
             ServerPlayer pendingTarget = level.getServer().getPlayerList().getPlayer(pendingSocialTargetId);
@@ -189,6 +195,50 @@ public final class PACBehaviorController {
         return true;
     }
 
+    /**
+     * Three-dimensional water steering. It prefers a currently visible dry
+     * shoreline; when none is visible it seeks the surface without snapping
+     * velocity or discarding the interrupted land/social intention.
+     */
+    private void tickWaterMovement(PACSubjectEntity subject, ServerLevel level) {
+        if (subject.tickCount >= nextWaterSurveyTick || waterTarget == null
+                || subject.distanceToSqr(waterTarget) <= 1.5D) {
+            List<VisibleGround> shore = sampleVisibleGround(subject, 0.5D);
+            VisibleGround nearest = shore.stream()
+                    .min((first, second) -> Double.compare(
+                            subject.distanceToSqr(first.point()),
+                            subject.distanceToSqr(second.point())))
+                    .orElse(null);
+            if (nearest != null) {
+                waterTarget = nearest.point();
+            } else {
+                Vec3 eye = subject.getEyePosition();
+                BlockHitResult surface = level.clip(new ClipContext(
+                        eye, eye.add(0.0D, 20.0D, 0.0D),
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, subject));
+                if (surface.getType() == HitResult.Type.BLOCK
+                        && surface.getLocation().y > eye.y + 0.15D) {
+                    waterTarget = surface.getLocation();
+                } else {
+                    waterTarget = eye.add(0.0D, 2.5D, 0.0D);
+                }
+            }
+            nextWaterSurveyTick = subject.tickCount + 20;
+        }
+
+        Vec3 target = waterTarget == null
+                ? subject.getEyePosition().add(0.0D, 2.0D, 0.0D)
+                : waterTarget;
+        subject.getLookControl().setLookAt(
+                target.x, target.y, target.z, 5.0F, 4.0F);
+        subject.stopPlayerMovement();
+        Vec3 steered = PACSwimControl.steer(
+                subject.getDeltaMovement(), target.subtract(subject.position()));
+        subject.setDeltaMovement(steered);
+        subject.recordSwimMotor(steered);
+        subject.hasImpulse = true;
+    }
+
     private boolean beginExploration(PACSubjectEntity subject) {
         List<VisibleGround> visibleGround = sampleVisibleGround(subject);
         if (visibleGround.isEmpty()) return false;
@@ -214,7 +264,6 @@ public final class PACBehaviorController {
         destinationPoint = best.ground.point;
         actionContext = best.ground.context;
         prediction = best.prediction;
-        controlTrial = subject.getRandom().nextInt(CONTROL_TRIAL_ONE_IN) == 0;
         actionStartedAt = subject.tickCount;
         startingDistance = Math.sqrt(distanceToDestinationSquared(subject));
         lastDistance = startingDistance;
@@ -223,6 +272,13 @@ public final class PACBehaviorController {
     }
 
     private List<VisibleGround> sampleVisibleGround(PACSubjectEntity subject) {
+        return sampleVisibleGround(subject, 12.25D);
+    }
+
+    private List<VisibleGround> sampleVisibleGround(
+            PACSubjectEntity subject,
+            double minimumDistanceSquared
+    ) {
         Vec3 eye = subject.getEyePosition();
         Set<Long> seen = new HashSet<>();
         List<VisibleGround> candidates = new ArrayList<>();
@@ -262,7 +318,7 @@ public final class PACBehaviorController {
                     Vec3 targetPoint = new Vec3(
                             feet.getX() + 0.5D, feet.getY() + 0.05D, feet.getZ() + 0.5D
                     );
-                    if (subject.distanceToSqr(targetPoint) < 12.25D
+                    if (subject.distanceToSqr(targetPoint) < minimumDistanceSquared
                             || subject.distanceToSqr(targetPoint) > VISUAL_RANGE * VISUAL_RANGE
                             || !PACPerspective.isInsideVisualRange(subject, targetPoint, VISUAL_RANGE)
                             || !PACPerspective.hasClearLineOfSight(subject.level(), subject, targetPoint)
@@ -504,20 +560,16 @@ public final class PACBehaviorController {
             return;
         }
 
-        if (controlTrial) {
-            subject.stopPlayerMovement();
-        } else {
-            boolean sprint = PACMovementPolicy.shouldSprintForExploration(
-                    Math.sqrt(distanceSquared),
-                    subject.mind().motivationSnapshot().curiosity(),
-                    subject.onGround()
-            );
-            subject.tryJumpForVisibleObstacle(destinationPoint);
-            subject.moveWithPlayerPace(
-                    destination.getX() + 0.5D, destination.getY(),
-                    destination.getZ() + 0.5D, sprint
-            );
-        }
+        boolean sprint = PACMovementPolicy.shouldSprintForExploration(
+                Math.sqrt(distanceSquared),
+                subject.mind().motivationSnapshot().curiosity(),
+                subject.onGround()
+        );
+        subject.tryJumpForVisibleObstacle(destinationPoint);
+        subject.moveWithPlayerPace(
+                destination.getX() + 0.5D, destination.getY(),
+                destination.getZ() + 0.5D, sprint
+        );
     }
 
     private ItemEntity currentlyVisibleItem(PACSubjectEntity subject, ServerLevel level) {
@@ -634,17 +686,18 @@ public final class PACBehaviorController {
             }
 
             long now = subject.level().getGameTime();
-            if (controlTrial) {
-                subject.mind().observeControlOutcome(actionContext, observedEffect, now);
-            } else {
-                subject.mind().observeActionOutcome(
-                        "walk_to", actionContext, prediction.expectedEffect(), observedEffect, now
-                );
-            }
+            subject.mind().observeActionOutcome(
+                    "walk_to", actionContext, prediction.expectedEffect(), observedEffect, now
+            );
         }
         stopMotor(subject);
         clearIntent();
-        nextDecisionTick = subject.tickCount + DECISION_INTERVAL_TICKS;
+        // Reaching a destination creates a deliberate pause for looking around
+        // and reconsidering the next need. Failed attempts retry sooner.
+        int pauseTicks = reached
+                ? 30 + subject.getRandom().nextInt(51)
+                : 10 + subject.getRandom().nextInt(21);
+        nextDecisionTick = subject.tickCount + pauseTicks;
     }
 
     private void stopCurrentAction(PACSubjectEntity subject, boolean recordPartialOutcome) {
@@ -670,7 +723,6 @@ public final class PACBehaviorController {
         prediction = null;
         socialTargetId = null;
         itemTargetId = null;
-        controlTrial = false;
         ticksWithoutProgress = 0;
     }
 
