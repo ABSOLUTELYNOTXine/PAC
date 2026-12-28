@@ -192,6 +192,7 @@ public final class PACLanguageRuntime {
                 {"reply":"one or two short natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
                 The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
                 Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
+                Use COLLECT_VISIBLE_ITEM only when VISIBLE_COLLECTIBLE_ITEM names an available visible item; otherwise use NONE.
                 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
                 Use report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
                 Do not add Markdown, commentary, explanations or any text before or after the JSON object.
@@ -278,6 +279,7 @@ public final class PACLanguageRuntime {
                 .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(false), 40)).append('\n')
                 .append("PLAN=").append(shorten(tribePlanContext(subject), 85)).append('\n')
                 .append("INVENTORY=").append(shorten(subject.describeInventory(), 50)).append('\n')
+                .append("VISIBLE_COLLECTIBLE_ITEM=").append(subject.describeNearestVisibleCollectible()).append('\n')
                 .append("RELATIONSHIP=").append(heard.speakerName())
                 .append(", familiarity=").append(format(relationship.familiarity()))
                 .append(", trust=").append(format(relationship.trust()))
@@ -305,6 +307,7 @@ public final class PACLanguageRuntime {
                 .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(false), 90)).append('\n')
                 .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\n')
                 .append("INVENTORY=").append(shorten(subject.describeInventory(), 120)).append('\n')
+                .append("VISIBLE_COLLECTIBLE_ITEM=").append(subject.describeNearestVisibleCollectible()).append('\n')
                 .append("RELATIONSHIP=").append(peerName)
                 .append(", familiarity=").append(format(relationship.familiarity()))
                 .append(", trust=").append(format(relationship.trust()))
