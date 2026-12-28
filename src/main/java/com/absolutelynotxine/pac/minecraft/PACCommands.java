@@ -72,13 +72,13 @@ public final class PACCommands {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
         source.sendSuccess(() -> Component.literal(
-                "Loading PAC's own trained language model from config/pac/pac_language_step.onnx."),
+                "Loading embedded SmolLM2-135M-Instruct INT4 from the PAC model bundle."),
                 false);
         PACLanguageRuntime.loadModel().whenComplete((message, failure) ->
                 server.execute(() -> {
                     if (failure != null) {
                         source.sendFailure(Component.literal(
-                                "PAC-native language model load failed: " + rootMessage(failure)));
+                                "PAC compact language model load failed: " + rootMessage(failure)));
                     } else {
                         source.sendSuccess(() -> Component.literal(message), false);
                     }
@@ -96,14 +96,14 @@ public final class PACCommands {
         CommandSourceStack source = context.getSource();
         MinecraftServer server = source.getServer();
         source.sendSuccess(() -> Component.literal(
-                "PAC-native language generation test queued."), false);
+                "PAC compact language generation test queued."), false);
         PACLanguageRuntime.testConnection().whenComplete((reply, failure) -> server.execute(() -> {
             if (failure != null) {
                 source.sendFailure(Component.literal(
-                        "PAC-native language test failed: " + rootMessage(failure)));
+                        "PAC compact language test failed: " + rootMessage(failure)));
             } else {
                 source.sendSuccess(() -> Component.literal(
-                        "PAC-native language model replied: " + reply), false);
+                        "PAC compact language model replied: " + reply), false);
             }
         }));
         return 1;
@@ -340,6 +340,7 @@ public final class PACCommands {
     public static void onServerStopping(ServerStoppingEvent event) {
         PACBrainOnnxRuntime.getInstance().unloadAsync();
         PACNativeLanguageModel.getInstance().unload();
+        PACSmolLanguageModel.getInstance().unload();
     }
 
     private static int spawnTribe(CommandContext<CommandSourceStack> context) {
