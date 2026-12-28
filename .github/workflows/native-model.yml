@@ -132,6 +132,57 @@ jobs:
             --checkpoint artifacts/pac_language_checkpoint.pt \
             --output artifacts/pac_language_step.onnx \
             --manifest artifacts/pac_language_step.json
+      - name: Install ONNX Runtime GenAI model builder
+        run: |
+          python -m pip install --upgrade onnxruntime-genai==0.20.0 transformers accelerate
+      - name: Export compact SmolLM2-135M-Instruct as INT4 CPU GenAI model
+        working-directory: native-model
+        run: |
+          python -m onnxruntime_genai.models.builder \
+            --model_name HuggingFaceTB/SmolLM2-135M-Instruct \
+            --execution_provider cpu \
+            --precision int4 \
+            --output artifacts/smollm2-135m-instruct-int4-cpu
+      - name: Add model attribution, Apache license and extraction manifest
+        working-directory: native-model
+        shell: bash
+        run: |
+          MODEL_DIR="artifacts/smollm2-135m-instruct-int4-cpu"
+          test -f "$MODEL_DIR/genai_config.json"
+          test -f "$MODEL_DIR/model.onnx"
+          cat > "$MODEL_DIR/MODEL_INFO.txt" <<'EOF'
+          PAC compact dialogue model bundle
+          Base model: HuggingFaceTB/SmolLM2-135M-Instruct
+          Source: https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct
+          License: Apache License 2.0
+          Model architecture and base weights belong to Hugging Face TB and contributors.
+          This PAC distribution is a CPU INT4 ONNX Runtime GenAI export.
+          PAC uses this model locally with per-subject memories, relationships and conversation state.
+          No external inference server is required.
+          EOF
+          curl --fail --location --silent --show-error \
+            https://www.apache.org/licenses/LICENSE-2.0.txt \
+            --output "$MODEL_DIR/LICENSE-APACHE-2.0.txt"
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("artifacts/smollm2-135m-instruct-int4-cpu")
+          entries = sorted(
+              path.relative_to(root).as_posix()
+              for path in root.rglob("*")
+              if path.is_file() and path.name != "pac-model-manifest.txt"
+          )
+          if not entries:
+              raise SystemExit("The exported SmolLM2 model directory is empty.")
+          (root / "pac-model-manifest.txt").write_text(
+              "# Relative file paths embedded in the PAC Forge JAR\n"
+              + "\n".join(entries) + "\n",
+              encoding="utf-8",
+          )
+          total = sum((root / name).stat().st_size for name in entries)
+          print(f"SmolLM2 files: {len(entries)}; embedded bytes: {total}")
+          if total > 250 * 1024 * 1024:
+              raise SystemExit("Compact SmolLM2 package exceeded the 250 MiB budget.")
+          PY
       - name: Publish trained PAC models for the Forge build
         uses: actions/upload-artifact@v4
         with:
@@ -145,6 +196,7 @@ jobs:
             native-model/artifacts/pac_language_checkpoint.pt
             native-model/artifacts/pac_language_step.onnx
             native-model/artifacts/pac_language_step.json
+            native-model/artifacts/smollm2-135m-instruct-int4-cpu/
           if-no-files-found: error
           retention-days: 30
 
@@ -160,18 +212,56 @@ jobs:
         with:
           name: pac-native-models
           path: native-model/artifacts
-      - name: Embed the trained PAC language model in the mod resources
+      - name: Check out pinned ONNX Runtime GenAI Java runtime
+        uses: actions/checkout@v4
+        with:
+          repository: microsoft/onnxruntime-genai
+          ref: rel-0.20.0
+          path: third_party/onnxruntime-genai
+      - name: Set up Python for ONNX Runtime GenAI native build
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build ONNX Runtime GenAI Java binding and Windows native libraries
         shell: pwsh
         run: |
-          $model = "native-model/artifacts/pac_language_step.onnx"
-          if (-not (Test-Path $model)) {
-            throw "PAC-native language ONNX artifact is missing: $model"
+          $env:ONNXRUNTIME_VERSION = "1.26.0"
+          python -m pip install --upgrade pip
+          python -m pip install -r third_party/onnxruntime-genai/requirements-dev.txt
+          Push-Location third_party/onnxruntime-genai
+          try {
+            python build.py --build_java --config Release --skip_tests --skip_wheel --parallel
+            $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai-*.jar" |
+              Where-Object { $_.Name -notmatch "sources|javadoc" } |
+              Select-Object -First 1
+            if ($null -eq $genaiJar) {
+              $genaiJar = Get-ChildItem "build" -Recurse -Filter "onnxruntime-genai-*.jar" |
+                Where-Object { $_.FullName -notmatch "sources|javadoc" } |
+                Select-Object -First 1
+            }
+            if ($null -eq $genaiJar) {
+              throw "ONNX Runtime GenAI Java JAR was not produced."
+            }
+            New-Item -ItemType Directory -Force -Path "../../libs" | Out-Null
+            Copy-Item $genaiJar.FullName "../../libs/onnxruntime-genai-0.20.0.jar" -Force
+            Write-Host "Bundled GenAI Java binding: $($genaiJar.FullName)"
           }
-          $resourceDirectory = "src/main/resources/assets/pac/models"
+          finally {
+            Pop-Location
+          }
+      - name: Embed SmolLM2 GenAI model directory in the mod resources
+        shell: pwsh
+        run: |
+          $model = "native-model/artifacts/smollm2-135m-instruct-int4-cpu"
+          $manifest = Join-Path $model "pac-model-manifest.txt"
+          if (-not (Test-Path $manifest)) {
+            throw "PAC SmolLM2 model manifest is missing: $manifest"
+          }
+          $resourceDirectory = "src/main/resources/assets/pac/models/smollm2-135m-instruct-int4-cpu"
           New-Item -ItemType Directory -Force -Path $resourceDirectory | Out-Null
-          Copy-Item $model "$resourceDirectory/pac_language_step.onnx" -Force
-          $size = (Get-Item "$resourceDirectory/pac_language_step.onnx").Length
-          Write-Host "Embedded PAC language model: $size bytes"
+          Copy-Item "$model/*" $resourceDirectory -Recurse -Force
+          $modelBytes = (Get-ChildItem $resourceDirectory -Recurse -File | Measure-Object -Property Length -Sum).Sum
+          Write-Host "Embedded SmolLM2 INT4 model directory: $modelBytes bytes"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -181,7 +271,7 @@ jobs:
           gradle-version: "8.8"
       - name: Run Forge tests and build the complete mod
         run: gradle --no-daemon clean test build
-      - name: Verify ONNX Runtime and PAC language model are inside the Forge JAR
+      - name: Verify ONNX Runtime and SmolLM2 GenAI model are inside the Forge JAR
         shell: pwsh
         run: |
           $jar = Get-ChildItem "build/libs/*.jar" | Where-Object { $_.Name -notmatch "sources|javadoc" } | Select-Object -First 1
@@ -193,12 +283,15 @@ jobs:
           if ($null -eq $bundledRuntime) {
             throw "The built PAC JAR does not contain the ONNX Runtime Jar-in-Jar dependency."
           }
-          $languageModel = $entries | Where-Object { $_ -eq "assets/pac/models/pac_language_step.onnx" }
-          if ($null -eq $languageModel) {
-            throw "The PAC JAR does not contain its trained language model."
+          $languageModel = $entries | Where-Object { $_ -eq "assets/pac/models/smollm2-135m-instruct-int4-cpu/model.onnx" }
+          $modelManifest = $entries | Where-Object { $_ -eq "assets/pac/models/smollm2-135m-instruct-int4-cpu/pac-model-manifest.txt" }
+          $genaiClasses = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/Model.class" }
+          if ($null -eq $languageModel -or $null -eq $modelManifest -or $null -eq $genaiClasses) {
+            throw "The PAC JAR is missing the SmolLM2 model, extraction manifest or GenAI Java classes."
           }
           Write-Host "Found bundled runtime: $bundledRuntime"
-          Write-Host "Found embedded PAC language model: $languageModel"
+          Write-Host "Found embedded SmolLM2 model: $languageModel"
+          Write-Host "Found ONNX Runtime GenAI Java API: $genaiClasses"
       - uses: actions/upload-artifact@v4
         with:
           name: pac-forge-1.20.1
