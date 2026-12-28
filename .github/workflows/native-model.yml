@@ -44,7 +44,7 @@ on:
         type: string
 
 concurrency:
-  group: pac-complete-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
+  group: pac-complete-v2-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
   cancel-in-progress: true
 
 permissions:
