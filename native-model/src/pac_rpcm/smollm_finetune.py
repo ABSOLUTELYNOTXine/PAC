@@ -22,6 +22,7 @@ GENERATION_TEMPERATURE = 0.74
 GENERATION_TOP_P = 0.90
 GENERATION_TOP_K = 32
 GENERATION_REPETITION_PENALTY = 1.08
+ACTION_TOKEN_LOSS_WEIGHT = 8.0
 PERSONA = """You are a real individual member of a small prehistoric tribe.
 Speak like a person talking to another person, not like an AI assistant,
 customer-support agent, narrator or lecturer. Use ordinary spoken English,
@@ -683,7 +684,7 @@ def train(
     class_loss_weights = action_class_loss_weights(train_examples)
     dialogue_group_loss_weights = dialogue_training_group_loss_weights(train_examples)
     action_tokens = action_priority_token_ids(tokenizer)
-    action_token_loss_weight = 3.0
+    action_token_loss_weight = ACTION_TOKEN_LOSS_WEIGHT
     encoded_train = [
         (
             *encode_dialogue(tokenizer, prompt, completion, max_sequence_length),
@@ -805,7 +806,7 @@ def train(
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
             "equal total contribution per action class and dialogue group; action-label "
-            "tokens receive a 3x token loss weight so the bounded decision is not drowned "
+            "tokens receive an 8x token loss weight so the bounded decision is not drowned "
             "out by the longer natural-language reply"
         ),
         "action_token_loss_weight": action_token_loss_weight,
