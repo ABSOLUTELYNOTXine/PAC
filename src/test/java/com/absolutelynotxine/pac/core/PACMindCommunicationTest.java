@@ -97,7 +97,7 @@ class PACMindCommunicationTest {
                 Experience.Kind.DISCOVERY, "learned_crafting_recipe:", 1).size());
         assertTrue(mind.experienceConceptsWithPrefix(
                 Experience.Kind.DISCOVERY, "learned_crafting_recipe:", 64)
-                .get(0).contains("wooden_pickaxe"));
+                .get(0).contains("shield"));
         assertTrue(mind.experienceConceptsWithPrefix(
                 Experience.Kind.DISCOVERY, "some_other_prefix:", 64).isEmpty());
     }
