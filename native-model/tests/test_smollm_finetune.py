@@ -5,9 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import torch
+
 from pac_rpcm.smollm_finetune import (
     encode_dialogue, is_valid_payload_schema, load_examples,
-    action_class_loss_weights, parse_structured_output, score_action_predictions, split_examples,
+    action_class_loss_weights, evaluate_generation, parse_structured_output,
+    score_action_predictions, split_examples,
 )
 
 
@@ -18,6 +21,31 @@ class FakeChatTokenizer:
         if len(messages) == 2:
             return [11, 12, 13, 14, 15] if add_generation_prompt else [11, 12, 13, 14]
         return [11, 12, 13, 14, 15, 21, 22, 23, 2]
+
+
+class FakeEvaluationTokenizer:
+    pad_token_id = 0
+    eos_token_id = 1
+
+    def __init__(self, outputs: list[str]):
+        self.outputs = list(outputs)
+
+    def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+        return [10, 11, 12]
+
+    def decode(self, token_ids, skip_special_tokens):
+        if not self.outputs:
+            raise AssertionError("evaluation requested more generations than expected")
+        return self.outputs.pop(0)
+
+
+class FakeEvaluationModel:
+    def eval(self):
+        return self
+
+    def generate(self, input_ids, **kwargs):
+        marker = torch.ones((1, 1), dtype=torch.long, device=input_ids.device)
+        return torch.cat((input_ids, marker), dim=1)
 
 
 class PACSmolFineTuneTests(unittest.TestCase):
@@ -47,6 +75,51 @@ class PACSmolFineTuneTests(unittest.TestCase):
             path.write_text(json.dumps(bad) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_examples(path)
+
+    def test_held_out_report_separates_initiative_silence_from_spoken_replies(self):
+        incoming_prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "MESSAGE=Where is the dry path?\\nTASK=reply-json"
+        )
+        initiative_prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Flint\\n"
+            "MESSAGE=Speak to Ash only when you have something useful to discuss.\\n"
+            "TASK=reply-json"
+        )
+        target = json.dumps({
+            "reply": "I saw it east of camp.",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        model = FakeEvaluationModel()
+        tokenizer = FakeEvaluationTokenizer([
+            target,
+            json.dumps({
+                "reply": "[SILENCE]",
+                "action": "NONE",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            }),
+        ])
+
+        metrics = evaluate_generation(
+            model, tokenizer,
+            [(incoming_prompt, target), (initiative_prompt, target)],
+            torch.device("cpu"),
+        )
+
+        self.assertEqual(metrics["examples"], 2)
+        self.assertEqual(metrics["valid_schema_rate"], 1.0)
+        self.assertEqual(metrics["nonempty_reply_rate"], 0.5)
+        self.assertEqual(metrics["interaction_quality"]["incoming"]["nonempty_reply_rate"], 1.0)
+        self.assertEqual(metrics["interaction_quality"]["initiative"]["examples"], 1)
+        self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_rate"], 1.0)
+        self.assertEqual(metrics["interaction_quality"]["initiative"]["nonempty_reply_rate"], 0.0)
+        self.assertEqual(
+            {sample["interaction_type"] for sample in metrics["samples"]},
+            {"incoming", "initiative"},
+        )
 
     def test_validation_split_is_stable_disjoint_and_action_stratified(self):
         action_counts = {
