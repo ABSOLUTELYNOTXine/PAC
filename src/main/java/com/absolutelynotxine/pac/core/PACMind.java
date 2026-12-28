@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -155,6 +156,22 @@ public final class PACMind {
         if (kind == null || prefix == null || prefix.isBlank()) return false;
         return memory.snapshot().stream().anyMatch(experience ->
                 experience.kind() == kind && experience.concept().startsWith(prefix));
+    }
+
+    /** Returns unique matching personal concepts in the order they were learned. */
+    public synchronized List<String> experienceConceptsWithPrefix(
+            Experience.Kind kind,
+            String prefix,
+            int limit
+    ) {
+        if (kind == null || prefix == null || prefix.isBlank() || limit <= 0) return List.of();
+        LinkedHashSet<String> concepts = new LinkedHashSet<>();
+        for (Experience experience : memory.snapshot()) {
+            if (experience.kind() != kind || !experience.concept().startsWith(prefix)) continue;
+            concepts.add(experience.concept());
+            if (concepts.size() >= limit) break;
+        }
+        return List.copyOf(concepts);
     }
 
     public synchronized Relationship relationshipWith(UUID other) {
