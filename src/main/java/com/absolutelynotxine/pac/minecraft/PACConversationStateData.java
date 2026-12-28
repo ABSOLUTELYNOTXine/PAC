@@ -58,13 +58,19 @@ public final class PACConversationStateData {
     }
 
     public synchronized String promptContext() {
-        if (turns.isEmpty()) return "No recent dialogue history is remembered.";
+        return promptContextExcluding(null);
+    }
+
+    /** Excludes the current incoming message because it is supplied separately in the prompt. */
+    public synchronized String promptContextExcluding(UUID excludedMessageId) {
         StringBuilder result = new StringBuilder();
         for (Turn turn : turns) {
+            if (excludedMessageId != null && excludedMessageId.equals(turn.messageId())) continue;
             result.append(turn.speaker()).append(": ")
                     .append(turn.text()).append('\n');
         }
-        return result.toString().strip();
+        String context = result.toString().strip();
+        return context.isEmpty() ? "No recent dialogue history is remembered." : context;
     }
 
     public synchronized void save(CompoundTag parent) {
