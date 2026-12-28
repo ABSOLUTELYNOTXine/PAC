@@ -11,7 +11,8 @@ from pac_rpcm.smollm_finetune import (
     encode_dialogue, is_valid_payload_schema, load_examples,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
-    score_action_predictions, split_examples, weighted_causal_lm_batch_loss,
+    accumulation_group_example_count, score_action_predictions, split_examples,
+    weighted_causal_lm_batch_loss,
 )
 
 
@@ -249,6 +250,19 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertAlmostEqual(totals["FOLLOW_SPEAKER"], totals["STOP"])
         self.assertLess(weights["NONE"], weights["FOLLOW_SPEAKER"])
         self.assertLess(weights["FOLLOW_SPEAKER"], weights["STOP"])
+
+    def test_accumulation_group_normalizer_uses_partial_tail_size(self):
+        self.assertEqual(accumulation_group_example_count(327, 0, 4, 8), 8)
+        self.assertEqual(accumulation_group_example_count(327, 1, 4, 8), 8)
+        self.assertEqual(accumulation_group_example_count(327, 2, 4, 8), 8)
+        self.assertEqual(accumulation_group_example_count(327, 80, 4, 8), 8)
+        self.assertEqual(accumulation_group_example_count(327, 81, 4, 8), 7)
+
+    def test_accumulation_group_normalizer_rejects_invalid_boundaries(self):
+        with self.assertRaisesRegex(ValueError, "outside"):
+            accumulation_group_example_count(10, 5, 4, 8)
+        with self.assertRaisesRegex(ValueError, "divisible"):
+            accumulation_group_example_count(10, 0, 3, 8)
 
     def test_weighted_batched_causal_loss_matches_per_example_reference(self):
         torch.manual_seed(19)
