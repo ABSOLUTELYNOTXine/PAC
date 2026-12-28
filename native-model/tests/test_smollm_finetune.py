@@ -12,7 +12,7 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss,
+    weighted_causal_lm_batch_loss, _has_recent_conversation_context,
 )
 
 
@@ -48,6 +48,10 @@ class FakeEvaluationModel:
     def generate(self, input_ids, **kwargs):
         marker = torch.ones((1, 1), dtype=torch.long, device=input_ids.device)
         return torch.cat((input_ids, marker), dim=1)
+
+
+def _message_from_prompt_for_test(prompt: str) -> str:
+    return prompt.split("MESSAGE=", 1)[1].split("\\nTASK=", 1)[0].strip()
 
 
 class PACSmolFineTuneTests(unittest.TestCase):
@@ -127,6 +131,52 @@ class PACSmolFineTuneTests(unittest.TestCase):
             sample["expected_silence"] == "true"
             for sample in metrics["samples"]
         ))
+
+    def test_incoming_context_is_a_separate_training_group(self):
+        target = json.dumps({
+            "reply": "The north bank is wet below the upper stones.",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        contextual = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "RECENT_CONVERSATION=Flint: The north bank looks firm. | Ash: I have not checked it.\\n"
+            "MESSAGE=Did you check the lower stones?\\nTASK=reply-json"
+        )
+        single_turn = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "RECENT_CONVERSATION=No recent conversation with this subject.\\n"
+            "MESSAGE=Did you check the lower stones?\\nTASK=reply-json"
+        )
+
+        self.assertEqual(dialogue_training_group_key(contextual, target), "NONE:incoming_contextual")
+        self.assertEqual(dialogue_training_group_key(single_turn, target), "NONE:incoming")
+        self.assertTrue(_has_recent_conversation_context(contextual))
+        self.assertFalse(_has_recent_conversation_context(single_turn))
+
+    def test_generation_report_measures_contextual_incoming_separately(self):
+        contextual_prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "RECENT_CONVERSATION=Flint: The north bank looks firm. | Ash: I have not checked it.\\n"
+            "MESSAGE=Did you check the lower stones?\\nTASK=reply-json"
+        )
+        target = json.dumps({
+            "reply": "Only the upper edge. The lower stones are wet.",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        model = FakeEvaluationModel()
+        tokenizer = FakeEvaluationTokenizer([target])
+        metrics = evaluate_generation(
+            model, tokenizer, [(contextual_prompt, target)], torch.device("cpu")
+        )
+
+        contextual = metrics["interaction_quality"]["incoming_contextual"]
+        self.assertEqual(contextual["examples"], 1)
+        self.assertEqual(contextual["valid_schema_rate"], 1.0)
+        self.assertEqual(contextual["nonempty_reply_rate"], 1.0)
 
     def test_validation_split_is_stable_disjoint_and_action_stratified(self):
         action_counts = {
@@ -504,6 +554,17 @@ class PACSmolFineTuneTests(unittest.TestCase):
         )
         self.assertGreaterEqual(initiative_silences, 12)
         self.assertGreaterEqual(len(initiative_examples) - initiative_silences, 24)
+        contextual_examples = [
+            (prompt, target) for prompt, target in examples
+            if not _message_from_prompt_for_test(prompt).startswith("Speak to ")
+            and _has_recent_conversation_context(prompt)
+        ]
+        self.assertGreaterEqual(len(contextual_examples), 48)
+        contextual_actions = {
+            action: sum(json.loads(target)["action"] == action for _, target in contextual_examples)
+            for action in ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
+        }
+        self.assertTrue(all(count >= 12 for count in contextual_actions.values()))
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
                 self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
