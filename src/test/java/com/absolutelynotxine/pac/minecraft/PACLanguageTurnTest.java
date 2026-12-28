@@ -48,6 +48,24 @@ class PACLanguageTurnTest {
     }
 
     @Test
+    void recoversSpokenReplyWhenTokenBudgetCutsOffTheFinalJsonBrace() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"I don't want to fight. Let's talk instead.\",\"action\":\"NONE\"");
+
+        assertEquals("I don't want to fight. Let's talk instead.", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+    }
+
+    @Test
+    void malformedStructuredOutputNeverLeaksRawJsonIntoSpeech() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"unfinished\\\\q\",\"action\":}");
+
+        assertEquals("[SILENCE]", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+    }
+
+    @Test
     void keepsPlainConversationalOutputWhenModelDoesNotReturnJson() {
         PACLanguageRuntime.LanguageTurn turn =
                 PACLanguageRuntime.parseLanguageTurn("I am looking around the area.");
