@@ -8,7 +8,7 @@
 - [x] Spectator exclusion at visual-contact and player-chat ingress
 - [x] Registered `pac:subject` entity with an independent `PACMind` saved in entity NBT
 - [x] Keep autobiographical, social, workspace and world-event timestamps on one Minecraft game-tick clock, with legacy millisecond-save migration
-- [x] Namespace visible-surface cache and new surface-relation identities by dimension ID plus block position; load legacy cache entries into the entity's current dimension
+- [x] Namespace visible-surface cache and new surface-relation identities by dimension ID plus block position; migrate legacy cache entries and legacy world-relation/belief subjects into the entity's current dimension
 - [x] World-persistent registry for the initial five-subject tribe
 - [x] Stable, distinct display names assigned by persistent tribe slot
 - [ ] End-to-end persistence verification across chunk unload, restart and dimension transfer
