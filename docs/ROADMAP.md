@@ -153,15 +153,15 @@
 - [x] Persist 41 private storage/equipment slots: nine hotbar, 27 main, four armour and offhand
 - [x] Keep the subject's inventory internal and remove the player-facing inventory/workbench GUI
 - [ ] PACBrain action-schema v3 for selecting all nine hotbar slots and using offhand directly
-- [ ] Restore recipe demonstration through a non-GUI interaction path
+- [x] Learn supported 2x2 recipes from successful player crafting events that each subject can directly perceive; store each observation in private memory
 - [x] Consume ingredients from subject inventory and preserve recipe remainders on craft
 - [x] Return unconsumed grid items to the subject when the workbench closes
-- [x] Record successful crafting demonstrations in each subject's private memory
+- [x] Record visible player crafting demonstrations as subject-private recipe memories
 - [x] Execute only a recipe personally demonstrated to that subject, using a server-validated 2x2 ingredient assignment
 - [x] Plan ingredients, result and remainders before committing an inventory change
 - [x] Preserve learned-recipe knowledge through entity NBT save/reload and isolate it per subject
 - [ ] Let subjects independently select which learned recipe to execute without a player command
-- [ ] Verify workbench and learned-recipe crafting in a live Minecraft session
+- [ ] Verify visible recipe demonstration, private memory persistence and `/pac craft` execution in a live Minecraft session
 - [x] Expose carried item summaries in subject inspection and inventory dialogue
 - [x] Collect only currently perceived item entities after physically approaching them
 - [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session
