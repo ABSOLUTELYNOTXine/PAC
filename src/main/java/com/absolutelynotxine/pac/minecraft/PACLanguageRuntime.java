@@ -31,11 +31,13 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * PAC-owned conversational language faculty.
+ * PAC conversational language bridge.
  *
- * Generation runs the PACLanguageModel exported from native-model/. All weights
- * are initialized and trained by PAC. There is no external model service,
- * pretrained checkpoint, hosted API or third-party language engine.
+ * Text generation uses a compact SmolLM2-135M-Instruct base model, locally
+ * fine-tuned on original PAC tribe dialogue and exported to INT4 ONNX Runtime
+ * GenAI format. The model and native inference runtime are embedded in the Forge
+ * JAR; no hosted service or external model server is used. Each subject supplies
+ * its own memories, relationships and persisted recent conversation context.
  */
 public final class PACLanguageRuntime {
     private static final Logger LOGGER = LogManager.getLogger();
@@ -367,7 +369,7 @@ public final class PACLanguageRuntime {
                 .thenApply(LanguageTurn::reply);
     }
 
-    /** Loads PAC's own trained ONNX model from the local config directory. */
+    /** Loads the embedded PAC SmolLM2 fine-tuned INT4 model into local GenAI runtime. */
     public static CompletableFuture<String> loadModel() {
         if (!settings().enabled()) {
             return CompletableFuture.failedFuture(
