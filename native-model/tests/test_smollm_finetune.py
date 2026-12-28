@@ -253,8 +253,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_dialogue_group_weights_balance_actions_and_none_interaction_modes(self):
         def example(index, action, message, reply):
             prompt = (
-                "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-                f"MESSAGE={message}\\nTASK=reply-json\\nOUTPUT="
+                "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                f"MESSAGE={message}\nTASK=reply-json\nOUTPUT="
             )
             target = json.dumps({
                 "reply": reply,
