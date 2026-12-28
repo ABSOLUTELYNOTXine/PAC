@@ -279,7 +279,7 @@ public final class PACSpeechNetwork {
             long requestedAt
     ) {
         java.util.UUID subjectId = subject.getUUID();
-        PACLanguageRuntime.generateReply(subject, heard).whenComplete((generated, failure) ->
+        PACLanguageRuntime.generateTurn(subject, heard).whenComplete((turn, failure) ->
                 level.getServer().execute(() -> {
                     if (failure != null) {
                         long now = level.getGameTime();
@@ -297,8 +297,8 @@ public final class PACSpeechNetwork {
                         }
                         return;
                     }
-                    if (generated == null || generated.isBlank()
-                            || generated.equalsIgnoreCase("[SILENCE]")
+                    if (turn == null || turn.reply().isBlank()
+                            || turn.reply().equalsIgnoreCase("[SILENCE]")
                             || subject.isRemoved() || !subject.isAlive()
                             || subject.level() != level) {
                         return;
@@ -314,12 +314,15 @@ public final class PACSpeechNetwork {
                     }
                     if (!contactStillExists) return;
 
+                    // A language output is a proposal, not authority. The subject's
+                    // motor controller validates it against current perception and contact.
+                    subject.applyLanguageIntent(heard.speakerId(), turn.action());
                     SpeechMessage response = SpeechMessage.create(
                             subjectId,
                             subject.getDisplayName().getString(),
                             heard.speakerId(),
                             SpeechAct.STATEMENT,
-                            generated,
+                            turn.reply(),
                             level.getGameTime()
                     );
                     speak(level, subject, subject.mind(), response);
