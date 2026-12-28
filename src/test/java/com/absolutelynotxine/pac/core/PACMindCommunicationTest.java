@@ -76,6 +76,33 @@ class PACMindCommunicationTest {
     }
 
     @Test
+    void learnedCraftingRecipeConceptsAreUniqueAndBoundedToTheSubjectsPrivateMemory() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.experience(new Experience(
+                1L, Experience.Kind.DISCOVERY,
+                "learned_crafting_recipe:minecraft:wooden_pickaxe|result:minecraft:wooden_pickaxe",
+                null, Map.of("novelty", 0.9D)));
+        mind.experience(new Experience(
+                2L, Experience.Kind.DISCOVERY,
+                "learned_crafting_recipe:minecraft:wooden_pickaxe|result:minecraft:wooden_pickaxe",
+                null, Map.of("novelty", 0.8D)));
+        mind.experience(new Experience(
+                3L, Experience.Kind.DISCOVERY,
+                "learned_crafting_recipe:minecraft:shield|result:minecraft:shield",
+                null, Map.of("novelty", 0.9D)));
+
+        assertEquals(2, mind.experienceConceptsWithPrefix(
+                Experience.Kind.DISCOVERY, "learned_crafting_recipe:", 64).size());
+        assertEquals(1, mind.experienceConceptsWithPrefix(
+                Experience.Kind.DISCOVERY, "learned_crafting_recipe:", 1).size());
+        assertTrue(mind.experienceConceptsWithPrefix(
+                Experience.Kind.DISCOVERY, "learned_crafting_recipe:", 64)
+                .get(0).contains("wooden_pickaxe"));
+        assertTrue(mind.experienceConceptsWithPrefix(
+                Experience.Kind.DISCOVERY, "some_other_prefix:", 64).isEmpty());
+    }
+
+    @Test
     void greetingsDoNotCreateUnnecessaryEpistemicGoals() {
         PACMind mind = new PACMind(UUID.randomUUID());
         mind.hear(SpeechMessage.create(
