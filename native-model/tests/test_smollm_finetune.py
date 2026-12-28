@@ -114,7 +114,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_action_loss_weights_reject_empty_or_invalid_targets(self):
         with self.assertRaisesRegex(ValueError, "empty"):
             action_class_loss_weights([])
-        with self.assertRaisesRegex(ValueError, "action contract"):
+        with self.assertRaisesRegex(ValueError, "unsupported action target"):
             action_class_loss_weights([("bad", '{"action":"UNKNOWN"}')])
 
     def test_action_scoring_measures_semantic_match_not_just_valid_labels(self):
