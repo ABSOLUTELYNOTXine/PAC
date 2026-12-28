@@ -218,6 +218,10 @@ jobs:
           repository: microsoft/onnxruntime-genai
           ref: rel-0.20.0
           path: third_party/onnxruntime-genai
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Set up Python for ONNX Runtime GenAI native build
         uses: actions/setup-python@v5
         with:
@@ -262,10 +266,6 @@ jobs:
           Copy-Item "$model/*" $resourceDirectory -Recurse -Force
           $modelBytes = (Get-ChildItem $resourceDirectory -Recurse -File | Measure-Object -Property Length -Sum).Sum
           Write-Host "Embedded SmolLM2 INT4 model directory: $modelBytes bytes"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.8"
