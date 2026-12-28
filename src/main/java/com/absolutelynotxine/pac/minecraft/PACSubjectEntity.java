@@ -357,8 +357,17 @@ public final class PACSubjectEntity extends PathfinderMob {
     }
 
     public void applyLanguageIntent(UUID speakerId, PACLanguageRuntime.ActionIntent action) {
+        applyLanguageIntent(speakerId, action, null);
+    }
+
+    public void applyLanguageIntent(
+            UUID speakerId,
+            PACLanguageRuntime.ActionIntent action,
+            UUID visibleItemTargetId
+    ) {
         if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return;
-        behaviorController.applyLanguageIntent(this, serverLevel, speakerId, action);
+        behaviorController.applyLanguageIntent(
+                this, serverLevel, speakerId, action, visibleItemTargetId);
     }
 
     /**
@@ -537,9 +546,14 @@ public final class PACSubjectEntity extends PathfinderMob {
         return inventory.countMaterial(materialSlot);
     }
 
+    public PACBehaviorController.VisibleCollectibleItem nearestVisibleCollectible() {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return null;
+        return behaviorController.nearestVisibleCollectible(this, serverLevel);
+    }
+
     public String describeNearestVisibleCollectible() {
-        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return "none";
-        return behaviorController.describeNearestVisibleCollectible(this, serverLevel);
+        PACBehaviorController.VisibleCollectibleItem item = nearestVisibleCollectible();
+        return item == null ? "none" : item.description();
     }
 
     public String describeInventory() {

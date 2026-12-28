@@ -328,7 +328,8 @@ public final class PACSpeechNetwork {
                     // Apply a validated action even when the model deliberately chose silence:
                     // [SILENCE] suppresses speech, not the action field that came first.
                     if (turn.hasAction()) {
-                        subject.applyLanguageIntent(heard.speakerId(), turn.action());
+                        subject.applyLanguageIntent(
+                                heard.speakerId(), turn.action(), turn.visibleItemTargetId());
                     }
                     if (!turn.shouldSpeak()) {
                         return;

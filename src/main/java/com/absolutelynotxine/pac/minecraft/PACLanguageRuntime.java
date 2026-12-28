@@ -131,7 +131,12 @@ public final class PACLanguageRuntime {
     }
 
     public record LanguageTurn(
-            String reply, ActionIntent action, String reportPerson, boolean negativeSocialReport) {
+            String reply,
+            ActionIntent action,
+            String reportPerson,
+            boolean negativeSocialReport,
+            UUID visibleItemTargetId
+    ) {
         public LanguageTurn {
             reply = sanitizeGeneratedText(reply);
             if (reply.length() > MAX_REPLY_CHARS) {
@@ -142,8 +147,17 @@ public final class PACLanguageRuntime {
             if (reportPerson.length() > 64) reportPerson = reportPerson.substring(0, 64);
         }
 
+        public LanguageTurn(
+                String reply, ActionIntent action, String reportPerson, boolean negativeSocialReport) {
+            this(reply, action, reportPerson, negativeSocialReport, null);
+        }
+
         public LanguageTurn(String reply, ActionIntent action) {
-            this(reply, action, "", false);
+            this(reply, action, "", false, null);
+        }
+
+        LanguageTurn withVisibleItemTarget(UUID targetId) {
+            return new LanguageTurn(reply, action, reportPerson, negativeSocialReport, targetId);
         }
 
         /** A silent reply suppresses speech without erasing the separately parsed action. */
@@ -172,7 +186,8 @@ public final class PACLanguageRuntime {
         Prompt prompt = buildTurnPrompt(subject, heard);
         subject.conversationState().recordMessage(heard);
         return submit(subject.getUUID(), prompt)
-                .thenApply(PACLanguageRuntime::parseLanguageTurn);
+                .thenApply(raw -> parseLanguageTurn(raw)
+                        .withVisibleItemTarget(prompt.visibleItemTargetId()));
     }
 
     static LanguageTurn parseLanguageTurn(String raw) {
@@ -234,7 +249,8 @@ public final class PACLanguageRuntime {
 
     private static Prompt buildTurnPrompt(PACSubjectEntity subject, SpeechMessage heard) {
         Prompt base = buildReplyPrompt(subject, heard);
-        return new Prompt(base.system() + TURN_OUTPUT_CONTRACT, "");
+        return new Prompt(
+                base.system() + TURN_OUTPUT_CONTRACT, "", base.visibleItemTargetId());
     }
 
     static String turnOutputContract() {
@@ -311,6 +327,7 @@ public final class PACLanguageRuntime {
 
     private static Prompt buildReplyPrompt(PACSubjectEntity subject, SpeechMessage heard) {
         Relationship relationship = subject.mind().relationshipWith(heard.speakerId());
+        PACBehaviorController.VisibleCollectibleItem visibleItem = subject.nearestVisibleCollectible();
         StringBuilder context = new StringBuilder(1_200);
         context.append("[PAC_DIALOGUE_V1]\n")
                 .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\n')
@@ -320,7 +337,8 @@ public final class PACLanguageRuntime {
                 .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(false), 40)).append('\n')
                 .append("PLAN=").append(shorten(tribePlanContext(subject), 85)).append('\n')
                 .append("INVENTORY=").append(shorten(subject.describeInventory(), 50)).append('\n')
-                .append("VISIBLE_COLLECTIBLE_ITEM=").append(subject.describeNearestVisibleCollectible()).append('\n')
+                .append("VISIBLE_COLLECTIBLE_ITEM=")
+                .append(visibleItem == null ? "none" : visibleItem.description()).append('\n')
                 .append("RELATIONSHIP=").append(heard.speakerName())
                 .append(", familiarity=").append(format(relationship.familiarity()))
                 .append(", trust=").append(format(relationship.trust()))
@@ -335,7 +353,9 @@ public final class PACLanguageRuntime {
                                 heard.messageId(), PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
                         )).append('\n')
                 .append("MESSAGE=").append(shorten(heard.content(), 140)).append('\n');
-        return new Prompt(context.toString(), "");
+        return new Prompt(
+                context.toString(), "",
+                visibleItem == null ? null : visibleItem.entityId());
     }
 
     private static Prompt buildInitiativePrompt(
@@ -520,7 +540,10 @@ public final class PACLanguageRuntime {
         }
     }
 
-    private record Prompt(String system, String user) {
+    private record Prompt(String system, String user, UUID visibleItemTargetId) {
+        private Prompt(String system, String user) {
+            this(system, user, null);
+        }
     }
 
     private record Settings(boolean enabled, int maxOutputTokens, String language) {
