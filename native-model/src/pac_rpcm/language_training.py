@@ -174,7 +174,7 @@ def evaluate_generation(
     model: PACLanguageModel,
     examples: list[tuple[str, str]],
     device: torch.device,
-) -> dict[str, float]:
+) -> dict[str, object]:
     """Measure structured conversational output on examples never trained on."""
     model.eval()
     selected = examples[: min(32, len(examples))]
@@ -188,13 +188,39 @@ def evaluate_generation(
     valid_json = 0
     nonempty_reply = 0
     valid_action = 0
-    for prompt, _ in selected:
+    samples: list[dict[str, str]] = []
+    for prompt, reference in selected:
         generated = greedy_generate(model, prompt, device)
+        message_line = next(
+            (line.removeprefix("MESSAGE=") for line in prompt.splitlines()
+             if line.startswith("MESSAGE=")),
+            "",
+        )
+        expected_reply = ""
+        try:
+            expected_payload = json.loads(reference)
+            expected_reply = str(expected_payload.get("reply", ""))
+        except (json.JSONDecodeError, TypeError, AttributeError):
+            pass
         try:
             payload = json.loads(generated)
         except (json.JSONDecodeError, TypeError):
+            if len(samples) < 8:
+                samples.append({
+                    "message": message_line[:180],
+                    "expected_reply": expected_reply[:180],
+                    "generated": generated[:220],
+                    "valid_json": "false",
+                })
             continue
         if not isinstance(payload, dict):
+            if len(samples) < 8:
+                samples.append({
+                    "message": message_line[:180],
+                    "expected_reply": expected_reply[:180],
+                    "generated": generated[:220],
+                    "valid_json": "false",
+                })
             continue
         valid_json += 1
         reply = payload.get("reply")
@@ -204,12 +230,20 @@ def evaluate_generation(
             "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"
         }:
             valid_action += 1
+        if len(samples) < 8:
+            samples.append({
+                "message": message_line[:180],
+                "expected_reply": expected_reply[:180],
+                "generated": str(reply or "")[:220],
+                "valid_json": "true",
+            })
     denominator = float(len(selected))
     return {
         "generation_examples": denominator,
         "valid_json_rate": valid_json / denominator,
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
+        "sample_generations": samples,
     }
 
 
