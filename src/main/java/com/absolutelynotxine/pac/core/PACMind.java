@@ -187,6 +187,31 @@ public final class PACMind {
         socialModel.acceptApology(apologizerId, occurredAt);
     }
 
+    public synchronized double socialHostilityToward(UUID other) {
+        return socialModel.hostilityToward(other);
+    }
+
+    /** A report is stored as second-hand evidence, never as a direct encounter. */
+    public synchronized void receiveSocialReport(
+            UUID reportedPerson, String reportedName, double hostility,
+            double reliability, UUID reporter, long occurredAt) {
+        if (!alive || reportedPerson == null || reportedPerson.equals(subjectId)
+                || reporter == null || reporter.equals(subjectId)) return;
+        socialModel.receiveReport(reportedPerson, hostility, reliability, occurredAt);
+        experience(new Experience(
+                occurredAt,
+                Experience.Kind.REFLECTION,
+                "social_report_about:" + (reportedName == null ? "unknown" : reportedName),
+                reporter,
+                Map.of(
+                        "reported_hostility", clamp(hostility),
+                        "report_reliability", clamp(reliability),
+                        "personal_relevance", 0.55D,
+                        "novelty", 0.25D
+                )
+        ));
+    }
+
     /** Predicts the result of an action in a context previously experienced by this subject. */
     public synchronized PACCausalModel.Prediction predictActionOutcome(String action, String context) {
         return causalModel.predict(action, context);
@@ -423,6 +448,15 @@ public final class PACMind {
         });
         root.put("relationships", relationshipList);
 
+        ListTag hostilityList = new ListTag();
+        socialModel.hostilitySnapshot().forEach((other, value) -> {
+            CompoundTag item = new CompoundTag();
+            item.putUUID("other", other);
+            item.putDouble("value", value);
+            hostilityList.add(item);
+        });
+        root.put("social_hostility", hostilityList);
+
         ListTag workspaceList = new ListTag();
         for (WorkspaceEntry entry : workspace.snapshot()) {
             CompoundTag item = new CompoundTag();
@@ -474,6 +508,14 @@ public final class PACMind {
                     item.getLong("sharedEpisodes"), item.getLong("lastContactAt"),
                     item.getBoolean("deceased")
             ));
+        }
+
+        ListTag hostilityItems = root.getList("social_hostility", Tag.TAG_COMPOUND);
+        for (int i = 0; i < hostilityItems.size(); i++) {
+            CompoundTag item = hostilityItems.getCompound(i);
+            if (item.hasUUID("other")) {
+                social.restoreHostility(item.getUUID("other"), item.getDouble("value"));
+            }
         }
 
         ListTag workspaceItems = root.getList("workspace", Tag.TAG_COMPOUND);
