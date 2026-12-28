@@ -100,14 +100,14 @@
 - [x] Hear player chat within the 48-block acquisition range while requiring close face-to-face contact before answering
 - [x] Keep locomotion, social approach and idle attention under one revisable intent controller
 - [x] Prevent peer-initiative gaze changes while a direct player conversation is pending or generating
-- [x] Preserve player messages for bounded retry after local language transport failures
-- [x] Add native PAC language-model load and inference diagnostic commands command
-- [ ] Evaluate PAC-native dialogue quality, intent accuracy, latency and Russian output in a live Forge session
+- [x] Preserve player messages for bounded retry after local language inference failures
+- [x] Add embedded SmolLM2 INT4 language-model load, status and inference diagnostic commands
+- [ ] Evaluate PAC fine-tuned SmolLM2 dialogue quality, intent accuracy and latency in a live Forge session
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
 - [ ] Broaden from bounded command intents to grounded, compositional and multi-step natural-language instructions
-- [x] Add PAC-owned byte tokenizer, recurrent language architecture, original seed corpus, from-scratch trainer and ONNX inference export; open-domain conversation quality remains unverified
-- [x] Add configurable English/Russian subject dialogue language while keeping UI and entity labels English
-- [ ] Expand original training corpus and ground language in each subject's own perceived experiences rather than relying only on the shared initial PAC weights
+- [x] Keep PAC-owned byte-GRU language research model, corpus, trainer and ONNX export as a separate experiment; it is not the live dialogue backend
+- [x] Set live SmolLM2 dialogue to English and keep UI, entity names and item labels English
+- [ ] Expand original PAC dialogue corpus and improve grounding in each subject's own perceived experiences; preserve private NBT conversation histories
 - [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement, group cohesion, language replies and language-to-action behavior in a live Minecraft session
@@ -173,7 +173,7 @@
 - [ ] Develop compositional, memory-grounded multi-turn conversations
 - [ ] Represent other subjects and players through persistent, changing models
 - [ ] Learn social expectations from witnessed interactions and their outcomes
-- [x] PAC-native UTF-8 byte tokenizer and recurrent text decoder with from-scratch training and ONNX export
+- [x] PAC-owned UTF-8 byte tokenizer and recurrent text decoder as an experimental research branch, not the live dialogue backend
 - [ ] Evaluate and improve grounding of words and references in personally perceived experiences
 - [ ] Demonstration-based and communication-based knowledge transfer
 - [ ] No shared private memory or hive-mind synchronisation
