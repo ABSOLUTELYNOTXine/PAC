@@ -562,17 +562,17 @@ class PACSmolFineTuneTests(unittest.TestCase):
             if not _message_from_prompt(prompt).startswith("Speak to ")
             and _has_recent_conversation_context(prompt)
         ]
-        self.assertGreaterEqual(len(contextual_examples), 48)
+        self.assertGreaterEqual(len(contextual_examples), 96)
         multi_turn_context_examples = [
             prompt for prompt, _ in contextual_examples
             if "\n" in prompt.split("RECENT_CONVERSATION=", 1)[1].split("\nMESSAGE=", 1)[0]
         ]
-        self.assertGreaterEqual(len(multi_turn_context_examples), 48)
+        self.assertGreaterEqual(len(multi_turn_context_examples), 96)
         contextual_actions = {
             action: sum(json.loads(target)["action"] == action for _, target in contextual_examples)
             for action in ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
         }
-        self.assertTrue(all(count >= 12 for count in contextual_actions.values()))
+        self.assertTrue(all(count >= 24 for count in contextual_actions.values()))
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
                 self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
