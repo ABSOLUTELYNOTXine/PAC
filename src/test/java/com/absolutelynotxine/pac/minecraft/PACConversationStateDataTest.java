@@ -1,6 +1,8 @@
 package com.absolutelynotxine.pac.minecraft;
 
 import net.minecraft.nbt.CompoundTag;
+import com.absolutelynotxine.pac.communication.SpeechAct;
+import com.absolutelynotxine.pac.communication.SpeechMessage;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -47,6 +49,57 @@ class PACConversationStateDataTest {
         assertEquals(8, data.snapshot().size());
         assertFalse(data.promptContext().contains("Turn 0"));
         assertTrue(data.promptContext().contains("Turn 19"));
+    }
+
+    @Test
+    void retryingTheSameTransportedMessageDoesNotDuplicateHistory() {
+        java.util.UUID messageId = java.util.UUID.randomUUID();
+        SpeechMessage message = new SpeechMessage(
+                messageId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "There is water near the hill.", 42L
+        );
+
+        PACConversationStateData data = new PACConversationStateData();
+        data.recordMessage(message);
+        data.recordMessage(message);
+
+        assertEquals(1, data.snapshot().size());
+        assertEquals(messageId, data.snapshot().get(0).messageId());
+    }
+
+    @Test
+    void transportedMessageIdsSurviveSaveLoadAndDeduplicateRetries() {
+        java.util.UUID messageId = java.util.UUID.randomUUID();
+        SpeechMessage message = new SpeechMessage(
+                messageId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "I found a dry cave.", 84L
+        );
+        PACConversationStateData original = new PACConversationStateData();
+        original.recordMessage(message);
+        CompoundTag tag = new CompoundTag();
+        original.save(tag);
+
+        PACConversationStateData restored = new PACConversationStateData();
+        restored.load(tag);
+        restored.recordMessage(message);
+
+        assertEquals(1, restored.snapshot().size());
+        assertEquals(messageId, restored.snapshot().get(0).messageId());
+    }
+
+    @Test
+    void differentMessagesWithIdenticalTextRemainSeparateTurns() {
+        PACConversationStateData data = new PACConversationStateData();
+        java.util.UUID speaker = java.util.UUID.randomUUID();
+        java.util.UUID recipient = java.util.UUID.randomUUID();
+        data.recordMessage(new SpeechMessage(java.util.UUID.randomUUID(), speaker, "Player",
+                recipient, SpeechAct.STATEMENT, "Look over there.", 10L));
+        data.recordMessage(new SpeechMessage(java.util.UUID.randomUUID(), speaker, "Player",
+                recipient, SpeechAct.STATEMENT, "Look over there.", 11L));
+
+        assertEquals(2, data.snapshot().size());
     }
 
     @Test
