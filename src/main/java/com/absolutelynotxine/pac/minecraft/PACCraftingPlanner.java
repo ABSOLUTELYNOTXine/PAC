@@ -27,7 +27,6 @@ import java.util.List;
  * lacks. It does not inspect or enumerate the vanilla recipe book.
  */
 public final class PACCraftingPlanner {
-    private static final int MAX_LEARNED_RECIPES_TO_CONSIDER = 64;
     private static final int MAX_RECIPES_TO_ATTEMPT_PER_DECISION = 8;
 
     private PACCraftingPlanner() {
