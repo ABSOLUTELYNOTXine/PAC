@@ -380,7 +380,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertGreaterEqual(concise_none_replies, 35)
         initiative_examples = [
             (prompt, target) for prompt, target in examples
-            if (prompt.split("MESSAGE=", 1)[1].split("\\nTASK=", 1)[0].strip()
+            if (prompt.split("MESSAGE=", 1)[1].split("\nTASK=", 1)[0].strip()
                     .startswith("Speak to ")
         ]
         self.assertGreaterEqual(len(initiative_examples), 36)
