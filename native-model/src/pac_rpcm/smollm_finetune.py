@@ -152,7 +152,18 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
-        examples.append((training_prompt(prompt), json.dumps(payload, ensure_ascii=False)))
+        # The runtime asks the model to choose a bounded action before writing
+        # free-form text, so canonicalise even legacy corpus rows to that order.
+        canonical_payload = {
+            "action": payload["action"],
+            "report_person": payload["report_person"],
+            "report_sentiment": payload["report_sentiment"],
+            "reply": payload["reply"],
+        }
+        examples.append((
+            training_prompt(prompt),
+            json.dumps(canonical_payload, ensure_ascii=False),
+        ))
     if len(examples) < 40:
         raise ValueError("PAC SmolLM2 fine-tuning requires at least 40 valid original examples")
     return examples
