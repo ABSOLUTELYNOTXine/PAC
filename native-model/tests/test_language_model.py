@@ -54,6 +54,18 @@ class PACLanguageArchitectureTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(output.logits).all())
         self.assertFalse(torch.equal(model.embedding.weight, torch.zeros_like(model.embedding.weight)))
 
+    def test_short_dialogue_is_kept_in_one_uninterrupted_window(self) -> None:
+        from pac_rpcm.language_training import LanguageWindowDataset, encode_examples
+
+        sequence = encode_examples([("context " * 40, "A short natural reply.")])
+        dataset = LanguageWindowDataset(sequence, sequence_length=1536)
+        self.assertEqual(len(dataset), 1)
+        source, target = dataset[0]
+        self.assertEqual(source[0].item(), BOS_TOKEN)
+        self.assertIn(ord("A"), source.tolist())
+        self.assertIn(EOS_TOKEN, target.tolist())
+        self.assertTrue((target[:len("context " * 40)] == PAD_TOKEN).all())
+
     def test_training_loss_masks_the_prompt_and_targets_only_the_reply(self) -> None:
         from pac_rpcm.language_training import LanguageWindowDataset, encode_examples
 
