@@ -622,6 +622,17 @@ class PACSmolFineTuneTests(unittest.TestCase):
         )
         self.assertFalse(is_valid_payload_schema(extra_fields))
 
+    def test_structured_output_rejects_nonempty_placeholder_replies(self):
+        for placeholder in ("undefined", "null", "n/a", "TBD", "placeholder"):
+            payload = {
+                "reply": placeholder,
+                "action": "NONE",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            }
+            with self.subTest(reply=placeholder):
+                self.assertFalse(is_valid_payload_schema(payload))
+
     def test_malformed_or_non_object_generation_is_rejected(self):
         self.assertIsNone(parse_structured_output("not JSON"))
         self.assertIsNone(parse_structured_output('["reply","action"]'))
