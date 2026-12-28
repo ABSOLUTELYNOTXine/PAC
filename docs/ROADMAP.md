@@ -101,9 +101,13 @@
 - [x] Keep locomotion, social approach and idle attention under one revisable intent controller
 - [x] Prevent peer-initiative gaze changes while a direct player conversation is pending or generating
 - [x] Preserve player messages for bounded retry after local language inference failures
+- [x] Deduplicate retried incoming utterances by message UUID and store generated utterances only when speech is emitted; keep schema-v1 NBT histories loadable
 - [x] Add embedded SmolLM2 INT4 language-model load, status and inference diagnostic commands
 - [ ] Evaluate PAC fine-tuned SmolLM2 dialogue quality, intent accuracy and latency in a live Forge session
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
+- [x] Include the nearest line-of-sight visible and storable dropped item in dialogue context before the model can propose collection
+- [x] Add action-stratified held-out evaluation with exact action accuracy and per-class precision, recall and F1
+- [x] Verify embedded language-model files with SHA-256 and detect stale bundle manifests when updating
 - [ ] Broaden from bounded command intents to grounded, compositional and multi-step natural-language instructions
 - [x] Keep PAC-owned byte-GRU language research model, corpus, trainer and ONNX export as a separate experiment; it is not the live dialogue backend
 - [x] Set live SmolLM2 dialogue to English and keep UI, entity names and item labels English
