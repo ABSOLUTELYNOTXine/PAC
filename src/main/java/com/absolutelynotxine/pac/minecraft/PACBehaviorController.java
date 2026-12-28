@@ -490,12 +490,15 @@ public final class PACBehaviorController {
                 explicitlyStopped = true;
             }
             case COLLECT_VISIBLE_ITEM -> {
+                // A language proposal is not permission to cancel another task.
+                // Revalidate visibility and inventory capacity first; if the
+                // target disappeared, leave the current intention untouched.
                 ItemEntity item = currentlyVisibleItem(subject, level);
-                followingSpeakerId = null;
-                followingSpeakerLostTicks = 0;
-                explicitlyStopped = false;
                 if (item != null) {
                     interruptCurrentIntent(subject);
+                    followingSpeakerId = null;
+                    followingSpeakerLostTicks = 0;
+                    explicitlyStopped = false;
                     beginItemCollection(subject, item);
                 }
             }
