@@ -100,6 +100,46 @@ final class PACReasoningCoreTest {
     }
 
     @Test
+    void legacySurfaceWorldRelationsAndBeliefsMigrateToTheRestoredDimension() {
+        UUID subjectId = UUID.randomUUID();
+        PACReasoningCore original = new PACReasoningCore(subjectId);
+        original.recordWorldRelation(
+                "surface:123456789", "has_material", "minecraft:grass_block",
+                true, 0.92D, "direct_visual_ray", 42L);
+        CompoundTag saved = original.save();
+
+        PACReasoningCore restored = PACReasoningCore.load(
+                saved, subjectId, "minecraft:the_nether");
+
+        assertNotNull(restored.belief(
+                "surface:minecraft:the_nether|123456789",
+                "has_material", "minecraft:grass_block"));
+        assertNull(restored.belief(
+                "surface:123456789",
+                "has_material", "minecraft:grass_block"));
+    }
+
+    @Test
+    void alreadyDimensionQualifiedSurfaceFactsAreNotRewritten() {
+        UUID subjectId = UUID.randomUUID();
+        PACReasoningCore original = new PACReasoningCore(subjectId);
+        original.recordWorldRelation(
+                "surface:minecraft:overworld|123456789", "has_material", "minecraft:stone",
+                true, 0.91D, "direct_visual_ray", 43L);
+        CompoundTag saved = original.save();
+
+        PACReasoningCore restored = PACReasoningCore.load(
+                saved, subjectId, "minecraft:the_nether");
+
+        assertNotNull(restored.belief(
+                "surface:minecraft:overworld|123456789",
+                "has_material", "minecraft:stone"));
+        assertNull(restored.belief(
+                "surface:minecraft:the_nether|123456789",
+                "has_material", "minecraft:stone"));
+    }
+
+    @Test
     void duplicateEvidenceIsIdempotentAndStateRemainsBounded() {
         PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
         core.recordWorldRelation("a", "is_a", "b", true, 0.9D, "same_sensor", 1L);
