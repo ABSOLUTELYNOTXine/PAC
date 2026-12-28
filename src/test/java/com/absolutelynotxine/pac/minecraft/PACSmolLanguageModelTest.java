@@ -68,9 +68,9 @@ class PACSmolLanguageModelTest {
         String modelHash = PACSmolLanguageModel.sha256(modelFile);
         String tokenizerHash = PACSmolLanguageModel.sha256(tokenizerFile);
 
-        String oldManifest = "# bundle\n" + modelHash + " model.onnx\n";
+        String oldManifest = "# PAC-EMBEDDED-MODEL-MANIFEST-V1\n" + modelHash + " model.onnx\n";
         Files.writeString(directory.resolve("pac-model-manifest.txt"), oldManifest);
-        String newManifest = "# bundle\n" + modelHash + " model.onnx\n"
+        String newManifest = "# PAC-EMBEDDED-MODEL-MANIFEST-V1\n" + modelHash + " model.onnx\n"
                 + tokenizerHash + " tokenizer.json\n";
         assertFalse(PACSmolLanguageModel.isCurrentBundle(directory, newManifest));
 
