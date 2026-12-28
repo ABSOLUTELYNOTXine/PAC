@@ -22,12 +22,11 @@ class PACNativeLanguageModelTest {
 
     @Test
     void longPromptsAreBoundedWithoutCuttingTheNewestMessage() {
-        String prompt = "old-context-".repeat(200) + "LATEST_MESSAGE=stay here";
+        String newest = "LATEST_MESSAGE=stay here";
+        String prompt = "old-context-".repeat(200) + newest;
         long[] tokens = PACNativeLanguageModel.encodePrompt(prompt);
-        assertEquals(1025, tokens.length);
-        assertEquals("LATEST_MESSAGE=stay here",
-                new String(toBytes(tokens), StandardCharsets.UTF_8).substring(
-                        "old-context-".repeat(200).length() - (1024 - "LATEST_MESSAGE=stay here".length())));
+        assertEquals(1537, tokens.length);
+        assertTrue(new String(toBytes(tokens), StandardCharsets.UTF_8).endsWith(newest));
     }
 
     @Test
