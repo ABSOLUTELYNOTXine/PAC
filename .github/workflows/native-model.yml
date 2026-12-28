@@ -162,7 +162,7 @@ jobs:
               "initiative_spoken_reply_rate": initiative.get("nonempty_reply_rate", 0.0) >= 0.25,
               "initiative_silence_recall": initiative.get("silence_recall", 0.0) >= 0.50,
               "initiative_silence_precision": initiative.get("silence_precision", 0.0) >= 0.50,
-              "contextual_incoming_heldout_examples": contextual_incoming.get("examples", 0) >= 6,
+              "contextual_incoming_heldout_examples": contextual_incoming.get("examples", 0) >= 12,
               "contextual_incoming_schema_rate": contextual_incoming.get("valid_schema_rate", 0.0) >= 0.50,
               "contextual_incoming_spoken_reply_rate": contextual_incoming.get("nonempty_reply_rate", 0.0) >= 0.50,
               "contextual_incoming_unique_reply_rate": contextual_incoming.get("unique_reply_rate", 0.0) >= 0.25,
