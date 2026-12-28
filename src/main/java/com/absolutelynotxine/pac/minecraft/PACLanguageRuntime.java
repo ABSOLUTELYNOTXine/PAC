@@ -81,8 +81,7 @@ public final class PACLanguageRuntime {
         return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName))
                 .thenApply(PACLanguageRuntime::parseLanguageTurn)
                 .thenApply(turn -> {
-                    if (!SILENCE.equals(turn.reply())) {
-                        subject.conversationState().record(peerName, "[conversation started]");
+                    if (!SILENCE.equals(turn.reply()) && !turn.reply().isBlank()) {
                         subject.conversationState().record(
                                 subject.getDisplayName().getString(), turn.reply());
                     }
@@ -184,10 +183,16 @@ public final class PACLanguageRuntime {
 
     private static Prompt buildTurnPrompt(PACSubjectEntity subject, SpeechMessage heard) {
         Prompt base = buildReplyPrompt(subject, heard);
-        String schema = "TASK=reply-json\\n"
-                + "OUTPUT=JSON keys: reply, action, report_person, report_sentiment. "
-                + "action is NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM. "
-                + "Use only clear requests and directly grounded memories. Never invent events or people.\\n";
+        String schema = """
+                TASK=reply-json
+                OUTPUT=Return exactly one JSON object with four keys:
+                {"reply":"one or two natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
+                action must be NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
+                Choose an action only when the request is explicit and the target is visible.
+                Set report_person only for a named person in a personally experienced or clearly attributed report.
+                report_sentiment must be negative only for a grounded warning; otherwise use neutral and an empty report_person.
+                Do not add Markdown, commentary or any text before or after the JSON object.
+                """;
         return new Prompt(base.system() + schema, "");
     }
 
@@ -353,9 +358,13 @@ public final class PACLanguageRuntime {
     public static CompletableFuture<String> testConnection() {
         Prompt prompt = new Prompt(
                 "[PAC_DIALOGUE_V1]\nSUBJECT=PAC\nLANGUAGE=English\n"
-                        + "MESSAGE=Say one short greeting.\nTASK=reply-json\nOUTPUT=",
+                        + "MESSAGE=Say one short natural greeting.\nTASK=reply-json\n"
+                        + "OUTPUT=Return JSON with reply, action, report_person and report_sentiment. "
+                        + "Use action NONE, empty report_person and neutral report_sentiment.",
                 "");
-        return submit(UUID.randomUUID(), prompt);
+        return submit(UUID.randomUUID(), prompt)
+                .thenApply(PACLanguageRuntime::parseLanguageTurn)
+                .thenApply(LanguageTurn::reply);
     }
 
     /** Loads PAC's own trained ONNX model from the local config directory. */
