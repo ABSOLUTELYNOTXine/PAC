@@ -44,9 +44,9 @@ public final class PACLanguageRuntime {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SILENCE = "[SILENCE]";
     private static final Pattern PARTIAL_REPLY_PATTERN = Pattern.compile(
-            "\\\"reply\\\"\\\\s*:\\s*\\\"((?:\\\\\\\\.|[^\\"\\\\])*)\\\"");
+            "\"reply\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final Pattern PARTIAL_ACTION_PATTERN = Pattern.compile(
-            "\\\"action\\\"\\\\s*:\\s*\\\"(NONE|FOLLOW_SPEAKER|STOP|COLLECT_VISIBLE_ITEM)\\\"",
+            "\"action\"\\s*:\\s*\"(NONE|FOLLOW_SPEAKER|STOP|COLLECT_VISIBLE_ITEM)\"",
             Pattern.CASE_INSENSITIVE);
     private static final String INITIATIVE_OUTPUT_CONTRACT = """
             OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
@@ -203,7 +203,7 @@ public final class PACLanguageRuntime {
         Matcher replyMatcher = PARTIAL_REPLY_PATTERN.matcher(generated);
         if (!replyMatcher.find()) return new LanguageTurn(SILENCE, recoveredAction);
         try {
-            String quoted = "\\"" + replyMatcher.group(1) + "\\"";
+            String quoted = "\"" + replyMatcher.group(1) + "\"";
             String reply = JsonParser.parseString(quoted).getAsString();
             return new LanguageTurn(sanitizeGeneratedText(reply), recoveredAction);
         } catch (RuntimeException malformedEscape) {
