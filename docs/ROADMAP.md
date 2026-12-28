@@ -110,12 +110,16 @@
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
 - [x] Include the nearest line-of-sight visible and storable dropped item in dialogue context before the model can propose collection
 - [x] Add action-stratified held-out evaluation with exact action accuracy and per-class precision, recall and F1
-- [x] Expand the grounded FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM corpus classes to at least 40 authored examples each; the overall corpus remains NONE-heavy and still needs broader natural-dialogue coverage
+- [x] Expand the dialogue corpus to 481 authored situations (287 NONE, 66 FOLLOW_SPEAKER, 64 STOP and 64 COLLECT_VISIBLE_ITEM)
+- [x] Add 96 incoming multi-turn contexts, balanced at 24 per action, and evaluate them in a separate held-out group
+- [x] Preserve the newest complete private dialogue turns in the language prompt within a 520-character budget
+- [ ] Broaden grounded everyday dialogue and personally observed experience references beyond the current authored corpus
 - [x] Verify embedded language-model files with SHA-256 and detect stale bundle manifests when updating
 - [ ] Broaden from bounded command intents to grounded, compositional and multi-step natural-language instructions
 - [x] Keep PAC-owned byte-GRU language research model, corpus, trainer and ONNX export as a separate experiment; it is not the live dialogue backend
 - [x] Set live SmolLM2 dialogue to English and keep UI, entity names and item labels English
-- [ ] Expand original PAC dialogue corpus and improve grounding in each subject's own perceived experiences; preserve private NBT conversation histories
+- [ ] Evaluate fine-tuned SmolLM2 dialogue quality, action accuracy and latency in a live Forge session
+- [ ] Improve semantic grounding and context-sensitive multi-turn dialogue using each subject's own perceived experiences
 - [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement, group cohesion, language replies and language-to-action behavior in a live Minecraft session
@@ -161,11 +165,13 @@
 - [x] Expose carried item summaries in subject inspection and inventory dialogue
 - [x] Collect only currently perceived item entities after physically approaching them
 - [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session
-- [ ] Player-equivalent armour/offhand equipment slots
+- [x] Persistent armour and offhand storage mirrored into vanilla LivingEntity equipment slots
+- [ ] Autonomous selection, equipping and use of armour/offhand items
 - [ ] Provide subject-mediated item return and transfer without exposing the private inventory menu
 - [x] Accept a player's held item stack from a close, addressed "take this" offer
 - [ ] Human-paced mining, block placement and item use through the central reticle
-- [ ] Strict shared sensory/action adapter and central-reticle action validation
+- [x] Integrate the 128-feature Minecraft observation adapter with fifteen visible rays and central-reticle perception
+- [ ] Implement live central-reticle mining, block placement and item-use actions with server-side reach, collision and inventory validation
 - [ ] No unseen-world leakage to cognitive state or target selection
 - [x] No player-facing storage menu; inspect internal storage only through diagnostic text
 - [x] Add a stable Ash-led local formation so the initial five do not freely disperse in independent directions
@@ -178,7 +184,8 @@
 - [x] Speaker-specific autobiographical recall for earlier chat messages
 - [x] Perceive nearby PAC subjects as individuals, not just players
 - [x] Enable directed subject-to-subject greetings and one-response exchanges
-- [ ] Develop compositional, memory-grounded multi-turn conversations
+- [x] Add an initial balanced 96-example multi-turn dialogue corpus and a separate held-out contextual-quality report
+- [ ] Demonstrate compositional, memory-grounded multi-turn conversations in live Forge sessions
 - [ ] Represent other subjects and players through persistent, changing models
 - [ ] Learn social expectations from witnessed interactions and their outcomes
 - [x] PAC-owned UTF-8 byte tokenizer and recurrent text decoder as an experimental research branch, not the live dialogue backend
