@@ -374,7 +374,7 @@ public final class PACLanguageRuntime {
         try {
             Files.createDirectories(path.getParent());
             if (!Files.exists(path)) {
-                Settings defaults = new Settings(true, 384, "English");
+                Settings defaults = new Settings(true, 256, "English");
                 saveSettings(defaults);
                 return defaults;
             }
@@ -384,13 +384,13 @@ public final class PACLanguageRuntime {
             int maxOutputBytes = json.has("maxOutputBytes")
                     ? json.get("maxOutputBytes").getAsInt()
                     : json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 384;
-            if (maxOutputBytes < 64 || maxOutputBytes > 512) maxOutputBytes = 384;
+            if (maxOutputBytes < 64 || maxOutputBytes > 384) maxOutputBytes = 256;
             String language = json.has("language")
                     ? normalizeLanguageOrDefault(json.get("language").getAsString()) : "English";
             return new Settings(enabled, maxOutputBytes, language);
         } catch (Exception exception) {
             LOGGER.error("Could not read PAC language settings at {}: {}", path, exception.toString());
-            return new Settings(false, 384, "English");
+            return new Settings(false, 256, "English");
         }
     }
 
