@@ -63,7 +63,7 @@ public final class PACBehaviorController {
     private Vec3 waterTarget;
     private int nextWaterSurveyTick;
     private boolean followingTribeLeader;
-    private UUID followingPlayerId;
+    private UUID followingSpeakerId;
     private boolean explicitlyStopped;
     private int actionStartedAt;
     private int nextDecisionTick;
@@ -124,7 +124,7 @@ public final class PACBehaviorController {
         if (tickTribeCohesion(subject, level)) {
             return;
         }
-        if (tickExplicitPlayerFollow(subject, level)) {
+        if (tickExplicitSpeakerFollow(subject, level)) {
             return;
         }
         if (explicitlyStopped) {
@@ -178,7 +178,7 @@ public final class PACBehaviorController {
             return;
         }
         pendingSocialTargetId = target.getUUID();
-        followingPlayerId = null;
+        followingSpeakerId = null;
         explicitlyStopped = false;
         followingTribeLeader = false;
         subject.getLookControl().setLookAt(target, 10.0F, 8.0F);
@@ -461,8 +461,9 @@ public final class PACBehaviorController {
     ) {
         if (action == null || action == PACLanguageRuntime.ActionIntent.NONE
                 || subject == null || level == null || speakerId == null) return;
-        ServerPlayer speaker = level.getServer().getPlayerList().getPlayer(speakerId);
-        if (speaker == null || speaker.level() != level || speaker.isSpectator()
+        LivingEntity speaker = resolveLanguageSpeaker(subject, level, speakerId);
+        if (speaker == null || !speaker.isAlive() || speaker.level() != level
+                || (speaker instanceof ServerPlayer player && player.isSpectator())
                 || !PACSpeechNetwork.hasMutualContact(subject, speaker)) return;
 
         switch (action) {
@@ -470,19 +471,19 @@ public final class PACBehaviorController {
                 interruptCurrentIntent(subject);
                 followingTribeLeader = false;
                 explicitlyStopped = false;
-                followingPlayerId = speakerId;
+                followingSpeakerId = speakerId;
                 pendingSocialTargetId = null;
             }
             case STOP -> {
                 interruptCurrentIntent(subject);
-                followingPlayerId = null;
+                followingSpeakerId = null;
                 followingTribeLeader = false;
                 pendingSocialTargetId = null;
                 explicitlyStopped = true;
             }
             case COLLECT_VISIBLE_ITEM -> {
                 ItemEntity item = currentlyVisibleItem(subject, level);
-                followingPlayerId = null;
+                followingSpeakerId = null;
                 explicitlyStopped = false;
                 if (item != null) {
                     interruptCurrentIntent(subject);
@@ -494,35 +495,72 @@ public final class PACBehaviorController {
         }
     }
 
-    private boolean tickExplicitPlayerFollow(PACSubjectEntity subject, ServerLevel level) {
-        if (followingPlayerId == null) return false;
-        ServerPlayer player = level.getServer().getPlayerList().getPlayer(followingPlayerId);
-        if (player == null || player.level() != level || player.isSpectator()) {
-            followingPlayerId = null;
+    private boolean tickExplicitSpeakerFollow(PACSubjectEntity subject, ServerLevel level) {
+        if (followingSpeakerId == null) return false;
+        LivingEntity speaker = resolveFollowingSpeaker(subject, level, followingSpeakerId);
+        if (speaker == null) {
+            // A tribe member may simply be outside the current loaded/perceived
+            // area. Keep the order briefly rather than inventing a remote route.
             subject.stopPlayerMovement();
             return true;
         }
 
-        subject.getLookControl().setLookAt(player, 9.0F, 7.0F);
-        if (!PACPerspective.canPerceiveEntity(subject, player, 48.0D)) {
+        subject.getLookControl().setLookAt(speaker, 9.0F, 7.0F);
+        if (!PACPerspective.canPerceiveEntity(subject, speaker, 48.0D)) {
             subject.stopPlayerMovement();
             return true;
         }
-        double distanceSquared = subject.distanceToSqr(player);
+        double distanceSquared = subject.distanceToSqr(speaker);
         if (distanceSquared <= 16.0D) {
             subject.stopPlayerMovement();
             return true;
         }
 
-        Vec3 target = player.position();
+        Vec3 target = speaker.position();
         boolean sprint = distanceSquared >= 144.0D && subject.onGround();
-        subject.tryJumpForVisibleObstacle(player.getEyePosition());
+        subject.tryJumpForVisibleObstacle(speaker.getEyePosition());
         subject.moveWithPlayerPace(target.x, target.y, target.z, sprint);
         return true;
     }
 
+    private LivingEntity resolveLanguageSpeaker(
+            PACSubjectEntity subject, ServerLevel level, UUID speakerId) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(speakerId);
+        if (player != null) {
+            return player.level() == level && player.isAlive() && !player.isSpectator()
+                    ? player : null;
+        }
+        return findNearbyTribeSubject(subject, level, speakerId, PACSocialContact.MAX_DISTANCE + 1.0D);
+    }
+
+    private LivingEntity resolveFollowingSpeaker(
+            PACSubjectEntity subject, ServerLevel level, UUID speakerId) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(speakerId);
+        if (player != null) {
+            return player.level() == level && player.isAlive() && !player.isSpectator()
+                    ? player : null;
+        }
+        return findNearbyTribeSubject(subject, level, speakerId, 48.0D);
+    }
+
+    private PACSubjectEntity findNearbyTribeSubject(
+            PACSubjectEntity subject, ServerLevel level, UUID subjectId, double range) {
+        if (subject == null || level == null || subjectId == null || range <= 0.0D) return null;
+        if (PACTribeData.get(level.getServer()).memberIndex(subjectId) < 0) return null;
+        AABB area = subject.getBoundingBox().inflate(range);
+        return level.getEntitiesOfClass(
+                PACSubjectEntity.class,
+                area,
+                candidate -> candidate != subject
+                        && candidate.isAlive()
+                        && !candidate.isRemoved()
+                        && candidate.getUUID().equals(subjectId)
+        ).stream().findFirst().orElse(null);
+    }
+
     private boolean tickTribeCohesion(PACSubjectEntity subject, ServerLevel level) {
-        if (pendingSocialTargetId != null || intent == Intent.APPROACH_VISIBLE_PLAYER) return false;
+        if (pendingSocialTargetId != null || followingSpeakerId != null || explicitlyStopped
+                || intent == Intent.APPROACH_VISIBLE_PLAYER) return false;
         PACTribeData tribe = PACTribeData.get(level.getServer());
         UUID leaderId = tribe.leaderId();
         if (leaderId == null || leaderId.equals(subject.getUUID())) {
