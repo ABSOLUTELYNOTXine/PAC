@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Iterable
 
 import torch
+from torch.nn import functional as F
 from peft import LoraConfig, TaskType, get_peft_model
 from torch.nn.utils import clip_grad_norm_
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -495,6 +496,43 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "samples": samples,
     }
 
+def weighted_causal_lm_batch_loss(
+    logits: torch.Tensor,
+    labels: torch.Tensor,
+    sample_weights: list[float],
+    gradient_accumulation: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return a per-example weighted causal-LM loss while ignoring padded labels."""
+    if logits.ndim != 3 or labels.ndim != 2:
+        raise ValueError("batched PAC language logits/labels have invalid dimensions")
+    if logits.shape[:2] != labels.shape:
+        raise ValueError("batched PAC language logits and labels do not align")
+    if len(sample_weights) != labels.shape[0]:
+        raise ValueError("one PAC loss weight is required per batched dialogue")
+    if gradient_accumulation < 1:
+        raise ValueError("gradient_accumulation must be positive")
+    if labels.shape[1] < 2:
+        raise ValueError("batched PAC dialogue must contain at least two tokens")
+
+    shift_logits = logits[:, :-1, :].contiguous()
+    shift_labels = labels[:, 1:].contiguous()
+    token_losses = F.cross_entropy(
+        shift_logits.transpose(1, 2),
+        shift_labels,
+        ignore_index=-100,
+        reduction="none",
+    )
+    supervised_tokens = (shift_labels != -100).sum(dim=1).clamp_min(1)
+    per_example_losses = token_losses.sum(dim=1) / supervised_tokens
+    weights = torch.tensor(
+        sample_weights,
+        dtype=per_example_losses.dtype,
+        device=per_example_losses.device,
+    )
+    weighted_loss = torch.sum(per_example_losses * weights) / gradient_accumulation
+    return weighted_loss, per_example_losses
+
+
 def train(
     dataset: Path,
     output: Path,
@@ -553,40 +591,76 @@ def train(
         weight_decay=0.01,
     )
     accumulation = gradient_accumulation
+    micro_batch_size = max(
+        size for size in range(1, min(4, accumulation) + 1)
+        if accumulation % size == 0
+    )
+    accumulation_batches = accumulation // micro_batch_size
     history: list[dict[str, float]] = []
-    total_steps = 0
+    trainable_parameters = [
+        parameter for parameter in model.parameters() if parameter.requires_grad
+    ]
     for epoch in range(epochs):
         random.Random(seed + epoch).shuffle(encoded_train)
         optimizer.zero_grad(set_to_none=True)
         running_loss = 0.0
         optimizer_steps = 0
-        for index, (input_values, label_values, action_weight) in enumerate(encoded_train):
-            input_ids = torch.tensor([input_values], dtype=torch.long)
-            labels = torch.tensor([label_values], dtype=torch.long)
-            attention_mask = torch.ones_like(input_ids)
+        processed_examples = 0
+        batch_count = (len(encoded_train) + micro_batch_size - 1) // micro_batch_size
+        for batch_index, batch_start in enumerate(range(0, len(encoded_train), micro_batch_size)):
+            examples = encoded_train[batch_start:batch_start + micro_batch_size]
+            maximum_batch_length = max(len(row[0]) for row in examples)
+            input_ids = torch.full(
+                (len(examples), maximum_batch_length),
+                tokenizer.pad_token_id,
+                dtype=torch.long,
+            )
+            labels = torch.full(
+                (len(examples), maximum_batch_length),
+                -100,
+                dtype=torch.long,
+            )
+            attention_mask = torch.zeros_like(input_ids)
+            sample_weights: list[float] = []
+            for row_index, (input_values, label_values, action_weight) in enumerate(examples):
+                sequence_length = len(input_values)
+                input_ids[row_index, :sequence_length] = torch.tensor(input_values, dtype=torch.long)
+                labels[row_index, :sequence_length] = torch.tensor(label_values, dtype=torch.long)
+                attention_mask[row_index, :sequence_length] = 1
+                sample_weights.append(action_weight)
+
             output_values = model(
                 input_ids=input_ids,
                 attention_mask=attention_mask,
-                labels=labels,
                 use_cache=False,
             )
-            loss = output_values.loss
-            if not torch.isfinite(loss):
+            weighted_loss, per_example_losses = weighted_causal_lm_batch_loss(
+                output_values.logits,
+                labels,
+                sample_weights,
+                accumulation,
+            )
+            if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
-            # The per-example scaling keeps the mean loss contribution equal
-            # across represented actions without duplicating minority samples.
-            ((loss * action_weight) / accumulation).backward()
-            running_loss += float(loss.detach())
-            final_batch = index == len(encoded_train) - 1
-            if (index + 1) % accumulation == 0 or final_batch:
-                clip_grad_norm_(
-                    [parameter for parameter in model.parameters() if parameter.requires_grad],
-                    max_norm=1.0,
-                )
+            weighted_loss.backward()
+            running_loss += float(per_example_losses.detach().sum())
+            processed_examples += len(examples)
+
+            final_batch = batch_index == batch_count - 1
+            if (batch_index + 1) % accumulation_batches == 0 or final_batch:
+                clip_grad_norm_(trainable_parameters, max_norm=1.0)
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 optimizer_steps += 1
-            total_steps += 1
+
+            if processed_examples % 32 < len(examples) or final_batch:
+                partial_loss = running_loss / max(1, processed_examples)
+                print(
+                    f"PAC SmolLM2 epoch {epoch + 1}/{epochs}: "
+                    f"examples={processed_examples}/{len(encoded_train)}, "
+                    f"mean_reply_loss={partial_loss:.4f}, optimizer_steps={optimizer_steps}",
+                    flush=True,
+                )
 
         epoch_loss = running_loss / max(1, len(encoded_train))
         history.append({
@@ -596,7 +670,8 @@ def train(
         })
         print(
             f"PAC SmolLM2 epoch {epoch + 1}/{epochs} complete: "
-            f"mean_reply_loss={epoch_loss:.4f}, optimizer_steps={optimizer_steps}",
+            f"mean_reply_loss={epoch_loss:.4f}, optimizer_steps={optimizer_steps}, "
+            f"micro_batch_size={micro_batch_size}, gradient_accumulation={accumulation}",
             flush=True,
         )
 
@@ -623,6 +698,8 @@ def train(
         ),
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
+        "micro_batch_size": micro_batch_size,
+        "effective_batch_size": accumulation,
         "training_history": history,
         "held_out_generation": validation_metrics,
         "weights": "SmolLM2 base weights plus PAC LoRA updates, merged for ONNX export",
