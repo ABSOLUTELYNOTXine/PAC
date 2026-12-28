@@ -71,8 +71,9 @@ class PACSmolLanguageModelTest {
 
         String obsoleteHash = PACSmolLanguageModel.sha256(obsolete);
         String currentHash = PACSmolLanguageModel.sha256(current);
-        String previousModifiedHash = PACSmolLanguageModel.sha256(
-                writePreviousVersion(directory.resolve("previous.bin")));
+        Path previousVersion = writePreviousVersion(directory.resolve("previous-version.bin"));
+        String previousModifiedHash = PACSmolLanguageModel.sha256(previousVersion);
+        Files.delete(previousVersion);
 
         PACSmolLanguageModel.removeObsoleteBundleFiles(
                 directory,
@@ -92,7 +93,8 @@ class PACSmolLanguageModelTest {
 
     @Test
     void cleanupIgnoresLegacyAndUnsafeManifestEntries() throws IOException {
-        Path directory = Files.createTempDirectory("pac-model-bundle-cleanup-legacy");
+        Path sandbox = Files.createTempDirectory("pac-model-bundle-cleanup-legacy");
+        Path directory = Files.createDirectory(sandbox.resolve("model"));
         Path legacy = directory.resolve("legacy.onnx");
         Files.writeString(legacy, "legacy user file");
         String hash = PACSmolLanguageModel.sha256(legacy);
@@ -108,7 +110,7 @@ class PACSmolLanguageModelTest {
 
         assertTrue(Files.isRegularFile(legacy));
         assertEquals("legacy user file", Files.readString(legacy));
-        assertFalse(Files.exists(directory.getParent().resolve("outside.onnx")));
+        assertFalse(Files.exists(sandbox.resolve("outside.onnx")));
     }
 
     private static Path writePreviousVersion(Path file) throws IOException {
