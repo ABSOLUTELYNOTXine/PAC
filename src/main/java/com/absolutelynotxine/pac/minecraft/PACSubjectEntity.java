@@ -830,12 +830,12 @@ public final class PACSubjectEntity extends PathfinderMob {
         return conversationState;
     }
 
-    public String describeCurrentAction(boolean russian) {
-        return behaviorController.describeCurrentAction(russian);
+    public String describeCurrentAction() {
+        return behaviorController.describeCurrentAction();
     }
 
-    public String describeCurrentDestination(boolean russian) {
-        return behaviorController.describeCurrentDestination(this, russian);
+    public String describeCurrentDestination() {
+        return behaviorController.describeCurrentDestination(this);
     }
 
     UUID visiblePlayerId() {
