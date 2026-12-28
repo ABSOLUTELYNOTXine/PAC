@@ -8,7 +8,8 @@ from pathlib import Path
 import torch
 
 from pac_rpcm.smollm_finetune import (
-    ACTION_TOKEN_LOSS_WEIGHT, encode_dialogue, is_valid_payload_schema, load_examples,
+    ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
+    encode_dialogue, is_valid_payload_schema, load_examples,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
@@ -67,6 +68,10 @@ class FakeEvaluationModel:
 
 
 class PACSmolFineTuneTests(unittest.TestCase):
+    def test_cpu_training_uses_memory_bounded_sequence_and_micro_batches(self):
+        self.assertEqual(MAX_SEQUENCE_LENGTH, 1024)
+        self.assertEqual(CPU_MICRO_BATCH_SIZE, 1)
+
     def test_prompt_tokens_are_context_only_and_reply_tokens_are_supervised(self):
         input_ids, labels = encode_dialogue(
             FakeChatTokenizer(),

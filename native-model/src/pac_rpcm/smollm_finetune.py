@@ -16,7 +16,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 
 BASE_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
-MAX_SEQUENCE_LENGTH = 1536
+MAX_SEQUENCE_LENGTH = 1024
+CPU_MICRO_BATCH_SIZE = 1
 MAX_NEW_TOKENS = 128
 GENERATION_TEMPERATURE = 0.74
 GENERATION_TOP_P = 0.90
@@ -692,8 +693,14 @@ def train(
         base_model,
         torch_dtype=torch.float32,
         low_cpu_mem_usage=True,
+        attn_implementation="sdpa",
     ).to("cpu")
     model.config.use_cache = False
+    # CPU runners have limited memory. Recompute transformer activations during
+    # backward instead of retaining every layer's 1k-token attention activations.
+    model.gradient_checkpointing_enable(
+        gradient_checkpointing_kwargs={"use_reentrant": False}
+    )
     lora = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
         inference_mode=False,
@@ -728,10 +735,10 @@ def train(
         weight_decay=0.01,
     )
     accumulation = gradient_accumulation
-    micro_batch_size = max(
-        size for size in range(1, min(4, accumulation) + 1)
-        if accumulation % size == 0
-    )
+    # Keep the physical CPU batch at one. Gradient accumulation preserves the
+    # requested effective batch size without allocating attention tensors for
+    # four long dialogue sequences simultaneously.
+    micro_batch_size = min(CPU_MICRO_BATCH_SIZE, accumulation)
     accumulation_batches = accumulation // micro_batch_size
     history: list[dict[str, float]] = []
     trainable_parameters = [
