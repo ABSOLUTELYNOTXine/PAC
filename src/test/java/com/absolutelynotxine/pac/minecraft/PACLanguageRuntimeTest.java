@@ -68,6 +68,34 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void truncatedStructuredOutputKeepsTheActionGeneratedBeforeTheReply() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\\"action\\":\\"FOLLOW_SPEAKER\\",\\"report_person\\":\\"\\","
+                        + "\\"report_sentiment\\":\\"neutral\\",\\"reply\\":\\"I'm coming.\\"");
+
+        assertEquals("I'm coming.", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+    }
+
+    @Test
+    void truncatedOutputWithoutACompleteReplyStillKeepsItsBoundedAction() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\\"action\\":\\"STOP\\",\\"report_person\\":\\"\\","
+                        + "\\"report_sentiment\\":\\"neutral\\",\\"reply\\":\\"");
+
+        assertEquals("[SILENCE]", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.STOP, turn.action());
+    }
+
+    @Test
+    void incomingOutputContractPlacesTheActionBeforeFreeFormReply() {
+        String prompt = PACLanguageRuntime.replyOutputContract();
+
+        assertTrue(prompt.indexOf("\\"action\\":") < prompt.indexOf("\\"reply\\":"));
+        assertTrue(prompt.contains("Choose the action first"));
+    }
+
+    @Test
     void structuredPayloadLongerThanSpeechLimitRetainsActionAndSocialReport() {
         String reply = "x".repeat(440);
         String person = "R".repeat(64);
