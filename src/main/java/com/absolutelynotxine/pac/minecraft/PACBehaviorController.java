@@ -49,6 +49,7 @@ public final class PACBehaviorController {
     private static final double ITEM_PERCEPTION_RANGE = 10.0D;
     private static final double ITEM_PICKUP_DISTANCE_SQUARED = 2.25D;
     private static final int MAX_ITEM_APPROACH_TICKS = 140;
+    private static final int AUTONOMOUS_CRAFT_RETRY_TICKS = 200;
     private static final double SOCIAL_DRIVE_THRESHOLD = 0.54D;
     private static final double SOCIAL_STOP_DISTANCE_SQUARED = 9.0D;
     private static final double EXPLORE_STOP_DISTANCE_SQUARED = 3.0D;
@@ -72,6 +73,7 @@ public final class PACBehaviorController {
     private boolean explicitlyStopped;
     private int actionStartedAt;
     private int nextDecisionTick;
+    private int nextAutonomousCraftTick;
     private int nextLookChangeTick;
     private int ticksWithoutProgress;
     private double startingDistance;
@@ -168,6 +170,13 @@ public final class PACBehaviorController {
                     && subject.distanceToSqr(visiblePlayer) > SOCIAL_STOP_DISTANCE_SQUARED) {
                 beginSocialApproach(subject, visiblePlayer);
                 return;
+            }
+            if (subject.tickCount >= nextAutonomousCraftTick) {
+                nextAutonomousCraftTick = subject.tickCount + AUTONOMOUS_CRAFT_RETRY_TICKS;
+                if (PACCraftingPlanner.craftOneUsefulLearnedGearItem(subject, level)) {
+                    subject.stopPlayerMovement();
+                    return;
+                }
             }
             if (beginExploration(subject)) return;
         }
