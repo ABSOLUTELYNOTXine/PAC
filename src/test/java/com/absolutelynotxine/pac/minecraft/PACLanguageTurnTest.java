@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PACLanguageTurnTest {
@@ -88,8 +89,9 @@ class PACLanguageTurnTest {
     void collectionIntentKeepsTheExactEntityCapturedByItsPrompt() {
         java.util.UUID observedItemId = java.util.UUID.randomUUID();
         PACLanguageRuntime.LanguageTurn parsed = PACLanguageRuntime.parseLanguageTurn(
-                "{\\\"reply\\\":\\\"I will pick up the item I can see.\\\","
-                        + "\\\"action\\\":\\\"COLLECT_VISIBLE_ITEM\\\"}"
+                """
+                {"reply":"I will pick up the item I can see.","action":"COLLECT_VISIBLE_ITEM"}
+                """
         );
 
         PACLanguageRuntime.LanguageTurn bound = parsed.withVisibleItemTarget(observedItemId);
@@ -102,8 +104,9 @@ class PACLanguageTurnTest {
     @Test
     void languageOutputCannotInventAnEntityTargetForCollection() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                "{\\\"reply\\\":\\\"Collect that item.\\\","
-                        + "\\\"action\\\":\\\"COLLECT_VISIBLE_ITEM\\\"}"
+                """
+                {"reply":"Collect that item.","action":"COLLECT_VISIBLE_ITEM"}
+                """
         );
 
         assertNull(turn.visibleItemTargetId());
