@@ -643,7 +643,9 @@ public final class PACSubjectEntity extends PathfinderMob {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         if (tag.contains("pac_mind", Tag.TAG_COMPOUND)) {
-            mind = PACMind.load(tag.getCompound("pac_mind"));
+            mind = PACMind.load(
+                    tag.getCompound("pac_mind"),
+                    level().dimension().location().toString());
         } else {
             mind = new PACMind(getUUID());
         }

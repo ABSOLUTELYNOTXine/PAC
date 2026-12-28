@@ -1,5 +1,6 @@
 package com.absolutelynotxine.pac.minecraft;
 
+import com.absolutelynotxine.pac.communication.SpeechMessage;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,10 +20,10 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
-    void normalizesMultilineOutputAndBoundsChatMessages() {
+    void normalizesMultilineOutputWithoutTruncatingStructuredPayloads() {
         assertEquals("Hello there. What are you building?",
                 PACLanguageRuntime.sanitizeGeneratedText("Hello there.\n\nWhat are you building?"));
-        assertEquals(512,
+        assertEquals(700,
                 PACLanguageRuntime.sanitizeGeneratedText("x".repeat(700)).length());
     }
 
@@ -47,12 +48,48 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void proactiveDialogueHasAnExplicitTrainingAlignedOutputContract() {
+        String contract = PACLanguageRuntime.initiativeOutputContract();
+
+        assertTrue(contract.contains("\"reply\":\"one or two short natural spoken sentences, or [SILENCE]\""));
+        assertTrue(contract.contains("\"action\":\"NONE\""));
+        assertTrue(contract.contains("only when you have no useful information grounded in personal memory or current perception"));
+        assertTrue(contract.contains("grounded warning about a named person"));
+        assertTrue(contract.contains("Do not add Markdown"));
+    }
+
+    @Test
     void structuredModelOutputPreservesTheActualReplyAndBoundedAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
                 "{\"reply\":\"I can come with you.\",\"action\":\"FOLLOW_SPEAKER\","
                         + "\"report_person\":\"\",\"report_sentiment\":\"neutral\"}");
         assertEquals("I can come with you.", turn.reply());
         assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+    }
+
+    @Test
+    void structuredPayloadLongerThanSpeechLimitRetainsActionAndSocialReport() {
+        String reply = "x".repeat(440);
+        String person = "R".repeat(64);
+        String payload = "{\"reply\":\"" + reply
+                + "\",\"action\":\"FOLLOW_SPEAKER\",\"report_person\":\""
+                + person + "\",\"report_sentiment\":\"negative\"}";
+        assertTrue(payload.length() > SpeechMessage.MAX_CONTENT_LENGTH);
+
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(payload);
+
+        assertEquals(reply, turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+        assertEquals(person, turn.reportPerson());
+        assertTrue(turn.negativeSocialReport());
+    }
+
+    @Test
+    void plainTextRepliesAreBoundedAfterParsing() {
+        PACLanguageRuntime.LanguageTurn turn =
+                PACLanguageRuntime.parseLanguageTurn("x".repeat(700));
+
+        assertEquals(SpeechMessage.MAX_CONTENT_LENGTH, turn.reply().length());
     }
 
     @Test

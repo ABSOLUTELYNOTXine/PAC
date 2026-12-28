@@ -502,6 +502,10 @@ public final class PACMind {
 
     /** Restores a subject without generating a new identity or a new biography. */
     public static PACMind load(CompoundTag root) {
+        return load(root, null);
+    }
+
+    public static PACMind load(CompoundTag root, String currentDimension) {
         UUID id = root.hasUUID("subjectId") ? root.getUUID("subjectId") : UUID.randomUUID();
         PACMemory memory = new PACMemory();
         SocialModel social = new SocialModel();
@@ -555,7 +559,8 @@ public final class PACMind {
         }
 
         PACMind restored = new PACMind(id, memory, social, workspace, causalModel, affect);
-        restored.reasoningCore = PACReasoningCore.load(root.getCompound("reasoning_core"), id);
+        restored.reasoningCore = PACReasoningCore.load(
+                root.getCompound("reasoning_core"), id, currentDimension);
         restored.alive = !root.contains("alive") || root.getBoolean("alive");
         long migratedClockTicks;
         if (root.contains("cognitiveClockTicks")) {

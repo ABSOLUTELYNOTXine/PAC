@@ -496,6 +496,27 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "samples": samples,
     }
 
+def accumulation_group_example_count(
+    total_examples: int,
+    batch_index: int,
+    micro_batch_size: int,
+    gradient_accumulation: int,
+) -> int:
+    """Return the real sample count used to normalize the current optimizer step."""
+    if total_examples < 1 or batch_index < 0:
+        raise ValueError("total_examples must be positive and batch_index must not be negative")
+    if micro_batch_size < 1 or gradient_accumulation < 1:
+        raise ValueError("micro_batch_size and gradient_accumulation must be positive")
+    if gradient_accumulation % micro_batch_size != 0:
+        raise ValueError("gradient_accumulation must be divisible by micro_batch_size")
+
+    batches_per_step = gradient_accumulation // micro_batch_size
+    group_start = (batch_index // batches_per_step) * gradient_accumulation
+    if group_start >= total_examples:
+        raise ValueError("batch_index is outside the training data")
+    return min(gradient_accumulation, total_examples - group_start)
+
+
 def weighted_causal_lm_batch_loss(
     logits: torch.Tensor,
     labels: torch.Tensor,
@@ -634,11 +655,14 @@ def train(
                 attention_mask=attention_mask,
                 use_cache=False,
             )
+            accumulation_divisor = accumulation_group_example_count(
+                len(encoded_train), batch_index, micro_batch_size, accumulation
+            )
             weighted_loss, per_example_losses = weighted_causal_lm_batch_loss(
                 output_values.logits,
                 labels,
                 sample_weights,
-                accumulation,
+                accumulation_divisor,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
