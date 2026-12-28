@@ -78,9 +78,16 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Proactive language requires a valid nearby addressee."));
         }
-        return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName), subject.languageState())
+        return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName))
                 .thenApply(PACLanguageRuntime::parseLanguageTurn)
-                .thenApply(LanguageTurn::reply);
+                .thenApply(turn -> {
+                    if (!SILENCE.equals(turn.reply())) {
+                        subject.conversationState().record(peerName, "[conversation started]");
+                        subject.conversationState().record(
+                                subject.getDisplayName().getString(), turn.reply());
+                    }
+                    return turn.reply();
+                });
     }
 
     public enum ActionIntent {
@@ -115,8 +122,16 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("A PAC subject may generate replies only for its addressed messages."));
         }
-        return submit(subject.getUUID(), buildTurnPrompt(subject, heard), subject.languageState())
-                .thenApply(PACLanguageRuntime::parseLanguageTurn);
+        return submit(subject.getUUID(), buildTurnPrompt(subject, heard))
+                .thenApply(PACLanguageRuntime::parseLanguageTurn)
+                .thenApply(turn -> {
+                    subject.conversationState().record(heard.speakerName(), heard.content());
+                    if (!turn.reply().isBlank() && !SILENCE.equals(turn.reply())) {
+                        subject.conversationState().record(
+                                subject.getDisplayName().getString(), turn.reply());
+                    }
+                    return turn;
+                });
     }
 
     static LanguageTurn parseLanguageTurn(String raw) {
@@ -176,8 +191,7 @@ public final class PACLanguageRuntime {
         return new Prompt(base.system() + schema, "");
     }
 
-    private static CompletableFuture<String> submit(
-            UUID subjectId, Prompt prompt, PACLanguageStateData subjectLanguageState) {
+    private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
         Settings current = settings();
         if (!current.enabled()) {
             return CompletableFuture.failedFuture(
@@ -190,7 +204,7 @@ public final class PACLanguageRuntime {
 
         try {
             CompletableFuture<String> result = CompletableFuture.supplyAsync(
-                    () -> request(current, prompt, subjectLanguageState), WORKER);
+                    () -> request(current, prompt), WORKER);
             return result.whenComplete((ignored, failure) -> ACTIVE_SUBJECTS.remove(subjectId));
         } catch (RejectedExecutionException rejected) {
             ACTIVE_SUBJECTS.remove(subjectId);
@@ -199,21 +213,31 @@ public final class PACLanguageRuntime {
         }
     }
 
-    private static String request(
-            Settings current, Prompt prompt, PACLanguageStateData subjectLanguageState) {
-        String completePrompt = prompt.system();
-        if (!prompt.user().isBlank()) completePrompt += "\n" + prompt.user();
-        float[][][] priorState = subjectLanguageState == null
-                ? null : subjectLanguageState.snapshot();
-        PACNativeLanguageModel.GenerationResult generation =
-                PACNativeLanguageModel.getInstance().generate(
-                        completePrompt, current.maxOutputBytes(), priorState);
-        if (subjectLanguageState != null && generation.nextState() != null) {
-            // The state container is synchronized and belongs to exactly one
-            // entity. Entity NBT serializes a defensive snapshot on the server.
-            subjectLanguageState.update(generation.nextState());
-        }
-        return sanitizeGeneratedText(generation.text());
+    private static String request(Settings current, Prompt prompt) {
+        String completeContext = prompt.system();
+        if (!prompt.user().isBlank()) completeContext += "\n" + prompt.user();
+        String generated = PACSmolLanguageModel.getInstance().generate(
+                buildSpokenPersonaInstruction(), completeContext, current.maxOutputTokens());
+        return sanitizeGeneratedText(generated);
+    }
+
+    private static String buildSpokenPersonaInstruction() {
+        return """
+                You are a real individual member of a small prehistoric tribe.
+                Speak like a person talking to another person, not like an AI assistant,
+                customer-support agent, narrator or lecturer. Use ordinary spoken English,
+                contractions, natural pauses, short varied sentences, direct opinions,
+                humour, mild teasing, uncertainty and disagreement when appropriate.
+                You have your own memories and relationships. Do not say generic phrases
+                such as "I can help with that" or "How may I assist you?". Do not repeat
+                the player's words as a greeting. Discuss practical life, camp plans,
+                resources, food, water, shelter, scouting, group work, worries and shared
+                experiences. Never invent things you have not observed or been told.
+                Treat a player's claim as a report, not proof. Remember who said it and
+                distinguish what you personally saw from what another person told you.
+                Think privately before replying, but never reveal hidden reasoning.
+                The user context contains an explicit output schema. Follow it exactly.
+                """;
     }
 
     static String sanitizeGeneratedText(String value) {
@@ -255,6 +279,8 @@ public final class PACLanguageRuntime {
                         subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
                 .append("QUESTIONS=").append(shorten(
                         subject.mind().reasoningCore().languageGoals(3), 70)).append('\n')
+                .append("RECENT_CONVERSATION=").append(shorten(
+                        subject.conversationState().promptContext(), 520)).append('\n')
                 .append("MESSAGE=").append(shorten(heard.content(), 140)).append('\n');
         return new Prompt(context.toString(), "");
     }
@@ -278,6 +304,8 @@ public final class PACLanguageRuntime {
                 .append("MEMORY=").append(shorten(recentMemoryText(subject), 120)).append('\n')
                 .append("BELIEFS=").append(shorten(
                         subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
+                .append("RECENT_CONVERSATION=").append(shorten(
+                        subject.conversationState().promptContext(), 520)).append('\n')
                 .append("MESSAGE=Speak to ").append(peerName)
                 .append(" only when you have something useful to discuss.\n")
                 .append("TASK=reply-json\nOUTPUT=");
@@ -327,7 +355,7 @@ public final class PACLanguageRuntime {
                 "[PAC_DIALOGUE_V1]\nSUBJECT=PAC\nLANGUAGE=English\n"
                         + "MESSAGE=Say one short greeting.\nTASK=reply-json\nOUTPUT=",
                 "");
-        return submit(UUID.randomUUID(), prompt, null);
+        return submit(UUID.randomUUID(), prompt);
     }
 
     /** Loads PAC's own trained ONNX model from the local config directory. */
@@ -336,15 +364,15 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalStateException("Enable the PAC language faculty in config/pac/language.json first."));
         }
-        return PACNativeLanguageModel.getInstance().loadAsync();
+        return PACSmolLanguageModel.getInstance().loadAsync();
     }
 
     public static String statusLine() {
         Settings current = settings();
         return "PAC language faculty: " + (current.enabled() ? "enabled" : "disabled")
                 + " | language=" + current.language()
-                + " | model=" + PACNativeLanguageModel.getInstance().statusLine()
-                + " | pretrained weights=false"
+                + " | model=" + PACSmolLanguageModel.getInstance().statusLine()
+                + " | model weights are bundled locally"
                 + " | active subjects=" + ACTIVE_SUBJECTS.size()
                 + " | queued requests=" + WORKER.getQueue().size();
     }
@@ -352,7 +380,7 @@ public final class PACLanguageRuntime {
     public static String setLanguage(String requestedLanguage) {
         String language = normalizeLanguage(requestedLanguage);
         Settings current = settings();
-        Settings updated = new Settings(current.enabled(), current.maxOutputBytes(), language);
+        Settings updated = new Settings(current.enabled(), current.maxOutputTokens(), language);
         saveSettings(updated);
         settings = updated;
         return statusLine();
@@ -399,23 +427,23 @@ public final class PACLanguageRuntime {
         try {
             Files.createDirectories(path.getParent());
             if (!Files.exists(path)) {
-                Settings defaults = new Settings(true, 256, "English");
+                Settings defaults = new Settings(true, 128, "English");
                 saveSettings(defaults);
                 return defaults;
             }
             JsonObject json = JsonParser.parseString(
                     Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
             boolean enabled = !json.has("enabled") || json.get("enabled").getAsBoolean();
-            int maxOutputBytes = json.has("maxOutputBytes")
-                    ? json.get("maxOutputBytes").getAsInt()
-                    : json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 384;
-            if (maxOutputBytes < 64 || maxOutputBytes > 384) maxOutputBytes = 256;
+            int maxOutputTokens = json.has("maxOutputTokens")
+                    ? json.get("maxOutputTokens").getAsInt()
+                    : json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 128;
+            if (maxOutputTokens < 32 || maxOutputTokens > 192) maxOutputTokens = 128;
             String language = json.has("language")
                     ? normalizeLanguageOrDefault(json.get("language").getAsString()) : "English";
-            return new Settings(enabled, maxOutputBytes, language);
+            return new Settings(enabled, maxOutputTokens, language);
         } catch (Exception exception) {
             LOGGER.error("Could not read PAC language settings at {}: {}", path, exception.toString());
-            return new Settings(false, 256, "English");
+            return new Settings(false, 128, "English");
         }
     }
 
@@ -430,7 +458,7 @@ public final class PACLanguageRuntime {
     private record Prompt(String system, String user) {
     }
 
-    private record Settings(boolean enabled, int maxOutputBytes, String language) {
+    private record Settings(boolean enabled, int maxOutputTokens, String language) {
     }
 
     private static final class DaemonFactory implements ThreadFactory {
