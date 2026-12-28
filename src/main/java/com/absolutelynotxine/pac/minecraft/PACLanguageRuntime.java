@@ -64,15 +64,27 @@ public final class PACLanguageRuntime {
 
     public static CompletableFuture<String> generateInitiative(
             PACSubjectEntity subject, PACSubjectEntity peer) {
+        return generateInitiativeTurn(subject, peer).thenApply(LanguageTurn::reply);
+    }
+
+    public static CompletableFuture<String> generateInitiative(
+            PACSubjectEntity subject, UUID peerId, String peerName) {
+        return generateInitiativeTurn(subject, peerId, peerName).thenApply(LanguageTurn::reply);
+    }
+
+    /** Keeps the model's structured report metadata available to peer dialogue. */
+    public static CompletableFuture<LanguageTurn> generateInitiativeTurn(
+            PACSubjectEntity subject, PACSubjectEntity peer) {
         if (peer == null || peer == subject || !peer.isAlive()
                 || subject == null || subject.level() != peer.level()) {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Proactive peer language requires two living subjects in one server level."));
         }
-        return generateInitiative(subject, peer.getUUID(), peer.getDisplayName().getString());
+        return generateInitiativeTurn(subject, peer.getUUID(), peer.getDisplayName().getString());
     }
 
-    public static CompletableFuture<String> generateInitiative(
+    /** Structured initiative overload used by the social network. */
+    public static CompletableFuture<LanguageTurn> generateInitiativeTurn(
             PACSubjectEntity subject, UUID peerId, String peerName) {
         if (subject == null || peerId == null || peerId.equals(subject.getUUID())
                 || peerName == null || peerName.isBlank()
@@ -87,7 +99,7 @@ public final class PACLanguageRuntime {
                         subject.conversationState().record(
                                 subject.getDisplayName().getString(), turn.reply());
                     }
-                    return turn.reply();
+                    return turn;
                 });
     }
 
