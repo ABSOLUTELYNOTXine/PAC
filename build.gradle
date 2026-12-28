@@ -41,6 +41,7 @@ dependencies {
     // GenAI Java API + native resources are flattened into the final Forge JAR by the jar task.
     // CI builds this pinned binding against ONNX Runtime 1.26.0.
     compileOnly files(genaiJar)
+    testCompileOnly files(genaiJar)
     testRuntimeOnly files(genaiJar)
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
