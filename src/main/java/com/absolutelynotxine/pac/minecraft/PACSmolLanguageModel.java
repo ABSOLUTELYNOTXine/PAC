@@ -14,10 +14,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraftforge.fml.loading.FMLPaths;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -249,9 +247,14 @@ public final class PACSmolLanguageModel {
         Path manifest = directory.resolve("pac-model-manifest.txt");
         Path extractingMarker = directory.resolve(".pac-embedded-extraction-incomplete");
 
+        String embeddedManifest = readEmbeddedManifest();
+        List<String> manifestLines = embeddedManifest.lines().toList();
         if (Files.isRegularFile(manifest)) {
-            List<String> entries = Files.readAllLines(manifest, StandardCharsets.UTF_8);
-            if (allManifestFilesPresent(directory, entries)) return;
+            String installedManifest = Files.readString(manifest, StandardCharsets.UTF_8);
+            if (installedManifest.equals(embeddedManifest)
+                    && allManifestFilesPresent(directory, manifestLines)) {
+                return;
+            }
         } else if (!Files.exists(extractingMarker)
                 && Files.isRegularFile(config) && Files.isRegularFile(graph)
                 && Files.isRegularFile(tokenizerFile) && Files.isRegularFile(tokenizerConfig)) {
@@ -263,77 +266,73 @@ public final class PACSmolLanguageModel {
         Files.writeString(extractingMarker, "PAC model extraction is incomplete.",
                 StandardCharsets.UTF_8);
 
-        List<String> entries = new java.util.ArrayList<>();
+        for (String line : manifestLines) {
+            String manifestLine = line.strip();
+            if (manifestLine.isEmpty() || manifestLine.startsWith("#")) continue;
+            int separator = manifestLine.indexOf(' ');
+            if (separator != 64) {
+                throw new IOException("Invalid SHA-256 model manifest entry: " + manifestLine);
+            }
+            String expectedHash = manifestLine.substring(0, separator)
+                    .toLowerCase(java.util.Locale.ROOT);
+            if (!expectedHash.matches("[0-9a-f]{64}")) {
+                throw new IOException("Invalid SHA-256 digest in model manifest: " + manifestLine);
+            }
+            String relativeName = manifestLine.substring(separator + 1).strip();
+            if (relativeName.isEmpty()) {
+                throw new IOException("Model manifest entry has no relative path.");
+            }
+
+            Path relative = Path.of(relativeName).normalize();
+            if (relative.isAbsolute() || relative.startsWith("..")) {
+                throw new IOException("Unsafe path in embedded model manifest: " + relativeName);
+            }
+            Path target = directory.resolve(relative).normalize();
+            if (!target.startsWith(directory)) {
+                throw new IOException("Model manifest path escapes the model directory.");
+            }
+            String portableName = relative.toString().replace(java.io.File.separatorChar, '/');
+            if (Files.isRegularFile(target) && expectedHash.equals(sha256(target))) continue;
+
+            String resourceName = RESOURCE_ROOT + portableName;
+            try (InputStream file = PACSmolLanguageModel.class.getResourceAsStream(resourceName)) {
+                if (file == null) {
+                    throw new IOException("Missing embedded SmolLM2 model file: " + resourceName);
+                }
+                Files.createDirectories(target.getParent());
+                Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+                Files.copy(file, temporary, StandardCopyOption.REPLACE_EXISTING);
+                if (!expectedHash.equals(sha256(temporary))) {
+                    Files.deleteIfExists(temporary);
+                    throw new IOException("SHA-256 mismatch while extracting embedded model file: "
+                            + relativeName);
+                }
+                try {
+                    Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+
+        Files.writeString(manifest, embeddedManifest, StandardCharsets.UTF_8);
+        if (!Files.isRegularFile(config) || !Files.isRegularFile(graph)
+                || !Files.isRegularFile(tokenizerFile) || !Files.isRegularFile(tokenizerConfig)
+                || !allManifestFilesPresent(directory, manifestLines)) {
+            throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory.");
+        }
+        Files.deleteIfExists(extractingMarker);
+    }
+
+    private static String readEmbeddedManifest() throws IOException {
         try (InputStream stream = PACSmolLanguageModel.class.getResourceAsStream(
                 RESOURCE_ROOT + "pac-model-manifest.txt")) {
             if (stream == null) {
                 throw new IOException("Embedded SmolLM2 model manifest is missing from the PAC JAR.");
             }
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    String manifestLine = line.strip();
-                    if (manifestLine.isEmpty() || manifestLine.startsWith("#")) continue;
-                    int separator = manifestLine.indexOf(' ');
-                    if (separator != 64) {
-                        throw new IOException("Invalid SHA-256 model manifest entry: " + manifestLine);
-                    }
-                    String expectedHash = manifestLine.substring(0, separator)
-                            .toLowerCase(java.util.Locale.ROOT);
-                    if (!expectedHash.matches("[0-9a-f]{64}")) {
-                        throw new IOException("Invalid SHA-256 digest in model manifest: " + manifestLine);
-                    }
-                    String relativeName = manifestLine.substring(separator + 1).strip();
-                    if (relativeName.isEmpty()) {
-                        throw new IOException("Model manifest entry has no relative path.");
-                    }
-
-                    Path relative = Path.of(relativeName).normalize();
-                    if (relative.isAbsolute() || relative.startsWith("..")) {
-                        throw new IOException("Unsafe path in embedded model manifest: " + relativeName);
-                    }
-                    Path target = directory.resolve(relative).normalize();
-                    if (!target.startsWith(directory)) {
-                        throw new IOException("Model manifest path escapes the model directory.");
-                    }
-                    String portableName = relative.toString().replace(java.io.File.separatorChar, '/');
-                    entries.add(expectedHash + " " + portableName);
-                    if (Files.isRegularFile(target) && expectedHash.equals(sha256(target))) continue;
-
-                    String resourceName = RESOURCE_ROOT + portableName;
-                    try (InputStream file = PACSmolLanguageModel.class.getResourceAsStream(resourceName)) {
-                        if (file == null) {
-                            throw new IOException("Missing embedded SmolLM2 model file: " + resourceName);
-                        }
-                        Files.createDirectories(target.getParent());
-                        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
-                        Files.copy(file, temporary, StandardCopyOption.REPLACE_EXISTING);
-                        if (!expectedHash.equals(sha256(temporary))) {
-                            Files.deleteIfExists(temporary);
-                            throw new IOException("SHA-256 mismatch while extracting embedded model file: "
-                                    + relativeName);
-                        }
-                        try {
-                            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
-                                    StandardCopyOption.REPLACE_EXISTING);
-                        } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
-                            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
-                        }
-                    }
-                }
-            }
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
-
-        Files.writeString(manifest, String.join(System.lineSeparator(), entries)
-                        + System.lineSeparator(),
-                StandardCharsets.UTF_8);
-        if (!Files.isRegularFile(config) || !Files.isRegularFile(graph)
-                || !Files.isRegularFile(tokenizerFile) || !Files.isRegularFile(tokenizerConfig)
-                || !allManifestFilesPresent(directory, entries)) {
-            throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory.");
-        }
-        Files.deleteIfExists(extractingMarker);
     }
 
     static boolean allManifestFilesPresent(Path directory, List<String> entries) {
