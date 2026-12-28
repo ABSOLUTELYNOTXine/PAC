@@ -332,11 +332,13 @@ public final class PACLanguageRuntime {
     }
 
     static String normalizeLanguage(String value) {
-        if (value == null) throw new IllegalArgumentException("Language must be English or Russian.");
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("PAC subject dialogue is English-only.");
+        }
         return switch (value.strip().toLowerCase(Locale.ROOT)) {
             case "english", "en" -> "English";
-            case "russian", "ru" -> "Russian";
-            default -> throw new IllegalArgumentException("Supported PAC conversation languages: English, Russian.");
+            default -> throw new IllegalArgumentException(
+                    "PAC subject dialogue is English-only.");
         };
     }
 
