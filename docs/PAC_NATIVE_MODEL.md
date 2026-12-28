@@ -44,7 +44,7 @@ PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
   --manifest artifacts/pac_language_step.json
 ```
 
-Copy `pac_language_step.onnx` to `config/pac/pac_language_step.onnx`, then run `/pac language load`. The GitHub Actions native-model workflow tests, trains and exports this model alongside PACBrain and publishes both checkpoints in its artifact.
+The combined GitHub Actions workflow tests, trains and exports this model alongside PACBrain, then embeds the language ONNX file inside the Forge JAR. Users only need the Forge artifact; `/pac language load` extracts the model automatically on first use.
 
 PyTorch is used as the tensor/training framework and ONNX Runtime as the local graph executor. Neither supplies PAC with pretrained language weights or a third-party model architecture.
 
