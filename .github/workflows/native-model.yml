@@ -326,7 +326,8 @@ jobs:
           if ($null -eq $modelManifest) {
             throw "The PAC JAR is missing its embedded SmolLM2 model manifest."
           }
-          $manifestLines = Get-Content (Join-Path "src/main/resources" ($modelResourceRoot -replace "^assets/", "assets/"))
+          $manifestResourcePath = Join-Path "src/main/resources" "$modelResourceRoot/pac-model-manifest.txt"
+          $manifestLines = Get-Content $manifestResourcePath
           foreach ($line in $manifestLines) {
             $value = $line.Trim()
             if ([string]::IsNullOrWhiteSpace($value) -or $value.StartsWith("#")) { continue }
