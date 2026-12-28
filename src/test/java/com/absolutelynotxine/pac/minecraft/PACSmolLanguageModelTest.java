@@ -34,20 +34,29 @@ class PACSmolLanguageModelTest {
     }
 
     @Test
-    void sha256ManifestDetectsChangedOrMissingModelFiles() throws IOException {
+    void bundleManifestDetectsChangedFilesAndNewPackageContents() throws IOException {
         Path directory = Files.createTempDirectory("pac-model-manifest-test");
         Path modelFile = directory.resolve("model.onnx");
+        Path tokenizerFile = directory.resolve("tokenizer.json");
         Files.writeString(modelFile, "model revision one");
-        String firstHash = PACSmolLanguageModel.sha256(modelFile);
-        List<String> manifest = List.of(firstHash + " model.onnx");
+        Files.writeString(tokenizerFile, "tokenizer");
+        String modelHash = PACSmolLanguageModel.sha256(modelFile);
+        String tokenizerHash = PACSmolLanguageModel.sha256(tokenizerFile);
 
-        assertTrue(PACSmolLanguageModel.allManifestFilesPresent(directory, manifest));
+        String oldManifest = "# bundle\\n" + modelHash + " model.onnx\\n";
+        Files.writeString(directory.resolve("pac-model-manifest.txt"), oldManifest);
+        String newManifest = "# bundle\\n" + modelHash + " model.onnx\\n"
+                + tokenizerHash + " tokenizer.json\\n";
+        assertFalse(PACSmolLanguageModel.isCurrentBundle(directory, newManifest));
+
+        Files.writeString(directory.resolve("pac-model-manifest.txt"), newManifest);
+        assertTrue(PACSmolLanguageModel.isCurrentBundle(directory, newManifest));
 
         Files.writeString(modelFile, "model revision two");
-        assertFalse(PACSmolLanguageModel.allManifestFilesPresent(directory, manifest));
+        assertFalse(PACSmolLanguageModel.isCurrentBundle(directory, newManifest));
 
         Files.delete(modelFile);
-        assertFalse(PACSmolLanguageModel.allManifestFilesPresent(directory, manifest));
+        assertFalse(PACSmolLanguageModel.isCurrentBundle(directory, newManifest));
     }
 
     @Test
