@@ -34,6 +34,18 @@ class PACSmolLanguageModelTest {
     }
 
     @Test
+    void previousPacManifestFormatsAreRecognizedForSafeUpgrade() {
+        assertTrue(PACSmolLanguageModel.isPacOwnedManifest(List.of(
+                "# SHA-256 followed by relative file path for every embedded model file",
+                "0".repeat(64) + " model.onnx"
+        )));
+        assertTrue(PACSmolLanguageModel.isPacOwnedManifest(List.of(
+                "# Relative file paths embedded in the PAC JAR",
+                "model.onnx"
+        )));
+    }
+
+    @Test
     void customModelDirectoryAndCustomManifestRemainUserOverrides() throws IOException {
         List<String> customManifest = List.of(
                 "# CUSTOM-MODEL-MANIFEST",
