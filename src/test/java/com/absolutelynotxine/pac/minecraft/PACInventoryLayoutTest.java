@@ -1,8 +1,8 @@
 package com.absolutelynotxine.pac.minecraft;
 
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ShieldItem;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,11 +35,10 @@ class PACInventoryLayoutTest {
     }
 
     @Test
-    void automaticOffhandCandidateIsLimitedToARealShieldItem() {
-        assertTrue(PACInventory.isAutomaticShieldCandidate(new ItemStack(Items.SHIELD)));
-        assertFalse(PACInventory.isAutomaticShieldCandidate(new ItemStack(Items.STICK)));
-        assertFalse(PACInventory.isAutomaticShieldCandidate(ItemStack.EMPTY));
-        assertFalse(PACInventory.isAutomaticShieldCandidate(null));
+    void automaticOffhandCandidateIsLimitedToTheShieldItemType() {
+        assertTrue(PACInventory.isAutomaticShieldItemClass(ShieldItem.class));
+        assertFalse(PACInventory.isAutomaticShieldItemClass(Item.class));
+        assertFalse(PACInventory.isAutomaticShieldItemClass(null));
     }
 
     @Test
