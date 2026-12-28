@@ -9,6 +9,10 @@ on:
       - "native-model/tests/**"
       - "native-model/datasets/language/**"
 
+concurrency:
+  group: pac-python-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
