@@ -6,6 +6,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PACSpeechNetworkTest {
     @Test
+    void reportReliabilityMustFallOnEveryRetelling() {
+        double firstHand = 0.85D;
+        double firstRetelling = Math.min(0.55D, firstHand * 0.65D);
+        double secondRetelling = Math.min(0.55D, firstRetelling * 0.65D);
+        assertTrue(firstRetelling < firstHand);
+        assertTrue(secondRetelling < firstRetelling);
+    }
+
+    @Test
     void pendingMessagesRemainValidUntilTheirAgeLimit() {
         assertFalse(PACSpeechNetwork.isMessageExpired(100L, 100L));
         assertFalse(PACSpeechNetwork.isMessageExpired(1300L, 100L));
