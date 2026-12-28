@@ -70,14 +70,14 @@ def training_prompt(prompt: str) -> str:
     prefix = prompt.strip()
     if "VISIBLE_COLLECTIBLE_ITEM=" not in prefix:
         visible_item_line = "VISIBLE_COLLECTIBLE_ITEM=none"
-        if "\\nTASK=reply-json" in prefix:
+        if "\nTASK=reply-json" in prefix:
             prefix = prefix.replace(
-                "\\nTASK=reply-json",
-                f"\\n{visible_item_line}\\nTASK=reply-json",
+                "\nTASK=reply-json",
+                f"\n{visible_item_line}\nTASK=reply-json",
                 1,
             )
         else:
-            prefix += f"\\n{visible_item_line}"
+            prefix += f"\n{visible_item_line}"
 
     message = _message_from_prompt(prefix)
     contract = (
@@ -87,7 +87,7 @@ def training_prompt(prompt: str) -> str:
     )
     if "TASK=reply-json" in prefix:
         prefix = prefix.split("TASK=reply-json", 1)[0].rstrip()
-    return f"{prefix}\\n{contract}"
+    return f"{prefix}\n{contract}"
 
 def parse_structured_output(text: str) -> dict[str, object] | None:
     first = text.find("{")
@@ -376,7 +376,7 @@ def action_value_token_mask(
     labels: list[int],
 ) -> list[bool]:
     """Mark only the supervised tokens that encode the JSON action value."""
-    match = re.search(r'"action"\\s*:\\s*"([^"]+)"', completion)
+    match = re.search(r'"action"\s*:\s*"([^"]+)"', completion)
     if match is None or match.group(1) not in ALLOWED_ACTIONS:
         raise ValueError("PAC target is missing a valid JSON action field")
 
