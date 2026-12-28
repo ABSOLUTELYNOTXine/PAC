@@ -10,11 +10,9 @@ import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
 import net.minecraftforge.fml.loading.FMLPaths;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -59,6 +57,8 @@ public final class PACNativeLanguageModel {
     private volatile OrtSession session;
     private volatile OrtSession.SessionOptions sessionOptions;
     private volatile Path loadedPath;
+    private volatile int loadedLayers;
+    private volatile int loadedHiddenSize;
     private volatile String lastFailure;
 
     private PACNativeLanguageModel() {
@@ -80,7 +80,8 @@ public final class PACNativeLanguageModel {
         OrtSession current = session;
         if (current != null) {
             return "PAC-native language model ready: " + loadedPath
-                    + " | byte-vocabulary v1 | recurrent layers=2 | pretrained weights=false";
+                    + " | byte-vocabulary v1 | recurrent layers=" + loadedLayers
+                    + " | hidden size=" + loadedHiddenSize + " | pretrained weights=false";
         }
         if (lastFailure != null) return "PAC-native language model unavailable: " + lastFailure;
         return "PAC-native language model not loaded. Expected: " + defaultModelPath()
@@ -127,6 +128,9 @@ public final class PACNativeLanguageModel {
                 session = candidateSession;
                 sessionOptions = candidateOptions;
                 loadedPath = path;
+                Map<String, String> metadata = candidateSession.getMetadata().getCustomMetadata();
+                loadedLayers = Integer.parseInt(metadata.get("pac.layers"));
+                loadedHiddenSize = Integer.parseInt(metadata.get("pac.hidden_size"));
                 lastFailure = null;
                 committed = true;
                 closeQuietly(oldSession);
@@ -368,6 +372,8 @@ public final class PACNativeLanguageModel {
             session = null;
             sessionOptions = null;
             loadedPath = null;
+            loadedLayers = 0;
+            loadedHiddenSize = 0;
         }
     }
 
