@@ -140,10 +140,11 @@ def split_examples(
     if not 0.0 < validation_fraction < 1.0:
         raise ValueError("validation_fraction must be between zero and one")
 
-    # Stratify by the supervised action so rare actions do not vanish from the
-    # held-out evaluation set. Keep at least one training sample per class.
-    grouped_indices: dict[str, list[int]] = {action: [] for action in ALLOWED_ACTIONS}
-    for index, (_, completion) in enumerate(examples):
+    # Preserve both action labels and the proactive-vs-incoming dialogue mode.
+    # Initiative prompts use a different message shape and must appear in held-out
+    # evaluation instead of disappearing inside the much larger NONE class.
+    grouped_indices: dict[tuple[str, str], list[int]] = {}
+    for index, (prompt, completion) in enumerate(examples):
         try:
             payload = json.loads(completion)
         except json.JSONDecodeError as error:
@@ -151,12 +152,14 @@ def split_examples(
         action = payload.get("action") if isinstance(payload, dict) else None
         if action not in ALLOWED_ACTIONS:
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
-        grouped_indices[action].append(index)
+        message = _message_from_prompt(prompt)
+        interaction_type = "initiative" if message.startswith("Speak to ") else "incoming"
+        grouped_indices.setdefault((action, interaction_type), []).append(index)
 
     rng = random.Random(seed)
     validation_set: set[int] = set()
-    for action in sorted(grouped_indices):
-        indices = grouped_indices[action].copy()
+    for group in sorted(grouped_indices):
+        indices = grouped_indices[group].copy()
         rng.shuffle(indices)
         if len(indices) < 2:
             continue
@@ -172,7 +175,6 @@ def split_examples(
     train = [row for index, row in enumerate(examples) if index not in validation_set]
     validation = [row for index, row in enumerate(examples) if index in validation_set]
     return train, validation
-
 
 
 
@@ -288,8 +290,22 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
     expected_actions: list[str] = []
     predicted_actions: list[str | None] = []
     samples: list[dict[str, str]] = []
-    sampled_actions: dict[str, int] = {}
+    sampled_groups: dict[str, int] = {}
+    interaction_counts: dict[str, dict[str, int]] = {}
+    interaction_replies: dict[str, list[str]] = {}
+
     for prompt, expected in selected:
+        source_message = _message_from_prompt(prompt)
+        interaction_type = "initiative" if source_message.startswith("Speak to ") else "incoming"
+        bucket = interaction_counts.setdefault(interaction_type, {
+            "examples": 0,
+            "valid_json": 0,
+            "valid_schema": 0,
+            "spoken_replies": 0,
+            "silence_replies": 0,
+            "assistant_style_replies": 0,
+        })
+        bucket["examples"] += 1
         messages = [
             {"role": "system", "content": PERSONA},
             {"role": "user", "content": prompt},
@@ -325,6 +341,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         predicted_action: str | None = None
         if payload is not None:
             valid_json += 1
+            bucket["valid_json"] += 1
             reply = payload.get("reply")
             action = payload.get("action")
             if isinstance(action, str) and action in ALLOWED_ACTIONS:
@@ -332,31 +349,38 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 predicted_action = action
             if isinstance(reply, str) and reply.strip():
                 candidate_reply = reply.strip()
-                clean_reply = candidate_reply
-                nonempty_reply += 1
-                replies.append(clean_reply.casefold())
-                lowered = clean_reply.casefold()
-                if any(phrase in lowered for phrase in (
-                    "as an ai", "as a language model", "how can i assist",
-                    "how may i help", "i can help you with that", "certainly, i can help",
-                )):
-                    assistant_style_replies += 1
+                if candidate_reply.casefold() == "[silence]":
+                    bucket["silence_replies"] += 1
+                else:
+                    nonempty_reply += 1
+                    bucket["spoken_replies"] += 1
+                    replies.append(candidate_reply.casefold())
+                    interaction_replies.setdefault(interaction_type, []).append(candidate_reply.casefold())
+                    lowered = candidate_reply.casefold()
+                    if any(phrase in lowered for phrase in (
+                        "as an ai", "as a language model", "how can i assist",
+                        "how may i help", "i can help you with that", "certainly, i can help",
+                    )):
+                        assistant_style_replies += 1
+                        bucket["assistant_style_replies"] += 1
             schema_ok = is_valid_payload_schema(payload)
             if schema_ok:
                 valid_schema += 1
+                bucket["valid_schema"] += 1
 
         expected_actions.append(expected_action)
         predicted_actions.append(predicted_action)
-        source_message = _message_from_prompt(prompt)
         normalised_source = _normalise_for_echo(source_message)
         normalised_reply = _normalise_for_echo(candidate_reply)
         if normalised_source and normalised_reply == normalised_source:
             exact_input_echo += 1
 
-        # Keep up to three examples per action so the compact report always
-        # exposes rare action behavior instead of showing only the NONE majority.
-        if sampled_actions.get(expected_action, 0) < 3:
+        # Keep samples for every action and each interaction mode so proactive
+        # outputs remain visible in the report beside incoming-message replies.
+        sample_group = f"{expected_action}:{interaction_type}"
+        if sampled_groups.get(sample_group, 0) < 3:
             samples.append({
+                "interaction_type": interaction_type,
                 "message": source_message[:140],
                 "expected": expected[:180],
                 "generated": candidate_reply[:200],
@@ -365,9 +389,23 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 "valid_json": str(payload is not None).lower(),
                 "valid_schema": str(schema_ok).lower(),
             })
-            sampled_actions[expected_action] = sampled_actions.get(expected_action, 0) + 1
+            sampled_groups[sample_group] = sampled_groups.get(sample_group, 0) + 1
 
     denominator = float(len(selected)) if selected else 1.0
+    interaction_quality: dict[str, dict[str, float | int]] = {}
+    for interaction_type, counts in interaction_counts.items():
+        count = max(1, counts["examples"])
+        spoken = counts["spoken_replies"]
+        interaction_quality[interaction_type] = {
+            "examples": counts["examples"],
+            "valid_json_rate": counts["valid_json"] / count,
+            "valid_schema_rate": counts["valid_schema"] / count,
+            "nonempty_reply_rate": spoken / count,
+            "silence_rate": counts["silence_replies"] / count,
+            "assistant_style_reply_rate": counts["assistant_style_replies"] / max(1, spoken),
+            "unique_reply_rate": len(set(interaction_replies.get(interaction_type, []))) / max(1, spoken),
+        }
+
     return {
         "examples": len(selected),
         "valid_json_rate": valid_json / denominator,
@@ -375,6 +413,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
         "action_classification": score_action_predictions(expected_actions, predicted_actions),
+        "interaction_quality": interaction_quality,
         "unique_reply_rate": len(set(replies)) / max(1, len(replies)),
         "assistant_style_reply_rate": assistant_style_replies / max(1, len(replies)),
         "exact_input_echo_rate": exact_input_echo / denominator,
