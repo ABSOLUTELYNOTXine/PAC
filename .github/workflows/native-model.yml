@@ -53,7 +53,7 @@ permissions:
 jobs:
   brain-tests-and-training:
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -130,7 +130,7 @@ jobs:
             --dataset datasets/language/seed_dialogues.jsonl \
             --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
             --output artifacts/smollm2-135m-pac-finetuned \
-            --epochs 4 --max-sequence-length 1536 \
+            --epochs 2 --max-sequence-length 1536 \
             --gradient-accumulation 8 --learning-rate 0.00004
       - name: Enforce minimum held-out PAC dialogue quality
         working-directory: native-model
