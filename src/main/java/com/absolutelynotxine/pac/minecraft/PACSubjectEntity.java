@@ -452,6 +452,21 @@ public final class PACSubjectEntity extends PathfinderMob {
         return mind.hasExperienceConceptPrefix(Experience.Kind.DISCOVERY, prefix);
     }
 
+    /** Lists only recipe IDs personally recorded by this subject's own demonstrations. */
+    public List<ResourceLocation> learnedCraftingRecipeIds() {
+        String prefix = "learned_crafting_recipe:";
+        java.util.LinkedHashSet<ResourceLocation> recipeIds = new java.util.LinkedHashSet<>();
+        for (String concept : mind.experienceConceptsWithPrefix(
+                Experience.Kind.DISCOVERY, prefix, 64)) {
+            int separator = concept.indexOf('|', prefix.length());
+            if (separator < 0) continue;
+            ResourceLocation recipeId = ResourceLocation.tryParse(
+                    concept.substring(prefix.length(), separator));
+            if (recipeId != null) recipeIds.add(recipeId);
+        }
+        return List.copyOf(recipeIds);
+    }
+
     void recordCraftedRecipeUse(ResourceLocation recipeId, ItemStack result) {
         if (level().isClientSide || recipeId == null || result == null || result.isEmpty()
                 || !(level() instanceof ServerLevel serverLevel)) {
