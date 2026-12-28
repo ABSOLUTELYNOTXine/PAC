@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 from pathlib import Path
 from typing import Iterable
 
@@ -28,9 +29,74 @@ Never invent observations. Treat a player's claim as a report, not proof.
 Return only the structured reply requested by the user context."""
 
 
+
+ALLOWED_ACTIONS = frozenset({
+    "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM",
+})
+
+OUTPUT_CONTRACT = """TASK=reply-json
+OUTPUT=Return exactly one JSON object with exactly these four string keys:
+{"reply":"one or two short natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
+The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
+Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
+Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
+Use report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
+Do not add Markdown, commentary, explanations or any text before or after the JSON object."""
+
+
+def training_prompt(prompt: str) -> str:
+    """Make training and held-out prompts carry the same output contract as the game runtime."""
+    prefix = prompt.strip()
+    if "TASK=reply-json" in prefix:
+        prefix = prefix.split("TASK=reply-json", 1)[0].rstrip()
+    return f"{prefix}\n{OUTPUT_CONTRACT}"
+
+
+def parse_structured_output(text: str) -> dict[str, object] | None:
+    first = text.find("{")
+    last = text.rfind("}")
+    if first < 0 or last <= first:
+        return None
+    try:
+        payload = json.loads(text[first:last + 1])
+    except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def is_valid_payload_schema(payload: dict[str, object]) -> bool:
+    required = {"reply", "action", "report_person", "report_sentiment"}
+    if set(payload) != required:
+        return False
+    reply = payload.get("reply")
+    action = payload.get("action")
+    person = payload.get("report_person")
+    sentiment = payload.get("report_sentiment")
+    if not isinstance(reply, str) or not reply.strip():
+        return False
+    if action not in ALLOWED_ACTIONS:
+        return False
+    if not isinstance(person, str) or sentiment not in {"neutral", "negative"}:
+        return False
+    if sentiment == "negative" and not person.strip():
+        return False
+    if sentiment == "neutral" and person.strip():
+        return False
+    return True
+
+
+def _message_from_prompt(prompt: str) -> str:
+    if "MESSAGE=" not in prompt:
+        return ""
+    return prompt.split("MESSAGE=", 1)[1].split("\nTASK=", 1)[0].strip()
+
+
+def _normalise_for_echo(value: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+
+
 def load_examples(path: Path) -> list[tuple[str, str]]:
     examples: list[tuple[str, str]] = []
-    allowed_actions = {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
@@ -41,7 +107,7 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not isinstance(payload.get("reply"), str):
             raise ValueError(f"invalid reply target at corpus line {line_number}")
-        if not payload["reply"].strip() or payload.get("action") not in allowed_actions:
+        if not payload["reply"].strip() or payload.get("action") not in ALLOWED_ACTIONS:
             raise ValueError(f"invalid reply/action at corpus line {line_number}")
         if not isinstance(payload.get("report_person"), str):
             raise ValueError(f"report_person must be text at corpus line {line_number}")
@@ -49,7 +115,7 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
             raise ValueError(f"invalid report_sentiment at corpus line {line_number}")
         if payload["report_sentiment"] == "negative" and not payload["report_person"].strip():
             raise ValueError(f"negative reports must name a person at corpus line {line_number}")
-        examples.append((prompt.strip(), json.dumps(payload, ensure_ascii=False)))
+        examples.append((training_prompt(prompt), json.dumps(payload, ensure_ascii=False)))
     if len(examples) < 40:
         raise ValueError("PAC SmolLM2 fine-tuning requires at least 40 valid original examples")
     return examples
@@ -103,12 +169,14 @@ def encode_dialogue(
     return input_ids, labels
 
 
-def evaluate_generation(model, tokenizer, examples, device, limit=24) -> dict[str, object]:
+def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str, object]:
     model.eval()
-    selected = examples[: min(limit, len(examples))]
+    selected = examples if limit <= 0 else examples[: min(limit, len(examples))]
     valid_json = 0
+    valid_schema = 0
     nonempty_reply = 0
     valid_action = 0
+    exact_input_echo = 0
     replies: list[str] = []
     assistant_style_replies = 0
     samples: list[dict[str, str]] = []
@@ -136,61 +204,64 @@ def evaluate_generation(model, tokenizer, examples, device, limit=24) -> dict[st
             generated[0, len(input_ids):].tolist(),
             skip_special_tokens=True,
         ).strip()
-        try:
-            first, last = text.find("{"), text.rfind("}")
-            if first < 0 or last <= first:
-                raise ValueError("no JSON object")
-            payload = json.loads(text[first:last + 1])
-        except (json.JSONDecodeError, ValueError):
-            if len(samples) < 12:
-                samples.append({
-                    "message": prompt.split("MESSAGE=", 1)[-1][:140],
-                    "expected": expected[:180],
-                    "generated": text[:200],
-                    "valid_json": "false",
-                })
-            continue
+        payload = parse_structured_output(text)
+        candidate_reply = text
+        schema_ok = False
+        if payload is not None:
+            valid_json += 1
+            reply = payload.get("reply")
+            action = payload.get("action")
+            if action in ALLOWED_ACTIONS:
+                valid_action += 1
+            if isinstance(reply, str) and reply.strip():
+                candidate_reply = reply.strip()
+                clean_reply = candidate_reply
+                nonempty_reply += 1
+                replies.append(clean_reply.casefold())
+                lowered = clean_reply.casefold()
+                if any(phrase in lowered for phrase in (
+                    "as an ai", "as a language model", "how can i assist",
+                    "how may i help", "i can help you with that", "certainly, i can help",
+                )):
+                    assistant_style_replies += 1
+            schema_ok = is_valid_payload_schema(payload)
+            if schema_ok:
+                valid_schema += 1
 
-        valid_json += 1
-        reply = payload.get("reply")
-        if isinstance(reply, str) and reply.strip():
-            clean_reply = reply.strip()
-            nonempty_reply += 1
-            replies.append(clean_reply.casefold())
-            lowered = clean_reply.casefold()
-            if any(phrase in lowered for phrase in (
-                "as an ai", "as a language model", "how can i assist",
-                "how may i help", "i can help you with that", "certainly, i can help",
-            )):
-                assistant_style_replies += 1
-        if payload.get("action") in {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}:
-            valid_action += 1
+        source_message = _message_from_prompt(prompt)
+        normalised_source = _normalise_for_echo(source_message)
+        normalised_reply = _normalise_for_echo(candidate_reply)
+        if normalised_source and normalised_reply == normalised_source:
+            exact_input_echo += 1
+
         if len(samples) < 12:
             samples.append({
-                "message": prompt.split("MESSAGE=", 1)[-1][:140],
+                "message": source_message[:140],
                 "expected": expected[:180],
-                "generated": str(reply or "")[:200],
-                "valid_json": "true",
+                "generated": candidate_reply[:200],
+                "valid_json": str(payload is not None).lower(),
+                "valid_schema": str(schema_ok).lower(),
             })
 
     denominator = float(len(selected)) if selected else 1.0
     return {
         "examples": len(selected),
         "valid_json_rate": valid_json / denominator,
+        "valid_schema_rate": valid_schema / denominator,
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
         "unique_reply_rate": len(set(replies)) / max(1, len(replies)),
         "assistant_style_reply_rate": assistant_style_replies / max(1, len(replies)),
+        "exact_input_echo_rate": exact_input_echo / denominator,
         "samples": samples,
     }
-
 
 def train(
     dataset: Path,
     output: Path,
     *,
     base_model: str = BASE_MODEL,
-    epochs: int = 3,
+    epochs: int = 4,
     learning_rate: float = 8.0e-5,
     max_sequence_length: int = MAX_SEQUENCE_LENGTH,
     gradient_accumulation: int = 8,
@@ -317,7 +388,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--dataset", type=Path, default=Path("datasets/language/seed_dialogues.jsonl"))
     parser.add_argument("--base-model", default=BASE_MODEL)
     parser.add_argument("--output", type=Path, default=Path("artifacts/smollm2-135m-pac-finetuned"))
-    parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=8.0e-5)
     parser.add_argument("--max-sequence-length", type=int, default=MAX_SEQUENCE_LENGTH)
     parser.add_argument("--gradient-accumulation", type=int, default=8)
