@@ -5,6 +5,7 @@ import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.Relationship;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.server.level.ServerLevel;
