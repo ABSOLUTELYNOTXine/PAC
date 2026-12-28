@@ -16,6 +16,16 @@ from pac_rpcm.export_language_onnx import export_language_checkpoint
 
 
 class PACLanguageArchitectureTests(unittest.TestCase):
+    def test_committed_seed_corpus_contains_distinct_original_turns(self) -> None:
+        corpus = Path(__file__).parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
+        examples = __import__("pac_rpcm.language_training", fromlist=["load_examples"]).load_examples(corpus)
+        self.assertEqual(len(examples), 50)
+        prompts = [prompt for prompt, _ in examples]
+        self.assertEqual(len(prompts), len(set(prompts)))
+        self.assertTrue(all("TASK=reply-json" in prompt and "MESSAGE=" in prompt for prompt in prompts))
+        self.assertTrue(all(completion.startswith("{") and completion.endswith("}")
+                            for _, completion in examples))
+
     def test_byte_tokenizer_round_trips_english_russian_and_symbols(self) -> None:
         phrase = "Ash: Привет. Water, wood, stone."
         encoded = PACByteTokenizer.encode(phrase, add_bos=True, add_eos=True)
