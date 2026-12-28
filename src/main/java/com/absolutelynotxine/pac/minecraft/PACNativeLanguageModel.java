@@ -275,9 +275,11 @@ public final class PACNativeLanguageModel {
         int generatedCount = 0;
         float[][][] state = null;
         long[] nextInput = initialTokens;
-        float[][][] initialState = validatedStateOrZero(current, previousSubjectState);
 
         try {
+            // Metadata validation can throw OrtException and must share the
+            // same failure path as the native inference calls below.
+            float[][][] initialState = validatedStateOrZero(current, previousSubjectState);
             try (OnnxTensor tokenTensor = OnnxTensor.createTensor(env, new long[][]{nextInput});
                  OnnxTensor stateTensor = OnnxTensor.createTensor(env, initialState)) {
                 try (OrtSession.Result result = current.run(Map.of(
@@ -380,10 +382,7 @@ public final class PACNativeLanguageModel {
             if (token != EOS_TOKEN && !isPrintableByte(token)) continue;
             double score = logits[token];
             if (!Double.isFinite(score)) continue;
-            if (token != EOS_TOKEN && historyLength >= REPETITION_NGRAM_BYTES - 1) {
-                int repeated = repeatedNgramCount(history, historyLength, (byte) token);
-                score -= REPEATED_NGRAM_PENALTY * Math.min(repeated, 2);
-            }
+            score = repetitionAdjustedScore(token, score, history, historyLength);
             candidates.add(new TokenScore(token, score));
         }
         candidates.sort(Comparator.comparingDouble(TokenScore::score).reversed());
@@ -411,7 +410,18 @@ public final class PACNativeLanguageModel {
      * Penalizes a repeated four-byte continuation, not common individual
      * letters or spaces. Byte frequency is part of spelling, not word repetition.
      */
-    private static int repeatedNgramCount(byte[] history, int length, byte candidate) {
+    static double repetitionAdjustedScore(
+            int token, double score, byte[] history, int historyLength
+    ) {
+        if (token != EOS_TOKEN && history != null
+                && historyLength >= REPETITION_NGRAM_BYTES - 1) {
+            int repeated = repeatedNgramCount(history, historyLength, (byte) token);
+            return score - REPEATED_NGRAM_PENALTY * Math.min(repeated, 2);
+        }
+        return score;
+    }
+
+    static int repeatedNgramCount(byte[] history, int length, byte candidate) {
         int suffixStart = length - (REPETITION_NGRAM_BYTES - 1);
         int count = 0;
         for (int start = 0; start <= length - REPETITION_NGRAM_BYTES; start++) {

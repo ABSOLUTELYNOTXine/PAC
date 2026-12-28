@@ -84,18 +84,18 @@ The shared base weights are frozen during ordinary world simulation. Personal ad
 
 ## What is still missing
 
-- The Forge sensory/action adapter; PACBrain currently learns from PAC Lab schema v2.
+- Complete live Minecraft sensory/action parity. The Forge observation adapter and asynchronous ONNX inference are present, but mining, placement and item-use channels are not implemented, hunger is a fixed training-default feature, and only three hotbar selections are represented in schema v2.
 - Schema v1 checkpoints/demonstrations are intentionally incompatible with v2 and must be regenerated.
-- A player-equivalent body and full player inventory/action parity in Minecraft.
+- Full player-equivalent action parity in Minecraft. A persistent 41-slot subject inventory/equipment store and nine-slot hotbar exist, but the learned motor schema covers only three hotbar choices and does not yet control mining, placement, item use, armour or offhand selection.
 - Reliable model-based action selection from counterfactual candidates.
 - Long-term episodic consolidation and memory interference controls.
 - A self/world model that learns robust concepts across varied environments.
 - Social representations of specific individuals and relationship histories inside the learned architecture.
-- A PAC-native language faculty for semantic comprehension and text generation.
+- Broad semantic and compositional language competence. The live Forge path now uses a compact fine-tuned SmolLM2 generator for bounded English turns and a small validated action vocabulary; this is not open-domain semantic understanding, and its held-out quality and live latency still require evaluation.
 - Continual-learning safeguards and controlled per-subject adaptation.
 - Evaluation on unseen layouts, new materials and real Minecraft trajectories.
 
-The counterfactual prediction interface is present, but it must not be presented as autonomous agency. The language facility is not implemented. The current model cannot conduct an open-ended natural-language conversation.
+The counterfactual prediction interface is present, but it must not be presented as autonomous agency. A separate compact SmolLM2 language runtime is integrated into Forge; it generates bounded English conversational turns and can propose only the validated actions FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM (or NONE). The model's multi-turn quality is under held-out evaluation and live Minecraft testing. Neither this language path nor the predictive PACBrain establishes broad natural-language understanding or autonomous decision-making.
 
 ## Hardware and runtime
 

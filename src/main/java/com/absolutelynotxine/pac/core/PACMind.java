@@ -58,6 +58,7 @@ public final class PACMind {
         double novelty = switch (message.act()) {
             case STATEMENT -> 0.68D;
             case QUESTION -> 0.66D;
+            case EXPLANATION -> 0.62D;
             case WARNING -> 0.78D;
             case DISAGREEMENT -> 0.64D;
             case APOLOGY -> 0.55D;

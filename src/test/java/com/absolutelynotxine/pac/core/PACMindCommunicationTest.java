@@ -47,6 +47,17 @@ class PACMindCommunicationTest {
     }
 
     @Test
+    void explanationsReceiveAnExplicitNoveltyWeight() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.hear(SpeechMessage.create(
+                UUID.randomUUID(), "Player", null, SpeechAct.EXPLANATION,
+                "The stream runs behind the ridge.", 11L));
+
+        Experience remembered = mind.recentExperiences(1).get(0);
+        assertEquals(0.62D, remembered.evidence("novelty", -1.0D), 1.0e-9D);
+    }
+
+    @Test
     void informativeSpeechCreatesAnEpistemicGoalWithoutBecomingAnObservedWorldFact() {
         UUID subject = UUID.randomUUID();
         UUID speaker = UUID.randomUUID();

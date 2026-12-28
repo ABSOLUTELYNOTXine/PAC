@@ -150,6 +150,46 @@ class PACConversationStateDataTest {
     }
 
     @Test
+    void boundedPromptContextKeepsNewestCompleteTurnsInChronologicalOrder() {
+        PACConversationStateData data = new PACConversationStateData();
+        for (int index = 0; index < 8; index++) {
+            data.record("Ash", "Turn " + index + " " + "x".repeat(80));
+        }
+
+        String context = data.promptContext(220);
+
+        assertTrue(context.length() <= 220);
+        assertFalse(context.contains("Turn 0"));
+        assertTrue(context.contains("Turn 6"));
+        assertTrue(context.contains("Turn 7"));
+        assertTrue(context.indexOf("Turn 6") < context.indexOf("Turn 7"));
+    }
+
+    @Test
+    void boundedReplyContextExcludesCurrentMessageAndRetainsNewestEarlierTurns() {
+        PACConversationStateData data = new PACConversationStateData();
+        for (int index = 0; index < 7; index++) {
+            data.record("Ash", "Earlier turn " + index + " " + "y".repeat(80));
+        }
+        java.util.UUID currentId = java.util.UUID.randomUUID();
+        SpeechMessage current = new SpeechMessage(
+                currentId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "This is the current message and belongs in MESSAGE, not history.", 200L
+        );
+        data.recordMessage(current);
+
+        String context = data.promptContextExcluding(currentId, 220);
+
+        assertTrue(context.length() <= 220);
+        assertFalse(context.contains("This is the current message"));
+        assertFalse(context.contains("Earlier turn 0"));
+        assertTrue(context.contains("Earlier turn 6"));
+        assertTrue(context.contains("Earlier turn 5"));
+        assertTrue(context.indexOf("Earlier turn 5") < context.indexOf("Earlier turn 6"));
+    }
+
+    @Test
     void retryIdsRemainDeduplicatedAfterSaveLoadAndWindowEviction() {
         java.util.UUID messageId = java.util.UUID.randomUUID();
         SpeechMessage message = new SpeechMessage(

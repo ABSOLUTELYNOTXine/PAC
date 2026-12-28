@@ -126,7 +126,11 @@ class PACLimboArchitectureTest {
                 for (int y = PACLimboArchitecture.FORM_MIN_Y;
                      y <= PACLimboArchitecture.FORM_TOP_Y; y += 3) {
                     int material = PACLimboArchitecture.materialIndexAt(x, y, z);
-                    assertEquals(material >= 0, PACLimboArchitecture.blockAt(x, y, z) != null);
+                    assertEquals(
+                            material >= 0,
+                            PACLimboArchitecture.blockKindAt(x, y, z)
+                                    == PACLimboArchitecture.BlockKind.LIMINAL_FORM
+                    );
                 }
             }
         }

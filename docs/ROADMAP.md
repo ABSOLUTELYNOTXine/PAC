@@ -110,12 +110,18 @@
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
 - [x] Include the nearest line-of-sight visible and storable dropped item in dialogue context before the model can propose collection
 - [x] Add action-stratified held-out evaluation with exact action accuracy and per-class precision, recall and F1
-- [x] Expand the grounded FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM corpus classes to at least 40 authored examples each; the overall corpus remains NONE-heavy and still needs broader natural-dialogue coverage
+- [x] Expand the dialogue corpus to 529 authored situations (337 NONE, 64 FOLLOW_SPEAKER, 64 STOP and 64 COLLECT_VISIBLE_ITEM)
+- [x] Add 96 incoming multi-turn contexts, balanced at 24 per action, and evaluate them in a separate held-out group
+- [x] Expand proactive dialogue to 48 grounded openers and 36 deliberate-silence examples
+- [x] Canonicalize generated action JSON before free-form reply text and strengthen action-token training loss to 8x
+- [x] Preserve the newest complete private dialogue turns in the language prompt within a 520-character budget
+- [ ] Broaden grounded everyday dialogue and personally observed experience references beyond the current authored corpus
 - [x] Verify embedded language-model files with SHA-256 and detect stale bundle manifests when updating
 - [ ] Broaden from bounded command intents to grounded, compositional and multi-step natural-language instructions
 - [x] Keep PAC-owned byte-GRU language research model, corpus, trainer and ONNX export as a separate experiment; it is not the live dialogue backend
 - [x] Set live SmolLM2 dialogue to English and keep UI, entity names and item labels English
-- [ ] Expand original PAC dialogue corpus and improve grounding in each subject's own perceived experiences; preserve private NBT conversation histories
+- [ ] Evaluate fine-tuned SmolLM2 dialogue quality, action accuracy and latency in a live Forge session
+- [ ] Improve semantic grounding and context-sensitive multi-turn dialogue using each subject's own perceived experiences
 - [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement, group cohesion, language replies and language-to-action behavior in a live Minecraft session
@@ -149,23 +155,25 @@
 - [x] Persist 41 private storage/equipment slots: nine hotbar, 27 main, four armour and offhand
 - [x] Keep the subject's inventory internal and remove the player-facing inventory/workbench GUI
 - [ ] PACBrain action-schema v3 for selecting all nine hotbar slots and using offhand directly
-- [ ] Restore recipe demonstration through a non-GUI interaction path
+- [x] Learn supported 2x2 recipes from successful player crafting events that each subject can directly perceive; store each observation in private memory
 - [x] Consume ingredients from subject inventory and preserve recipe remainders on craft
-- [x] Return unconsumed grid items to the subject when the workbench closes
-- [x] Record successful crafting demonstrations in each subject's private memory
+- [x] Keep the legacy crafting-menu cleanup path transaction-safe; normal subject interaction does not open a player-facing inventory screen
+- [x] Record visible player crafting demonstrations as subject-private recipe memories
 - [x] Execute only a recipe personally demonstrated to that subject, using a server-validated 2x2 ingredient assignment
 - [x] Plan ingredients, result and remainders before committing an inventory change
 - [x] Preserve learned-recipe knowledge through entity NBT save/reload and isolate it per subject
 - [ ] Let subjects independently select which learned recipe to execute without a player command
-- [ ] Verify workbench and learned-recipe crafting in a live Minecraft session
+- [ ] Verify visible recipe demonstration, private memory persistence and `/pac craft` execution in a live Minecraft session
 - [x] Expose carried item summaries in subject inspection and inventory dialogue
 - [x] Collect only currently perceived item entities after physically approaching them
 - [ ] Verify real dropped-item collection, menu transfers and inventory persistence in a live session
-- [ ] Player-equivalent armour/offhand equipment slots
+- [x] Persistent armour and offhand storage mirrored into vanilla LivingEntity equipment slots
+- [ ] Autonomous selection, equipping and use of armour/offhand items
 - [ ] Provide subject-mediated item return and transfer without exposing the private inventory menu
 - [x] Accept a player's held item stack from a close, addressed "take this" offer
 - [ ] Human-paced mining, block placement and item use through the central reticle
-- [ ] Strict shared sensory/action adapter and central-reticle action validation
+- [x] Integrate the 128-feature Minecraft observation adapter with fifteen visible rays and central-reticle perception
+- [ ] Implement live central-reticle mining, block placement and item-use actions with server-side reach, collision and inventory validation
 - [ ] No unseen-world leakage to cognitive state or target selection
 - [x] No player-facing storage menu; inspect internal storage only through diagnostic text
 - [x] Add a stable Ash-led local formation so the initial five do not freely disperse in independent directions
@@ -178,7 +186,8 @@
 - [x] Speaker-specific autobiographical recall for earlier chat messages
 - [x] Perceive nearby PAC subjects as individuals, not just players
 - [x] Enable directed subject-to-subject greetings and one-response exchanges
-- [ ] Develop compositional, memory-grounded multi-turn conversations
+- [x] Add an initial balanced 96-example multi-turn dialogue corpus and a separate held-out contextual-quality report
+- [ ] Demonstrate compositional, memory-grounded multi-turn conversations in live Forge sessions
 - [ ] Represent other subjects and players through persistent, changing models
 - [ ] Learn social expectations from witnessed interactions and their outcomes
 - [x] PAC-owned UTF-8 byte tokenizer and recurrent text decoder as an experimental research branch, not the live dialogue backend

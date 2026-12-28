@@ -14,6 +14,7 @@ on:
       - "README.md"
       - "docs/**"
   pull_request:
+    branches: [ main ]
   workflow_dispatch:
     inputs:
       episodes:
@@ -43,7 +44,7 @@ on:
         type: string
 
 concurrency:
-  group: pac-complete-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
+  group: pac-complete-v2-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
   cancel-in-progress: true
 
 permissions:
@@ -130,7 +131,7 @@ jobs:
             --dataset datasets/language/seed_dialogues.jsonl \
             --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
             --output artifacts/smollm2-135m-pac-finetuned \
-            --epochs 2 --max-sequence-length 1536 \
+            --epochs 4 --max-sequence-length 1024 \
             --gradient-accumulation 8 --learning-rate 0.00004
       - name: Enforce minimum held-out PAC dialogue quality
         working-directory: native-model
@@ -147,6 +148,7 @@ jobs:
           per_action = action_scores["per_action"]
           interaction_quality = metrics["interaction_quality"]
           initiative = interaction_quality.get("initiative", {})
+          contextual_incoming = interaction_quality.get("incoming_contextual", {})
           checks = {
               "valid_json_rate": metrics["valid_json_rate"] >= 0.60,
               "valid_schema_rate": metrics["valid_schema_rate"] >= 0.60,
@@ -160,6 +162,11 @@ jobs:
               "initiative_spoken_reply_rate": initiative.get("nonempty_reply_rate", 0.0) >= 0.25,
               "initiative_silence_recall": initiative.get("silence_recall", 0.0) >= 0.50,
               "initiative_silence_precision": initiative.get("silence_precision", 0.0) >= 0.50,
+              "initiative_none_action_rate": initiative.get("none_action_rate", 0.0) >= 0.95,
+              "contextual_incoming_heldout_examples": contextual_incoming.get("examples", 0) >= 12,
+              "contextual_incoming_schema_rate": contextual_incoming.get("valid_schema_rate", 0.0) >= 0.60,
+              "contextual_incoming_spoken_reply_rate": contextual_incoming.get("nonempty_reply_rate", 0.0) >= 0.60,
+              "contextual_incoming_unique_reply_rate": contextual_incoming.get("unique_reply_rate", 0.0) >= 0.50,
               "follow_action_recall": per_action["FOLLOW_SPEAKER"]["recall"] >= (1.0 / 3.0),
               "stop_action_recall": per_action["STOP"]["recall"] >= (1.0 / 3.0),
               "collect_action_recall": per_action["COLLECT_VISIBLE_ITEM"]["recall"] >= (1.0 / 3.0),
@@ -194,7 +201,12 @@ jobs:
           from pathlib import Path
 
           import onnxruntime_genai as og
-          from pac_rpcm.smollm_finetune import is_valid_payload_schema, parse_structured_output
+          from pac_rpcm.smollm_finetune import (
+              OUTPUT_CONTRACT,
+              PERSONA,
+              is_valid_payload_schema,
+              parse_structured_output,
+          )
 
           model_path = Path("artifacts/smollm2-135m-instruct-int4-cpu")
           for required in ("genai_config.json", "model.onnx", "tokenizer.json", "tokenizer_config.json"):
@@ -203,46 +215,77 @@ jobs:
 
           model = og.Model(str(model_path))
           tokenizer = og.Tokenizer(model)
-          messages = [
+          smoke_cases = (
               {
-                  "role": "system",
-                  "content": "You are Ash, a member of a small Minecraft tribe. Speak naturally and briefly.",
+                  "name": "ordinary question",
+                  "message": "Where is the dry path?",
+                  "visible_item": "none",
+                  "expected_action": "NONE",
               },
               {
-                  "role": "user",
-                  "content": (
-                      "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nLANGUAGE=English\n"
-                      "STYLE=Speak like a real tribe member.\n"
-                      "VISIBLE_COLLECTIBLE_ITEM=none\n"
-                      "MESSAGE=Where is the dry path?\nTASK=reply-json\nOUTPUT="
-                  ),
+                  "name": "follow request",
+                  "message": "Come with me to the river.",
+                  "visible_item": "none",
+                  "expected_action": "FOLLOW_SPEAKER",
               },
-          ]
-          prompt = tokenizer.apply_chat_template(
-              messages=json.dumps(messages),
-              tools="",
-              add_generation_prompt=True,
-              template_str="",
+              {
+                  "name": "local stop request",
+                  "message": "Wait here until I return.",
+                  "visible_item": "none",
+                  "expected_action": "STOP",
+              },
+              {
+                  "name": "visible item pickup",
+                  "message": "Pick up the visible flint beside you.",
+                  "visible_item": "flint on the ground beside Ash, visible and within reach",
+                  "expected_action": "COLLECT_VISIBLE_ITEM",
+              },
           )
-          input_tokens = tokenizer.encode(prompt)
-          params = og.GeneratorParams(model)
-          params.set_search_options(
-              batch_size=1,
-              max_length=len(input_tokens) + 192,
-              do_sample=False,
-          )
-          generator = og.Generator(model, params)
-          generator.append_tokens(input_tokens)
-          while not generator.is_done():
-              generator.generate_next_token()
-          generated_sequence = generator.get_sequence(0)
-          generated_tokens = generated_sequence[len(input_tokens):]
-          generated_text = tokenizer.decode(generated_tokens).strip()
-          print("SmolLM2 INT4 CPU smoke reply:", generated_text)
-          payload = parse_structured_output(generated_text)
-          if not is_valid_payload_schema(payload):
-              raise SystemExit("INT4 CPU generation did not produce a valid PAC language-turn object.")
-          print("ONNX Runtime GenAI CPU model load and structured generation succeeded.")
+
+          for case in smoke_cases:
+              user_prompt = (
+                  "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nLANGUAGE=English\n"
+                  "STYLE=Speak like a real tribe member.\n"
+                  f"VISIBLE_COLLECTIBLE_ITEM={case['visible_item']}\n"
+                  f"MESSAGE={case['message']}\n"
+                  f"{OUTPUT_CONTRACT}"
+              )
+              messages = [
+                  {"role": "system", "content": PERSONA},
+                  {"role": "user", "content": user_prompt},
+              ]
+              prompt = tokenizer.apply_chat_template(
+                  messages=json.dumps(messages),
+                  tools="",
+                  add_generation_prompt=True,
+                  template_str="",
+              )
+              input_tokens = tokenizer.encode(prompt)
+              params = og.GeneratorParams(model)
+              params.set_search_options(
+                  batch_size=1,
+                  max_length=len(input_tokens) + 192,
+                  do_sample=False,
+              )
+              generator = og.Generator(model, params)
+              generator.append_tokens(input_tokens)
+              while not generator.is_done():
+                  generator.generate_next_token()
+              generated_sequence = generator.get_sequence(0)
+              generated_tokens = generated_sequence[len(input_tokens):]
+              generated_text = tokenizer.decode(generated_tokens).strip()
+              print(f"SmolLM2 INT4 CPU smoke [{case['name']}]: {generated_text}")
+              payload = parse_structured_output(generated_text)
+              if payload is None or not is_valid_payload_schema(payload):
+                  raise SystemExit(
+                      f"INT4 CPU generation failed structured schema for {case['name']}."
+                  )
+              if payload["action"] != case["expected_action"]:
+                  raise SystemExit(
+                      f"INT4 CPU action mismatch for {case['name']}: "
+                      f"expected={case['expected_action']} actual={payload['action']}"
+                  )
+          print("ONNX Runtime GenAI CPU model load, structured generation and four action checks succeeded.")
           PY
       - name: Add model attribution, Apache license and extraction manifest
         working-directory: native-model
@@ -338,12 +381,12 @@ jobs:
           python -m pip install -r third_party/onnxruntime-genai/requirements-dev.txt
           Push-Location third_party/onnxruntime-genai
           try {
-            python build.py --build_java --config Release --skip_tests --skip_wheel --parallel
-            $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai-*.jar" |
+            python build.py --build_java --config Release --skip_tests --skip_wheel --parallel --skip_examples --cmake_extra_defines ENABLE_PYTHON=OFF ENABLE_TESTS=OFF
+            $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai*.jar" |
               Where-Object { $_.Name -notmatch "sources|javadoc" } |
               Select-Object -First 1
             if ($null -eq $genaiJar) {
-              $genaiJar = Get-ChildItem "build" -Recurse -Filter "onnxruntime-genai-*.jar" |
+              $genaiJar = Get-ChildItem "build" -Recurse -Filter "onnxruntime-genai*.jar" |
                 Where-Object { $_.FullName -notmatch "sources|javadoc" } |
                 Select-Object -First 1
             }
