@@ -344,7 +344,7 @@ jobs:
           python -m pip install -r third_party/onnxruntime-genai/requirements-dev.txt
           Push-Location third_party/onnxruntime-genai
           try {
-            python build.py --build_java --config Release --skip_tests --skip_wheel --parallel
+            python build.py --build_java --config Release --skip_tests --skip_wheel --parallel --skip_examples
             $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai*.jar" |
               Where-Object { $_.Name -notmatch "sources|javadoc" } |
               Select-Object -First 1
