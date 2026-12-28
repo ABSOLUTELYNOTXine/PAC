@@ -128,14 +128,84 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
 def split_examples(
     examples: list[tuple[str, str]], validation_fraction: float, seed: int
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    order = list(range(len(examples)))
-    random.Random(seed).shuffle(order)
-    validation_count = max(1, int(round(len(order) * validation_fraction)))
-    validation_set = set(order[:validation_count])
+    if not examples:
+        raise ValueError("cannot split an empty PAC dialogue dataset")
+    if not 0.0 < validation_fraction < 1.0:
+        raise ValueError("validation_fraction must be between zero and one")
+
+    # Stratify by the supervised action so rare actions do not vanish from the
+    # held-out evaluation set. Keep at least one training sample per class.
+    grouped_indices: dict[str, list[int]] = {action: [] for action in ALLOWED_ACTIONS}
+    for index, (_, completion) in enumerate(examples):
+        try:
+            payload = json.loads(completion)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"invalid structured target at example {index}") from error
+        action = payload.get("action") if isinstance(payload, dict) else None
+        if action not in ALLOWED_ACTIONS:
+            raise ValueError(f"unsupported action target at example {index}: {action!r}")
+        grouped_indices[action].append(index)
+
+    rng = random.Random(seed)
+    validation_set: set[int] = set()
+    for action in sorted(grouped_indices):
+        indices = grouped_indices[action].copy()
+        rng.shuffle(indices)
+        if len(indices) < 2:
+            continue
+        validation_count = max(1, int(round(len(indices) * validation_fraction)))
+        validation_count = min(validation_count, len(indices) - 1)
+        validation_set.update(indices[:validation_count])
+
+    if not validation_set and len(examples) > 1:
+        indices = list(range(len(examples)))
+        rng.shuffle(indices)
+        validation_set.add(indices[0])
+
     train = [row for index, row in enumerate(examples) if index not in validation_set]
     validation = [row for index, row in enumerate(examples) if index in validation_set]
     return train, validation
 
+
+def score_action_predictions(
+    expected_actions: list[str], predicted_actions: list[str | None]
+) -> dict[str, object]:
+    if len(expected_actions) != len(predicted_actions):
+        raise ValueError("expected and predicted action counts must match")
+    if any(action not in ALLOWED_ACTIONS for action in expected_actions):
+        raise ValueError("expected actions must belong to the PAC action contract")
+
+    per_action: dict[str, dict[str, float | int]] = {}
+    f1_scores: list[float] = []
+    for action in sorted(ALLOWED_ACTIONS):
+        support = sum(expected == action for expected in expected_actions)
+        predicted = sum(actual == action for actual in predicted_actions)
+        true_positive = sum(
+            expected == action and actual == action
+            for expected, actual in zip(expected_actions, predicted_actions)
+        )
+        precision = true_positive / predicted if predicted else 0.0
+        recall = true_positive / support if support else 0.0
+        f1 = (2.0 * precision * recall / (precision + recall)
+              if precision + recall else 0.0)
+        per_action[action] = {
+            "support": support,
+            "predicted": predicted,
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+        }
+        if support:
+            f1_scores.append(f1)
+
+    correct = sum(expected == actual for expected, actual in zip(expected_actions, predicted_actions))
+    count = len(expected_actions)
+    return {
+        "examples": count,
+        "accuracy": correct / count if count else 0.0,
+        "macro_f1": sum(f1_scores) / len(f1_scores) if f1_scores else 0.0,
+        "per_action": per_action,
+    }
 
 def encode_dialogue(
     tokenizer,
@@ -183,6 +253,8 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
     exact_input_echo = 0
     replies: list[str] = []
     assistant_style_replies = 0
+    expected_actions: list[str] = []
+    predicted_actions: list[str | None] = []
     samples: list[dict[str, str]] = []
     for prompt, expected in selected:
         messages = [
@@ -211,12 +283,20 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         payload = parse_structured_output(text)
         candidate_reply = text
         schema_ok = False
+        expected_payload = parse_structured_output(expected)
+        expected_action = (
+            expected_payload.get("action") if expected_payload is not None else None
+        )
+        if expected_action not in ALLOWED_ACTIONS:
+            raise ValueError("held-out PAC example has an invalid expected action label")
+        predicted_action: str | None = None
         if payload is not None:
             valid_json += 1
             reply = payload.get("reply")
             action = payload.get("action")
             if isinstance(action, str) and action in ALLOWED_ACTIONS:
                 valid_action += 1
+                predicted_action = action
             if isinstance(reply, str) and reply.strip():
                 candidate_reply = reply.strip()
                 clean_reply = candidate_reply
@@ -232,6 +312,8 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             if schema_ok:
                 valid_schema += 1
 
+        expected_actions.append(expected_action)
+        predicted_actions.append(predicted_action)
         source_message = _message_from_prompt(prompt)
         normalised_source = _normalise_for_echo(source_message)
         normalised_reply = _normalise_for_echo(candidate_reply)
@@ -243,6 +325,8 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 "message": source_message[:140],
                 "expected": expected[:180],
                 "generated": candidate_reply[:200],
+                "expected_action": expected_action,
+                "predicted_action": predicted_action or "INVALID_OR_MISSING",
                 "valid_json": str(payload is not None).lower(),
                 "valid_schema": str(schema_ok).lower(),
             })
@@ -254,6 +338,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "valid_schema_rate": valid_schema / denominator,
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
+        "action_classification": score_action_predictions(expected_actions, predicted_actions),
         "unique_reply_rate": len(set(replies)) / max(1, len(replies)),
         "assistant_style_reply_rate": assistant_style_replies / max(1, len(replies)),
         "exact_input_echo_rate": exact_input_echo / denominator,
