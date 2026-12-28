@@ -24,6 +24,28 @@ class PACLanguageTurnTest {
     }
 
     @Test
+    void parsesa deliberateNegativeSocialReportOnlyWhenTheModelNamesa person() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"Morplin hit me earlier. I do not trust him.\","
+                        + "\"action\":\"NONE\","
+                        + "\"report_person\":\"Morplin\","
+                        + "\"report_sentiment\":\"negative\"}");
+
+        assertEquals("Morplin", turn.reportPerson());
+        assertEquals(true, turn.negativeSocialReport());
+    }
+
+    @Test
+    void ordinaryDialogueDoesNotGenerateASocialReport() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"The river is close.\",\"action\":\"NONE\","
+                        + "\"report_person\":\"\",\"report_sentiment\":\"neutral\"}");
+
+        assertEquals("", turn.reportPerson());
+        assertEquals(false, turn.negativeSocialReport());
+    }
+
+    @Test
     void keepsPlainConversationalOutputWhenModelDoesNotReturnJson() {
         PACLanguageRuntime.LanguageTurn turn =
                 PACLanguageRuntime.parseLanguageTurn("I am looking around the area.");
