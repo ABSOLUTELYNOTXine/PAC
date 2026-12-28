@@ -70,7 +70,7 @@ class PACNativeLanguageModelTest {
         float[] logits = new float[PACNativeLanguageModel.VOCAB_SIZE];
         logits['e'] = 10.0F;
         logits['a'] = 9.7F;
-        byte[] history = "eeeee".getBytes(StandardCharsets.UTF_8);
+        byte[] history = "eeeeeeeeeeeeabc".getBytes(StandardCharsets.UTF_8);
 
         int selected = PACNativeLanguageModel.sampleToken(logits, history, history.length);
         assertEquals((int) 'e', selected);
