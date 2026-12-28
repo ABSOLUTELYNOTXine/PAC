@@ -49,7 +49,11 @@ def training_prompt(prompt: str) -> str:
     """Make training and held-out prompts carry the same output contract as the game runtime."""
     prefix = prompt.strip()
     if "VISIBLE_COLLECTIBLE_ITEM=" not in prefix:
-        prefix += "\nVISIBLE_COLLECTIBLE_ITEM=not reported in this example"
+        visible_item_line = "VISIBLE_COLLECTIBLE_ITEM=not reported in this example"
+        if "\nTASK=reply-json" in prefix:
+            prefix = prefix.replace("\nTASK=reply-json", f"\n{visible_item_line}\nTASK=reply-json", 1)
+        else:
+            prefix += f"\n{visible_item_line}"
     if "TASK=reply-json" in prefix:
         prefix = prefix.split("TASK=reply-json", 1)[0].rstrip()
     return f"{prefix}\n{OUTPUT_CONTRACT}"
