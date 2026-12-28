@@ -11,7 +11,7 @@ from pac_rpcm.smollm_finetune import (
     encode_dialogue, is_valid_payload_schema, load_examples,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
-    score_action_predictions, split_examples,
+    score_action_predictions, split_examples, weighted_causal_lm_batch_loss,
 )
 
 
@@ -249,6 +249,42 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertAlmostEqual(totals["FOLLOW_SPEAKER"], totals["STOP"])
         self.assertLess(weights["NONE"], weights["FOLLOW_SPEAKER"])
         self.assertLess(weights["FOLLOW_SPEAKER"], weights["STOP"])
+
+    def test_weighted_batched_causal_loss_matches_per_example_reference(self):
+        torch.manual_seed(19)
+        logits = torch.randn(2, 4, 7, dtype=torch.float32, requires_grad=True)
+        labels = torch.tensor([
+            [1, 2, 3, -100],
+            [1, 4, 2, 3],
+        ], dtype=torch.long)
+        weights = [0.25, 1.5]
+        accumulation = 4
+
+        weighted_loss, per_example = weighted_causal_lm_batch_loss(
+            logits, labels, weights, accumulation
+        )
+
+        first = torch.nn.functional.cross_entropy(
+            logits[0, :-1, :], labels[0, 1:], ignore_index=-100
+        )
+        second = torch.nn.functional.cross_entropy(
+            logits[1, :-1, :], labels[1, 1:], ignore_index=-100
+        )
+        expected = (first * weights[0] + second * weights[1]) / accumulation
+        torch.testing.assert_close(per_example, torch.stack((first, second)))
+        torch.testing.assert_close(weighted_loss, expected)
+
+        weighted_loss.backward()
+        self.assertIsNotNone(logits.grad)
+        self.assertTrue(torch.isfinite(logits.grad).all())
+
+    def test_weighted_batched_causal_loss_rejects_misaligned_inputs(self):
+        logits = torch.zeros(2, 3, 5)
+        labels = torch.full((2, 3), -100, dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "one PAC loss weight"):
+            weighted_causal_lm_batch_loss(logits, labels, [1.0], 2)
+        with self.assertRaisesRegex(ValueError, "gradient_accumulation"):
+            weighted_causal_lm_batch_loss(logits, labels, [1.0, 1.0], 0)
 
     def test_dialogue_group_weights_balance_actions_and_none_interaction_modes(self):
         def example(index, action, message, reply):
