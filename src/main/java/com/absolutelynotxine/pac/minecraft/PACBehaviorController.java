@@ -43,6 +43,7 @@ public final class PACBehaviorController {
     private static final int MAX_EXPLORE_TICKS = 220;
     private static final int MAX_SOCIAL_TICKS = 160;
     private static final int STUCK_TICKS = 60;
+    private static final int MAX_FOLLOW_TARGET_LOST_TICKS = 200;
     private static final double ITEM_PERCEPTION_RANGE = 10.0D;
     private static final double ITEM_PICKUP_DISTANCE_SQUARED = 2.25D;
     private static final int MAX_ITEM_APPROACH_TICKS = 140;
@@ -65,6 +66,7 @@ public final class PACBehaviorController {
     private int nextWaterSurveyTick;
     private boolean followingTribeLeader;
     private UUID followingSpeakerId;
+    private int followingSpeakerLostTicks;
     private boolean explicitlyStopped;
     private int actionStartedAt;
     private int nextDecisionTick;
@@ -180,6 +182,7 @@ public final class PACBehaviorController {
         }
         pendingSocialTargetId = target.getUUID();
         followingSpeakerId = null;
+        followingSpeakerLostTicks = 0;
         explicitlyStopped = false;
         followingTribeLeader = false;
         subject.getLookControl().setLookAt(target, 10.0F, 8.0F);
@@ -473,11 +476,13 @@ public final class PACBehaviorController {
                 followingTribeLeader = false;
                 explicitlyStopped = false;
                 followingSpeakerId = speakerId;
+                followingSpeakerLostTicks = 0;
                 pendingSocialTargetId = null;
             }
             case STOP -> {
                 interruptCurrentIntent(subject);
                 followingSpeakerId = null;
+                followingSpeakerLostTicks = 0;
                 followingTribeLeader = false;
                 pendingSocialTargetId = null;
                 explicitlyStopped = true;
@@ -485,6 +490,7 @@ public final class PACBehaviorController {
             case COLLECT_VISIBLE_ITEM -> {
                 ItemEntity item = currentlyVisibleItem(subject, level);
                 followingSpeakerId = null;
+                followingSpeakerLostTicks = 0;
                 explicitlyStopped = false;
                 if (item != null) {
                     interruptCurrentIntent(subject);
@@ -500,11 +506,18 @@ public final class PACBehaviorController {
         if (followingSpeakerId == null) return false;
         LivingEntity speaker = resolveFollowingSpeaker(subject, level, followingSpeakerId);
         if (speaker == null) {
-            // A tribe member may simply be outside the current loaded/perceived
-            // area. Keep the order briefly rather than inventing a remote route.
+            // A tribe member may briefly leave the loaded/perceived area. Keep
+            // the order for a bounded interval rather than creating a remote route.
+            boolean knownTribeMember =
+                    PACTribeData.get(level.getServer()).memberIndex(followingSpeakerId) >= 0;
+            if (!knownTribeMember || ++followingSpeakerLostTicks >= MAX_FOLLOW_TARGET_LOST_TICKS) {
+                followingSpeakerId = null;
+                followingSpeakerLostTicks = 0;
+            }
             subject.stopPlayerMovement();
             return true;
         }
+        followingSpeakerLostTicks = 0;
 
         subject.getLookControl().setLookAt(speaker, 9.0F, 7.0F);
         if (!PACPerspective.canPerceiveEntity(subject, speaker, 48.0D)) {
