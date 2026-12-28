@@ -91,6 +91,9 @@ def is_valid_payload_schema(payload: dict[str, object]) -> bool:
     sentiment = payload.get("report_sentiment")
     if not isinstance(reply, str) or not reply.strip():
         return False
+    # Reject common data-generation placeholders even though they are non-empty strings.
+    if reply.strip().casefold() in {"undefined", "null", "n/a", "tbd", "placeholder"}:
+        return False
     if not isinstance(action, str) or action not in ALLOWED_ACTIONS:
         return False
     if not isinstance(person, str) or not isinstance(sentiment, str) or sentiment not in {"neutral", "negative"}:
