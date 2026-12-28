@@ -15,6 +15,7 @@ from pac_rpcm.smollm_finetune import (
     accumulation_group_example_count, score_action_predictions, split_examples,
     weighted_causal_lm_batch_loss, action_value_token_mask, validate_action_token_coverage,
     _has_recent_conversation_context, _message_from_prompt,
+    GROUNDING_RULES, training_prompt,
 )
 
 
@@ -78,6 +79,25 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_cpu_training_uses_memory_bounded_sequence_and_micro_batches(self):
         self.assertEqual(MAX_SEQUENCE_LENGTH, 1024)
         self.assertEqual(CPU_MICRO_BATCH_SIZE, 1)
+
+    def test_training_prompt_distinguishes_plans_from_confirmed_world_objects(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "ACTIVITY=walking through a clearing\\n"
+            "PLAN=The tribe may choose a camp later\\n"
+            "VISIBLE_COLLECTIBLE_ITEM=none\\n"
+            "MESSAGE=Can we sit by the campfire?\\nTASK=reply-json\\nOUTPUT="
+        )
+
+        prepared = training_prompt(prompt)
+
+        self.assertIn("GROUNDING_RULES=", prepared)
+        self.assertIn("PLAN describes intentions, not proof", prepared)
+        self.assertIn("VISIBLE_COLLECTIBLE_ITEM=none means no pickup target", prepared)
+        self.assertIn("Never infer campfires", prepared)
+        self.assertLess(prepared.index("GROUNDING_RULES="), prepared.index("TASK=reply-json"))
+        self.assertIn("MESSAGE=Can we sit by the campfire?", prepared)
+        self.assertIn("ask where it is", GROUNDING_RULES)
 
     def test_prompt_tokens_are_context_only_and_reply_tokens_are_supervised(self):
         input_ids, labels = encode_dialogue(
