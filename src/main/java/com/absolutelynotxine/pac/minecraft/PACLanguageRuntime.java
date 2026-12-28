@@ -148,7 +148,7 @@ public final class PACLanguageRuntime {
             return new LanguageTurn(sanitizeGeneratedText(reply), action, reportPerson, negativeReport);
         } catch (RuntimeException malformed) {
             LOGGER.warn("PAC language output did not match the structured turn contract.", malformed);
-            return new LanguageTurn(cleaned, ActionIntent.NONE);
+            return new LanguageTurn(SILENCE, ActionIntent.NONE);
         }
     }
 
@@ -195,7 +195,7 @@ public final class PACLanguageRuntime {
         String completePrompt = prompt.system();
         if (!prompt.user().isBlank()) completePrompt += "\n" + prompt.user();
         String generated = PACNativeLanguageModel.getInstance().generate(
-                completePrompt, current.maxTokens());
+                completePrompt, current.maxOutputBytes());
         return sanitizeGeneratedText(generated);
     }
 
@@ -306,7 +306,7 @@ public final class PACLanguageRuntime {
     public static CompletableFuture<String> testConnection() {
         Prompt prompt = new Prompt(
                 "[PAC_DIALOGUE_V1]\nSUBJECT=PAC\nLANGUAGE=English\n"
-                        + "MESSAGE=Say one short greeting.\nTASK=reply-json\n",
+                        + "MESSAGE=Say one short greeting.\nTASK=reply-json\nOUTPUT=",
                 "");
         return submit(UUID.randomUUID(), prompt);
     }
@@ -333,7 +333,7 @@ public final class PACLanguageRuntime {
     public static String setLanguage(String requestedLanguage) {
         String language = normalizeLanguage(requestedLanguage);
         Settings current = settings();
-        Settings updated = new Settings(current.enabled(), current.maxTokens(), language);
+        Settings updated = new Settings(current.enabled(), current.maxOutputBytes(), language);
         saveSettings(updated);
         settings = updated;
         return statusLine();
@@ -385,11 +385,13 @@ public final class PACLanguageRuntime {
             JsonObject json = JsonParser.parseString(
                     Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
             boolean enabled = !json.has("enabled") || json.get("enabled").getAsBoolean();
-            int maxTokens = json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 384;
-            if (maxTokens < 64 || maxTokens > 512) maxTokens = 384;
+            int maxOutputBytes = json.has("maxOutputBytes")
+                    ? json.get("maxOutputBytes").getAsInt()
+                    : json.has("maxTokens") ? json.get("maxTokens").getAsInt() : 384;
+            if (maxOutputBytes < 64 || maxOutputBytes > 512) maxOutputBytes = 384;
             String language = json.has("language")
                     ? normalizeLanguageOrDefault(json.get("language").getAsString()) : "English";
-            return new Settings(enabled, maxTokens, language);
+            return new Settings(enabled, maxOutputBytes, language);
         } catch (Exception exception) {
             LOGGER.error("Could not read PAC language settings at {}: {}", path, exception.toString());
             return new Settings(false, 384, "English");
@@ -407,7 +409,7 @@ public final class PACLanguageRuntime {
     private record Prompt(String system, String user) {
     }
 
-    private record Settings(boolean enabled, int maxTokens, String language) {
+    private record Settings(boolean enabled, int maxOutputBytes, String language) {
     }
 
     private static final class DaemonFactory implements ThreadFactory {
