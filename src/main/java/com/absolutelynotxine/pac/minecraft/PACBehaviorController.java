@@ -949,7 +949,7 @@ public final class PACBehaviorController {
     }
 
     /** Describes only the currently selected intention, not a hidden route plan. */
-    public String describeCurrentAction(boolean ignored) {
+    public String describeCurrentAction() {
         return switch (intent) {
             case NONE -> "I do not have an active action right now. I am looking around at what is nearby.";
             case EXPLORE_VISIBLE_SURFACE -> "I am exploring a patch of ground that I can currently see.";
@@ -959,7 +959,7 @@ public final class PACBehaviorController {
     }
 
     /** Gives a coarse direction from the live visible target, never a remembered remote coordinate. */
-    public String describeCurrentDestination(PACSubjectEntity subject, boolean ignored) {
+    public String describeCurrentDestination(PACSubjectEntity subject) {
         return switch (intent) {
             case EXPLORE_VISIBLE_SURFACE ->
                     "I am heading toward a visible patch " + coarseTargetDirection(subject) + ".";
