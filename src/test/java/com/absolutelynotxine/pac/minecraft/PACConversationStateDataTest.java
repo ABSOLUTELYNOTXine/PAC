@@ -1,8 +1,9 @@
 package com.absolutelynotxine.pac.minecraft;
 
-import net.minecraft.nbt.CompoundTag;
 import com.absolutelynotxine.pac.communication.SpeechAct;
 import com.absolutelynotxine.pac.communication.SpeechMessage;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +38,28 @@ class PACConversationStateDataTest {
 
         assertEquals(original.snapshot(), restored.snapshot());
         assertTrue(restored.promptContext().contains("I haven't seen it."));
+    }
+
+    @Test
+    void schemaOneConversationHistoryMigratesWithoutLosingTurns() {
+        CompoundTag legacyRoot = new CompoundTag();
+        CompoundTag legacyState = new CompoundTag();
+        legacyState.putInt("schema", 1);
+        ListTag legacyTurns = new ListTag();
+        CompoundTag oldTurn = new CompoundTag();
+        oldTurn.putString("speaker", "Flint");
+        oldTurn.putString("text", "I saw a cave near the river.");
+        legacyTurns.add(oldTurn);
+        legacyState.put("turns", legacyTurns);
+        legacyRoot.put("pac_conversation_state", legacyState);
+
+        PACConversationStateData restored = new PACConversationStateData();
+        restored.load(legacyRoot);
+
+        assertEquals(1, restored.snapshot().size());
+        assertEquals("Flint", restored.snapshot().get(0).speaker());
+        assertEquals("I saw a cave near the river.", restored.snapshot().get(0).text());
+        assertNull(restored.snapshot().get(0).messageId());
     }
 
     @Test
