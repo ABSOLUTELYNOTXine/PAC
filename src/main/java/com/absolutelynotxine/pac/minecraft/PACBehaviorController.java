@@ -3,6 +3,7 @@ package com.absolutelynotxine.pac.minecraft;
 import com.absolutelynotxine.pac.core.PACCausalModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -22,6 +23,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -718,6 +720,19 @@ public final class PACBehaviorController {
                 destination.getX() + 0.5D, destination.getY(),
                 destination.getZ() + 0.5D, sprint
         );
+    }
+
+    /** Describes only the nearest item that passes the same visibility and capacity checks as collection. */
+    public String describeNearestVisibleCollectible(PACSubjectEntity subject, ServerLevel level) {
+        if (subject == null || level == null || subject.level() != level) return "none";
+        ItemEntity item = currentlyVisibleItem(subject, level);
+        if (item == null) return "none";
+        net.minecraft.world.item.ItemStack stack = item.getItem();
+        net.minecraft.resources.ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (itemId == null || stack.isEmpty()) return "none";
+        double distance = Math.sqrt(subject.distanceToSqr(item));
+        return itemId + " x" + stack.getCount()
+                + " (" + String.format(Locale.ROOT, "%.1f blocks away", distance) + ")";
     }
 
     private ItemEntity currentlyVisibleItem(PACSubjectEntity subject, ServerLevel level) {
