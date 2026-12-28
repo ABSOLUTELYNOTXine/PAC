@@ -145,6 +145,15 @@ public final class PACLanguageRuntime {
         public LanguageTurn(String reply, ActionIntent action) {
             this(reply, action, "", false);
         }
+
+        /** A silent reply suppresses speech without erasing the separately parsed action. */
+        public boolean shouldSpeak() {
+            return !reply.isBlank() && !reply.equalsIgnoreCase(SILENCE);
+        }
+
+        public boolean hasAction() {
+            return action != ActionIntent.NONE;
+        }
     }
 
     /** Generate a PAC-native conversational reply and a bounded action proposal. */
