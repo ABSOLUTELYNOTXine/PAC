@@ -711,6 +711,36 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertGreaterEqual(action_counts["FOLLOW_SPEAKER"], 40)
         self.assertGreaterEqual(action_counts["STOP"], 40)
         self.assertGreaterEqual(action_counts["COLLECT_VISIBLE_ITEM"], 40)
+
+        # STOP is a full movement hold, not a vague instruction to avoid one direction.
+        explicit_hold_markers = (
+            "stop", "wait", "hold", "pause", "stay", "stand", "keep still",
+            "don't move", "do not move", "no more walking", "don't follow",
+            "do not follow", "don't go anywhere", "keep this spot",
+        )
+        obsolete_ambiguous_stop_targets = {
+            "Stay back from the water for now.",
+            "Don't go into the trees yet.",
+            "Don't go into the water yet.",
+            "Stay back. Don't walk under that slope.",
+            "Stay behind that rock.",
+            "Wait beside the campfire.",
+            "Stop on the dry ground for now.",
+            "Stop before the ice.",
+            "Stop before that patch.",
+            "Stop at the edge of the path.",
+        }
+        for prompt, target in examples:
+            if json.loads(target)["action"] != "STOP":
+                continue
+            message = _message_from_prompt(prompt)
+            lowered = message.casefold()
+            with self.subTest(stop_message=message):
+                self.assertTrue(
+                    any(marker in lowered for marker in explicit_hold_markers),
+                    "STOP requires an explicit hold/wait instruction.",
+                )
+                self.assertNotIn(message, obsolete_ambiguous_stop_targets)
         concise_none_replies = sum(
             json.loads(target)["action"] == "NONE"
             and json.loads(target)["reply"].strip().casefold() != "[silence]"
