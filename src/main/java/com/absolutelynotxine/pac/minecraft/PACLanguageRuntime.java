@@ -93,14 +93,7 @@ public final class PACLanguageRuntime {
                     new IllegalArgumentException("Proactive language requires a valid nearby addressee."));
         }
         return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName))
-                .thenApply(PACLanguageRuntime::parseLanguageTurn)
-                .thenApply(turn -> {
-                    if (!SILENCE.equals(turn.reply()) && !turn.reply().isBlank()) {
-                        subject.conversationState().record(
-                                subject.getDisplayName().getString(), turn.reply());
-                    }
-                    return turn;
-                });
+                .thenApply(PACLanguageRuntime::parseLanguageTurn);
     }
 
     public enum ActionIntent {
@@ -138,16 +131,9 @@ public final class PACLanguageRuntime {
         // Capture prior dialogue first, then remember the new utterance before
         // asynchronous generation. This avoids feeding the same message twice.
         Prompt prompt = buildTurnPrompt(subject, heard);
-        subject.conversationState().record(heard.speakerName(), heard.content());
+        subject.conversationState().recordMessage(heard);
         return submit(subject.getUUID(), prompt)
-                .thenApply(PACLanguageRuntime::parseLanguageTurn)
-                .thenApply(turn -> {
-                    if (!turn.reply().isBlank() && !SILENCE.equals(turn.reply())) {
-                        subject.conversationState().record(
-                                subject.getDisplayName().getString(), turn.reply());
-                    }
-                    return turn;
-                });
+                .thenApply(PACLanguageRuntime::parseLanguageTurn);
     }
 
     static LanguageTurn parseLanguageTurn(String raw) {
