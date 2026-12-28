@@ -327,7 +327,6 @@ public final class PACSpeechNetwork {
                     // A language output is a proposal, not authority. The subject's
                     // motor controller validates it against current perception and contact.
                     subject.applyLanguageIntent(heard.speakerId(), turn.action());
-                    shareGroundedSocialReport(subject, heard.speakerId(), turn, level);
                     SpeechMessage response = SpeechMessage.create(
                             subjectId,
                             subject.getDisplayName().getString(),
@@ -336,7 +335,10 @@ public final class PACSpeechNetwork {
                             turn.reply(),
                             level.getGameTime()
                     );
-                    speak(level, subject, subject.mind(), response);
+                    int delivered = speak(level, subject, subject.mind(), response);
+                    if (delivered > 0) {
+                        shareGroundedSocialReport(subject, heard.speakerId(), turn, level);
+                    }
                 })
         );
     }
