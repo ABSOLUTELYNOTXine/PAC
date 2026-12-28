@@ -18,7 +18,7 @@ PAC has a separate language generator written in `pac_rpcm.language`. It is not 
 
 The initial architecture is a two-layer GRU byte language model with hidden size 128. Its tokenizer maps UTF-8 bytes directly to token IDs 0..255 and reserves three additional IDs for BOS, EOS and padding. It has no imported vocabulary, tokenizer files, pretrained weights or external inference service.
 
-The corpus at `datasets/language/seed_dialogues.jsonl` currently contains 50 original PAC tribe dialogue examples. They cover scouting, camp decisions, supplies, cooperation, uncertain observations, disagreements, apologies and bounded action proposals. This is a small seed dataset; it is not enough evidence of robust open-domain conversation.
+The corpus at `datasets/language/seed_dialogues.jsonl` currently contains 155 original PAC tribe dialogue examples. They cover scouting, camp decisions, supplies, cooperation, uncertain observations, disagreements, apologies and bounded action proposals. This is a small seed dataset; it is not enough evidence of robust open-domain conversation.
 
 Train it from random initialization:
 
@@ -41,7 +41,7 @@ PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
 
 The exporter checks ONNX graph validity and numerical parity with PyTorch across successive recurrent calls. The Forge loader validates PAC language metadata and tensor dimensions before generation. Copy `pac_language_step.onnx` into `config/pac/pac_language_step.onnx`, then use `/pac language load`.
 
-A successful training run proves only that optimization ran. A successful ONNX parity check proves only that inference matches the trained PyTorch graph. Dialogue quality, intent accuracy, relationship-sensitive responses, compositional instructions and Russian fluency still require held-out evaluation and live Minecraft testing. Do not call this seed model a finished conversational system.
+A successful training run proves only that optimization ran. A successful ONNX parity check proves only that inference matches the trained PyTorch graph. Dialogue quality, intent accuracy, relationship-sensitive responses, compositional instructions and multi-turn conversational quality still require held-out evaluation and live Minecraft testing. Do not call this seed model a finished conversational system.
 
 ## PAC Lab
 
