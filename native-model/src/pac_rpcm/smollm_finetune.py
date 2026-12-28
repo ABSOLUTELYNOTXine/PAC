@@ -39,6 +39,7 @@ OUTPUT=Return exactly one JSON object with exactly these four string keys:
 {"reply":"one or two short natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
 The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
 Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
+For proactive messages that begin with "Speak to", reply with exactly [SILENCE] when there is no useful information grounded in personal memory or current perception. For incoming messages, answer naturally instead of using [SILENCE].
 Use COLLECT_VISIBLE_ITEM only when VISIBLE_COLLECTIBLE_ITEM names an available visible item; otherwise use NONE.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Use report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
