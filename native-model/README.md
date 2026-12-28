@@ -14,7 +14,7 @@ This predictive subsystem is a research prototype. It does not prove subjective 
 
 ## Experimental PAC byte-GRU language research
 
-The `pac_rpcm.language` package contains an experimental two-layer byte-level GRU initialized and trained from scratch. It uses a PAC-authored reversible UTF-8 byte tokenizer with 259 token IDs, a reply-only supervision mask, a held-out dialogue split and a stateful ONNX exporter. The original PAC corpus is at `datasets/language/seed_dialogues.jsonl` and currently contains 309 situations.
+The `pac_rpcm.language` package contains an experimental two-layer byte-level GRU initialized and trained from scratch. It uses a PAC-authored reversible UTF-8 byte tokenizer with 259 token IDs, a reply-only supervision mask, a held-out dialogue split and a stateful ONNX exporter. The original PAC corpus is at `datasets/language/seed_dialogues.jsonl` and currently contains 349 situations.
 
 This model is retained as a PAC-owned research experiment. It is not the live Forge conversational backend because its generated responses did not meet the required dialogue-quality threshold during evaluation. A low validation loss or successful ONNX parity check is not proof that it can converse naturally.
 
@@ -40,7 +40,7 @@ The workflow fine-tunes the model, evaluates held-out conversations, exports the
 
 Each subject supplies its own private memories, relationships, beliefs, activity and recent dialogue turns. The last eight turns are saved in that subject's NBT. The base weights are a shared initial capability; individual conversation history and social knowledge remain isolated.
 
-The corpus contains 309 authored situations and remains action-imbalanced (187 NONE, 42 FOLLOW_SPEAKER, 40 STOP, 40 COLLECT_VISIBLE_ITEM). The held-out split is stratified for classes with at least two examples and reports exact action accuracy plus per-class precision, recall and F1 alongside output validity. The stratified holdout contains six examples per action-bearing class, so action metrics still have limited statistical support. This is a compact conversational prototype, not a claim of general reasoning or human-level language competence. Collection prompts now include the nearest currently visible, storable dropped item; the server revalidates it before moving. See [docs/LOCAL_SPEECH.md](../docs/LOCAL_SPEECH.md) and [docs/PAC_NATIVE_MODEL.md](../docs/PAC_NATIVE_MODEL.md).
+The corpus contains 349 authored situations and remains action-imbalanced (227 NONE, 42 FOLLOW_SPEAKER, 40 STOP, 40 COLLECT_VISIBLE_ITEM). The held-out split is stratified for classes with at least two examples and reports exact action accuracy plus per-class precision, recall and F1 alongside output validity. The stratified holdout contains 34 NONE examples and six examples per action-bearing class, so action metrics still have limited statistical support. The corpus also includes at least 35 short everyday peer replies (12 words or fewer) to discourage long assistant-like responses. This is a compact conversational prototype, not a claim of general reasoning or human-level language competence. Collection prompts now include the nearest currently visible, storable dropped item; the server revalidates it before moving. See [docs/LOCAL_SPEECH.md](../docs/LOCAL_SPEECH.md) and [docs/PAC_NATIVE_MODEL.md](../docs/PAC_NATIVE_MODEL.md).
 
 ## PAC Lab
 
