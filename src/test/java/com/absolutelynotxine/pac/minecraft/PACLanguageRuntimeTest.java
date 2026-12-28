@@ -19,10 +19,10 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
-    void normalizesMultilineOutputAndBoundsChatMessages() {
+    void normalizesMultilineOutputWithoutTruncatingStructuredPayloads() {
         assertEquals("Hello there. What are you building?",
                 PACLanguageRuntime.sanitizeGeneratedText("Hello there.\n\nWhat are you building?"));
-        assertEquals(512,
+        assertEquals(700,
                 PACLanguageRuntime.sanitizeGeneratedText("x".repeat(700)).length());
     }
 
@@ -53,6 +53,31 @@ class PACLanguageRuntimeTest {
                         + "\"report_person\":\"\",\"report_sentiment\":\"neutral\"}");
         assertEquals("I can come with you.", turn.reply());
         assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+    }
+
+    @Test
+    void structuredPayloadLongerThanSpeechLimitRetainsActionAndSocialReport() {
+        String reply = "x".repeat(440);
+        String person = "R".repeat(64);
+        String payload = "{\"reply\":\"" + reply
+                + "\",\"action\":\"FOLLOW_SPEAKER\",\"report_person\":\""
+                + person + "\",\"report_sentiment\":\"negative\"}";
+        assertTrue(payload.length() > 512);
+
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(payload);
+
+        assertEquals(reply, turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+        assertEquals(person, turn.reportPerson());
+        assertTrue(turn.negativeSocialReport());
+    }
+
+    @Test
+    void plainTextRepliesAreBoundedAfterParsing() {
+        PACLanguageRuntime.LanguageTurn turn =
+                PACLanguageRuntime.parseLanguageTurn("x".repeat(700));
+
+        assertEquals(512, turn.reply().length());
     }
 
     @Test
