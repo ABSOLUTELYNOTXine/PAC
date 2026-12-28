@@ -134,6 +134,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         brainAction.beginTick(this);
         moveAuditoryListener(serverLevel);
         mind.advance(0.05D, serverLevel.getGameTime());
+        if (tickCount % 20 == 0) inventory.equipAvailableDefensiveGear();
         PACSpeechNetwork.drainInbox(this, mind);
 
         if (tickCount % 10 == 0) {
