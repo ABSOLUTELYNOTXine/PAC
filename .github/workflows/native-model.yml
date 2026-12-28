@@ -237,9 +237,7 @@ jobs:
           while not generator.is_done():
               generator.generate_next_token()
               generated_tokens.extend(generator.get_next_tokens())
-          generated_text = tokenizer.decode(
-              generated_tokens, skip_special_tokens=True
-          ).strip()
+          generated_text = tokenizer.decode(generated_tokens).strip()
           print("SmolLM2 INT4 CPU smoke reply:", generated_text)
           payload = parse_structured_output(generated_text)
           if not is_valid_payload_schema(payload):
