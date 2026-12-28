@@ -115,5 +115,47 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIsNone(parse_structured_output('["reply","action"]'))
 
 
+    def test_dataset_rejects_duplicate_training_prompts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "duplicates.jsonl"
+            row = {
+                "prompt": "[PAC_DIALOGUE_V1]\nMESSAGE=Where is camp?\nTASK=reply-json\nOUTPUT=",
+                "completion": json.dumps({
+                    "reply": "Camp is near the water.",
+                    "action": "NONE",
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                }),
+            }
+            rows = [row] + [
+                {
+                    **row,
+                    "prompt": (
+                        f"[PAC_DIALOGUE_V1]\nSUBJECT=Subject{index}\n"
+                        "MESSAGE=Where is camp?\nTASK=reply-json\nOUTPUT="
+                    ),
+                }
+                for index in range(1, 40)
+            ]
+            rows[-1] = row
+            path.write_text(
+                "".join(json.dumps(item) + "\n" for item in rows),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate dialogue prompt"):
+                load_examples(path)
+
+    def test_committed_corpus_has_unique_dialogues_and_all_supported_actions(self):
+        corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
+        examples = load_examples(corpus)
+        self.assertGreaterEqual(len(examples), 190)
+        self.assertEqual(len({prompt for prompt, _ in examples}), len(examples))
+        actions = {json.loads(target)["action"] for _, target in examples}
+        self.assertEqual(
+            actions,
+            {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
