@@ -19,7 +19,7 @@ class PACLanguageArchitectureTests(unittest.TestCase):
     def test_committed_seed_corpus_contains_distinct_original_turns(self) -> None:
         corpus = Path(__file__).parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = __import__("pac_rpcm.language_training", fromlist=["load_examples"]).load_examples(corpus)
-        self.assertEqual(len(examples), 50)
+        self.assertGreaterEqual(len(examples), 150)
         prompts = [prompt for prompt, _ in examples]
         self.assertEqual(len(prompts), len(set(prompts)))
         self.assertTrue(all("TASK=reply-json" in prompt and "MESSAGE=" in prompt for prompt in prompts))
@@ -46,6 +46,16 @@ class PACLanguageArchitectureTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(output.logits).all())
         self.assertFalse(torch.equal(model.embedding.weight, torch.zeros_like(model.embedding.weight)))
 
+    def test_training_loss_masks_the_prompt_and_targets_only_the_reply(self) -> None:
+        from pac_rpcm.language_training import LanguageWindowDataset, encode_examples
+
+        sequences = encode_examples([("ABC", "xyz")])
+        dataset = LanguageWindowDataset(sequences, sequence_length=32)
+        source, target = dataset[0]
+        self.assertEqual(source[:4].tolist(), [BOS_TOKEN, ord("A"), ord("B"), ord("C")])
+        self.assertEqual(target[:3].tolist(), [PAD_TOKEN, PAD_TOKEN, PAD_TOKEN])
+        self.assertEqual(target[3].item(), ord("x"))
+        self.assertEqual(target[6].item(), EOS_TOKEN)
     def test_invalid_token_shapes_and_state_dimensions_are_rejected(self) -> None:
         model = PACLanguageModel(PACLanguageConfig(hidden_size=32, layers=1))
         with self.assertRaises(ValueError):
@@ -87,6 +97,10 @@ class PACLanguageArchitectureTests(unittest.TestCase):
 
             self.assertTrue(checkpoint.is_file())
             self.assertEqual(result["model_family"], "PACLanguageModel")
+            self.assertIn("valid_json_rate", payload["validation"])
+            self.assertIn("nonempty_reply_rate", payload["validation"])
+            self.assertGreaterEqual(payload["validation"]["valid_json_rate"], 0.0)
+            self.assertLessEqual(payload["validation"]["valid_json_rate"], 1.0)
             self.assertFalse(payload["pretrained_weights"])
             self.assertEqual(payload["initialization"], "random")
             self.assertEqual(payload["training"]["examples"], 10)
