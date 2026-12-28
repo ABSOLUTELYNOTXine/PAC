@@ -155,7 +155,7 @@ public final class PACLanguageRuntime {
 
     private static LanguageTurn recoverPartialReply(String generated) {
         Matcher matcher = Pattern.compile(
-                "\\\"reply\\\"\\s*:\\s*\\\"((?:\\\\\\\\.|[^\\\"\\\\\\\\])*)\\\"")
+                "\"reply\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
                 .matcher(generated);
         if (!matcher.find()) return new LanguageTurn(SILENCE, ActionIntent.NONE);
         try {
