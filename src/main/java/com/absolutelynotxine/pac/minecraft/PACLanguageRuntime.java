@@ -123,9 +123,8 @@ public final class PACLanguageRuntime {
         String cleaned = sanitizeGeneratedText(raw);
         int firstBrace = cleaned.indexOf('{');
         int lastBrace = cleaned.lastIndexOf('}');
-        if (firstBrace < 0 || lastBrace <= firstBrace) {
-            return new LanguageTurn(cleaned, ActionIntent.NONE);
-        }
+        if (firstBrace < 0) return new LanguageTurn(cleaned, ActionIntent.NONE);
+        if (lastBrace <= firstBrace) return recoverPartialReply(cleaned);
         try {
             JsonObject object = JsonParser.parseString(
                     cleaned.substring(firstBrace, lastBrace + 1)).getAsJsonObject();
@@ -149,21 +148,21 @@ public final class PACLanguageRuntime {
                     && !reportPerson.isBlank();
             return new LanguageTurn(sanitizeGeneratedText(reply), action, reportPerson, negativeReport);
         } catch (RuntimeException malformed) {
-            // A token budget may end after a complete reply string but before
-            // the final JSON brace. Preserve the utterance, never the raw JSON.
-            Matcher partialReply = Pattern.compile(
-                    "\\\"reply\\\"\\s*:\\s*\\\"((?:\\\\\\\\.|[^\\\"\\\\\\\\])*)\\\""
-            ).matcher(cleaned);
-            if (partialReply.find()) {
-                try {
-                    String reply = JsonParser.parseString(
-                            "\\\"" + partialReply.group(1) + "\\\"").getAsString();
-                    return new LanguageTurn(sanitizeGeneratedText(reply), ActionIntent.NONE);
-                } catch (RuntimeException ignored) {
-                    // A malformed escape must not leak structured syntax into chat.
-                }
-            }
             LOGGER.warn("PAC language output did not match the structured turn contract.", malformed);
+            return recoverPartialReply(cleaned);
+        }
+    }
+
+    private static LanguageTurn recoverPartialReply(String generated) {
+        Matcher matcher = Pattern.compile(
+                "\\\"reply\\\"\\s*:\\s*\\\"((?:\\\\\\\\.|[^\\\"\\\\\\\\])*)\\\"")
+                .matcher(generated);
+        if (!matcher.find()) return new LanguageTurn(SILENCE, ActionIntent.NONE);
+        try {
+            String quoted = "\"" + matcher.group(1) + "\"";
+            String reply = JsonParser.parseString(quoted).getAsString();
+            return new LanguageTurn(sanitizeGeneratedText(reply), ActionIntent.NONE);
+        } catch (RuntimeException malformedEscape) {
             return new LanguageTurn(SILENCE, ActionIntent.NONE);
         }
     }
