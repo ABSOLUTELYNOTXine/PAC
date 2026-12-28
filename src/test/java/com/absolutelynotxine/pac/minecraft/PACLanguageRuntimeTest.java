@@ -121,11 +121,14 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
-    void outputContractPlacesTheActionBeforeFreeFormReply() {
+    void outputContractDescribesTheActionBeforeFreeFormReplyWithoutAnExamplePayload() {
         String prompt = PACLanguageRuntime.initiativeOutputContract();
 
-        assertTrue(prompt.indexOf("\"action\":") < prompt.indexOf("\"reply\":"));
-        assertTrue(prompt.contains("Choose the action first"));
+        assertTrue(prompt.startsWith("TASK=reply-json"));
+        assertTrue(prompt.contains("For peer-to-peer initiative, the action field must always be NONE."));
+        assertTrue(prompt.contains("The reply field must always be one plain JSON string."));
+        assertFalse(prompt.contains("\\"action\\":"));
+        assertFalse(prompt.contains("\\"reply\\":"));
     }
 
     @Test
