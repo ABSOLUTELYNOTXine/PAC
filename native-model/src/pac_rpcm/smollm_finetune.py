@@ -18,6 +18,10 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 BASE_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 MAX_SEQUENCE_LENGTH = 1536
 MAX_NEW_TOKENS = 128
+GENERATION_TEMPERATURE = 0.74
+GENERATION_TOP_P = 0.90
+GENERATION_TOP_K = 32
+GENERATION_REPETITION_PENALTY = 1.08
 PERSONA = """You are a real individual member of a small prehistoric tribe.
 Speak like a person talking to another person, not like an AI assistant,
 customer-support agent, narrator or lecturer. Use ordinary spoken English,
@@ -380,6 +384,7 @@ def encode_dialogue(
 
 def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str, object]:
     model.eval()
+    torch.manual_seed(73)
     selected = examples if limit <= 0 else examples[: min(limit, len(examples))]
     valid_json = 0
     valid_schema = 0
@@ -429,8 +434,11 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 input_ids=input_tensor,
                 attention_mask=attention,
                 max_new_tokens=MAX_NEW_TOKENS,
-                do_sample=False,
-                repetition_penalty=1.08,
+                do_sample=True,
+                temperature=GENERATION_TEMPERATURE,
+                top_p=GENERATION_TOP_P,
+                top_k=GENERATION_TOP_K,
+                repetition_penalty=GENERATION_REPETITION_PENALTY,
                 use_cache=True,
                 pad_token_id=tokenizer.pad_token_id,
                 eos_token_id=tokenizer.eos_token_id,
