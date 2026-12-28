@@ -82,11 +82,11 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_training_prompt_distinguishes_plans_from_confirmed_world_objects(self):
         prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "ACTIVITY=walking through a clearing\\n"
-            "PLAN=The tribe may choose a camp later\\n"
-            "VISIBLE_COLLECTIBLE_ITEM=none\\n"
-            "MESSAGE=Can we sit by the campfire?\\nTASK=reply-json\\nOUTPUT="
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "ACTIVITY=walking through a clearing\n"
+            "PLAN=The tribe may choose a camp later\n"
+            "VISIBLE_COLLECTIBLE_ITEM=none\n"
+            "MESSAGE=Can we sit by the campfire?\nTASK=reply-json\nOUTPUT="
         )
 
         prepared = training_prompt(prompt)
