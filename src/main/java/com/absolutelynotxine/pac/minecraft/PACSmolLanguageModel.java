@@ -229,9 +229,9 @@ public final class PACSmolLanguageModel {
     static String cleanGeneratedText(String generated) {
         if (generated == null) return "[SILENCE]";
         String value = generated
-                .replaceAll("(?s)<\|im_end\|>.*$", "")
-                .replaceAll("(?s)<\|endoftext\|>.*$", "")
-                .replaceAll("(?s)<\|im_start\|>.*$", "")
+                .replaceAll("(?s)<\\|im_end\\|>.*$", "")
+                .replaceAll("(?s)<\\|endoftext\\|>.*$", "")
+                .replaceAll("(?s)<\\|im_start\\|>.*$", "")
                 .replaceAll("[\\r\\n]+", " ")
                 .replaceAll("\\s{2,}", " ")
                 .strip();
