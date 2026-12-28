@@ -26,6 +26,22 @@ class PACSurfaceMemoryKeyTest {
     }
 
     @Test
+    void legacySurfaceEntriesUseTheDimensionWhereTheSubjectLoads() {
+        assertEquals("minecraft:the_nether",
+                PACSubjectEntity.resolveSavedSurfaceDimension(null, "minecraft:the_nether"));
+        assertEquals("minecraft:the_nether",
+                PACSubjectEntity.resolveSavedSurfaceDimension("", "minecraft:the_nether"));
+        assertEquals("minecraft:the_end",
+                PACSubjectEntity.resolveSavedSurfaceDimension("minecraft:the_end", "minecraft:the_nether"));
+    }
+
+    @Test
+    void savedSurfaceDimensionRequiresAValidCurrentDimensionForMigration() {
+        assertThrows(IllegalArgumentException.class,
+                () -> PACSubjectEntity.resolveSavedSurfaceDimension(null, " "));
+    }
+
+    @Test
     void surfaceMemoryKeyRejectsMissingDimensionIdentity() {
         assertThrows(IllegalArgumentException.class,
                 () -> PACSubjectEntity.surfaceMemoryKey(null, 1L));
