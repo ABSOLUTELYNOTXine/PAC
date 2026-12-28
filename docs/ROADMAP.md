@@ -101,13 +101,13 @@
 - [x] Keep locomotion, social approach and idle attention under one revisable intent controller
 - [x] Prevent peer-initiative gaze changes while a direct player conversation is pending or generating
 - [x] Preserve player messages for bounded retry after local language transport failures
-- [x] Add an explicit local-model connectivity probe command
-- [ ] Validate local model transport and generated responses in a live Forge session
+- [x] Add native PAC language-model load and inference diagnostic commands command
+- [ ] Evaluate PAC-native dialogue quality, intent accuracy, latency and Russian output in a live Forge session
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
 - [ ] Broaden from bounded command intents to grounded, compositional and multi-step natural-language instructions
-- [x] Replace fixed phrase-template replies with a local open-domain language model conditioned on individual memories and relationships
+- [x] Add PAC-owned byte tokenizer, recurrent language architecture, original seed corpus, from-scratch trainer and ONNX inference export; open-domain conversation quality remains unverified
 - [x] Add configurable English/Russian subject dialogue language while keeping UI and entity labels English
-- [ ] Learn language grounded in each subject's own perceptions and experiences rather than relying only on the shared pretrained local model
+- [ ] Expand original training corpus and ground language in each subject's own perceived experiences rather than relying only on the shared initial PAC weights
 - [ ] Replace hand-authored intention scoring with PACBrain-informed candidate-action evaluation
 - [ ] Broaden action experiments beyond movement progress, add repeated trials and held-out causal evaluation
 - [ ] Validate movement, group cohesion, language replies and language-to-action behavior in a live Minecraft session
@@ -173,8 +173,8 @@
 - [ ] Develop compositional, memory-grounded multi-turn conversations
 - [ ] Represent other subjects and players through persistent, changing models
 - [ ] Learn social expectations from witnessed interactions and their outcomes
-- [ ] PAC-native language encoder and decoder
-- [ ] Ground words and references in personally perceived experiences
+- [x] PAC-native UTF-8 byte tokenizer and recurrent text decoder with from-scratch training and ONNX export
+- [ ] Evaluate and improve grounding of words and references in personally perceived experiences
 - [ ] Demonstration-based and communication-based knowledge transfer
 - [ ] No shared private memory or hive-mind synchronisation
 
