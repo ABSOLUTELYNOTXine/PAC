@@ -238,6 +238,12 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertGreaterEqual(action_counts["FOLLOW_SPEAKER"], 40)
         self.assertGreaterEqual(action_counts["STOP"], 40)
         self.assertGreaterEqual(action_counts["COLLECT_VISIBLE_ITEM"], 40)
+        concise_none_replies = sum(
+            json.loads(target)["action"] == "NONE"
+            and len(json.loads(target)["reply"].split()) <= 12
+            for _, target in examples
+        )
+        self.assertGreaterEqual(concise_none_replies, 35)
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
                 self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
