@@ -8,6 +8,7 @@ group = 'com.absolutelynotxine.pac'
 version = '0.1.0'
 base { archivesName = 'pac' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+def genaiJar = file('libs/onnxruntime-genai-0.20.0.jar')
 minecraft {
     mappings channel: 'official', version: '1.20.1'
     copyIdeResources = true
@@ -32,16 +33,26 @@ dependencies {
     // ONNX Runtime is used only by the optional, explicitly loaded PACBrain service.
     // minecraftLibrary supplies compile-time classes for ForgeGradle 6.
     // Jar-in-Jar makes the CPU runtime and its native libraries available in a clean client.
-    minecraftLibrary 'com.microsoft.onnxruntime:onnxruntime:1.32.0'
+    minecraftLibrary 'com.microsoft.onnxruntime:onnxruntime:1.26.0'
     jarJar(runtimeOnly('com.microsoft.onnxruntime:onnxruntime:1.32.0')) {
-        jarJar.ranged(it, '[1.32.0,1.33.0)')
+        jarJar.ranged(it, '[1.26.0,1.27.0)')
     }
+
+    // GenAI Java API + native resources are flattened into the final Forge JAR by the jar task.
+    // CI builds this pinned binding against ONNX Runtime 1.26.0.
+    compileOnly files(genaiJar)
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.named('test', Test).configure { useJUnitPlatform() }
 tasks.named('jar', Jar).configure {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    if (genaiJar.exists()) {
+        from({ zipTree(genaiJar) }) {
+            exclude 'META-INF/MANIFEST.MF', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+        }
+    }
     manifest {
         attributes([
             'Specification-Title': 'PAC',
