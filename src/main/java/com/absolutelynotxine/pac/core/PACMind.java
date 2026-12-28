@@ -222,6 +222,24 @@ public final class PACMind {
         ));
     }
 
+    /**
+     * Returns the confidence carried by the latest second-hand report about a named person.
+     * The value is personal evidence for this subject, not a shared tribe-wide score.
+     */
+    public synchronized double latestSocialReportReliability(String reportedName) {
+        if (reportedName == null || reportedName.isBlank()) return 0.0D;
+        String concept = "social_report_about:" + reportedName.strip();
+        List<Experience> episodes = memory.snapshot();
+        for (int index = episodes.size() - 1; index >= 0; index--) {
+            Experience episode = episodes.get(index);
+            if (episode.kind() == Experience.Kind.REFLECTION
+                    && episode.concept().equals(concept)) {
+                return clamp(episode.evidence("report_reliability", 0.55D), 0.0D, 1.0D);
+            }
+        }
+        return 0.0D;
+    }
+
     /** Predicts the result of an action in a context previously experienced by this subject. */
     public synchronized PACCausalModel.Prediction predictActionOutcome(String action, String context) {
         return causalModel.predict(action, context);
