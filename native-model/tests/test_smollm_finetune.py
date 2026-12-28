@@ -130,6 +130,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         prompt = loaded[0][0]
         self.assertIn("FOLLOW_SPEAKER", prompt)
         self.assertIn("COLLECT_VISIBLE_ITEM", prompt)
+        self.assertIn("VISIBLE_COLLECTIBLE_ITEM=not reported in this example", prompt)
         self.assertIn("report_person", prompt)
         self.assertEqual(prompt.count("TASK=reply-json"), 1)
 
@@ -199,6 +200,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
             actions,
             {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
         )
+        for prompt, target in examples:
+            if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
+                self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
+                self.assertNotIn("VISIBLE_COLLECTIBLE_ITEM=none", prompt)
 
 
 if __name__ == "__main__":
