@@ -1,0 +1,12 @@
+.gradle/
+build/
+run/
+out/
+.idea/
+*.iml
+.DS_Store
+__pycache__/
+*.py[cod]
+native-model/artifacts/
+native-model/data/
+native-model/resume/
