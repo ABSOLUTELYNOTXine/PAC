@@ -67,6 +67,9 @@ jobs:
           python -m pip install numpy
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install onnx onnxscript onnxruntime
+      - name: Install compact model fine-tuning dependencies
+        run: |
+          python -m pip install --upgrade transformers==4.49.0 peft==0.14.0 accelerate==1.2.1 safetensors
       - name: Run PACBrain, PAC Lab and PAC language tests
         working-directory: native-model
         run: PYTHONPATH=src python -m unittest discover -s tests -v
@@ -132,14 +135,23 @@ jobs:
             --checkpoint artifacts/pac_language_checkpoint.pt \
             --output artifacts/pac_language_step.onnx \
             --manifest artifacts/pac_language_step.json
-      - name: Install ONNX Runtime GenAI model builder
+      - name: Install compact model fine-tuning and ONNX Runtime GenAI tools
         run: |
-          python -m pip install --upgrade onnxruntime-genai==0.20.0 transformers accelerate
-      - name: Export compact SmolLM2-135M-Instruct as INT4 CPU GenAI model
+          python -m pip install --upgrade onnxruntime-genai==0.20.0 transformers==4.49.0 peft==0.14.0 accelerate==1.2.1 safetensors
+      - name: Fine-tune SmolLM2-135M-Instruct on original PAC tribe conversations
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.smollm_finetune \
+            --dataset datasets/language/seed_dialogues.jsonl \
+            --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
+            --output artifacts/smollm2-135m-pac-finetuned \
+            --epochs 2 --max-sequence-length 1536 \
+            --gradient-accumulation 8 --learning-rate 0.00008
+      - name: Export PAC fine-tuned SmolLM2 as INT4 CPU GenAI model
         working-directory: native-model
         run: |
           python -m onnxruntime_genai.models.builder \
-            --model_name HuggingFaceTB/SmolLM2-135M-Instruct \
+            --input artifacts/smollm2-135m-pac-finetuned \
             --execution_provider cpu \
             --precision int4 \
             --output artifacts/smollm2-135m-instruct-int4-cpu
@@ -150,13 +162,15 @@ jobs:
           MODEL_DIR="artifacts/smollm2-135m-instruct-int4-cpu"
           test -f "$MODEL_DIR/genai_config.json"
           test -f "$MODEL_DIR/model.onnx"
+          cp artifacts/smollm2-135m-pac-finetuned/pac-finetune-report.json "$MODEL_DIR/pac-finetune-report.json"
           cat > "$MODEL_DIR/MODEL_INFO.txt" <<'EOF'
           PAC compact dialogue model bundle
           Base model: HuggingFaceTB/SmolLM2-135M-Instruct
           Source: https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct
-          License: Apache License 2.0
+          License: Apache License 2.0 (see LICENSE-APACHE-2.0.txt)
           Model architecture and base weights belong to Hugging Face TB and contributors.
-          This PAC distribution is a CPU INT4 ONNX Runtime GenAI export.
+          PAC applies a local LoRA supervised fine-tune on original PAC tribe dialogue examples.
+          PAC distribution: CPU INT4 ONNX Runtime GenAI model directory.
           PAC uses this model locally with per-subject memories, relationships and conversation state.
           No external inference server is required.
           EOF
