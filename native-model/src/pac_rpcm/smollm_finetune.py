@@ -207,6 +207,60 @@ def action_class_loss_weights(
         for action, count in counts.items()
     }
 
+def dialogue_training_group_key(prompt: str, completion: str) -> str:
+    try:
+        payload = json.loads(completion)
+    except json.JSONDecodeError as error:
+        raise ValueError("invalid structured target for dialogue loss weighting") from error
+    action = payload.get("action") if isinstance(payload, dict) else None
+    if action not in ALLOWED_ACTIONS:
+        raise ValueError(f"unsupported action target for dialogue loss weighting: {action!r}")
+
+    message = _message_from_prompt(prompt)
+    if message.startswith("Speak to "):
+        reply = payload.get("reply") if isinstance(payload, dict) else ""
+        mode = (
+            "initiative_silence"
+            if isinstance(reply, str) and reply.strip().casefold() == "[silence]"
+            else "initiative_speech"
+        )
+    else:
+        mode = "incoming"
+    return f"{action}:{mode}"
+
+
+def dialogue_training_group_loss_weights(
+    examples: list[tuple[str, str]]
+) -> dict[str, float]:
+    """Keep action classes balanced and split NONE weight across its dialogue modes."""
+    if not examples:
+        raise ValueError("cannot weight an empty PAC dialogue dataset")
+
+    action_weights = action_class_loss_weights(examples)
+    action_counts: dict[str, int] = {}
+    group_counts: dict[str, int] = {}
+    for prompt, completion in examples:
+        payload = json.loads(completion)
+        action = payload["action"]
+        group = dialogue_training_group_key(prompt, completion)
+        action_counts[action] = action_counts.get(action, 0) + 1
+        group_counts[group] = group_counts.get(group, 0) + 1
+
+    groups_per_action: dict[str, int] = {}
+    for group in group_counts:
+        action = group.split(":", 1)[0]
+        groups_per_action[action] = groups_per_action.get(action, 0) + 1
+
+    # Preserve the equal total contribution of each action class, then split
+    # that class's contribution evenly across its represented dialogue modes.
+    return {
+        group: action_weights[group.split(":", 1)[0]]
+        * action_counts[group.split(":", 1)[0]]
+        / (groups_per_action[group.split(":", 1)[0]] * count)
+        for group, count in group_counts.items()
+    }
+
+
 def score_action_predictions(
     expected_actions: list[str], predicted_actions: list[str | None]
 ) -> dict[str, object]:
@@ -485,10 +539,11 @@ def train(
     model.train()
 
     class_loss_weights = action_class_loss_weights(train_examples)
+    dialogue_group_loss_weights = dialogue_training_group_loss_weights(train_examples)
     encoded_train = [
         (
             *encode_dialogue(tokenizer, prompt, completion, max_sequence_length),
-            class_loss_weights[json.loads(completion)["action"]],
+            dialogue_group_loss_weights[dialogue_training_group_key(prompt, completion)],
         )
         for prompt, completion in train_examples
     ]
@@ -561,6 +616,11 @@ def train(
         "training_examples": len(train_examples),
         "validation_examples": len(validation_examples),
         "action_class_loss_weights": class_loss_weights,
+        "dialogue_group_loss_weights": dialogue_group_loss_weights,
+        "training_loss_weighting": (
+            "equal total contribution per action class; split NONE equally across "
+            "incoming, proactive speech and proactive silence"
+        ),
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "training_history": history,
