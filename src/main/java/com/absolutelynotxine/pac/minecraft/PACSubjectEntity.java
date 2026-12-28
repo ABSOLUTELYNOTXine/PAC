@@ -22,7 +22,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -83,9 +82,8 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
-        // One cognitive controller arbitrates intentions and owns locomotion/look.
-        // FloatGoal remains as a physical water-survival reflex.
-        goalSelector.addGoal(0, new FloatGoal(this));
+        // PACBehaviorController owns locomotion, including three-dimensional
+        // swimming. No second goal is allowed to fight the motor controller.
     }
 
     @Override
@@ -666,6 +664,15 @@ public final class PACSubjectEntity extends PathfinderMob {
         setSpeed(0.0F);
         getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0D);
         brainAction.recordStop();
+    }
+
+    /** Records the horizontal component of the smoothed swim motor output. */
+    void recordSwimMotor(Vec3 velocity) {
+        if (velocity == null) {
+            brainAction.recordStop();
+            return;
+        }
+        brainAction.recordMoveTarget(velocity.x, velocity.z, false);
     }
 
     /** Snapshot of the last motor command actually issued by the Java controller. */
