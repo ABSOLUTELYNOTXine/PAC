@@ -148,7 +148,7 @@ def greedy_generate(
 ) -> str:
     """Deterministic held-out generation used only for evaluation."""
     encoded = [BOS_TOKEN] + PACByteTokenizer.encode(prompt)
-    encoded = encoded[-1024:]
+    encoded = encoded[-1536:]
     context = torch.tensor([encoded], dtype=torch.long, device=device)
     logits, state = model.prime(context)
     generated: list[int] = []
