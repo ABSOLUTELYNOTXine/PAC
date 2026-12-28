@@ -106,7 +106,10 @@ public final class PACLanguageRuntime {
     public record LanguageTurn(
             String reply, ActionIntent action, String reportPerson, boolean negativeSocialReport) {
         public LanguageTurn {
-            reply = reply == null ? "" : reply;
+            reply = sanitizeGeneratedText(reply);
+            if (reply.length() > MAX_REPLY_CHARS) {
+                reply = reply.substring(0, MAX_REPLY_CHARS).stripTrailing();
+            }
             action = action == null ? ActionIntent.NONE : action;
             reportPerson = reportPerson == null ? "" : reportPerson.strip();
             if (reportPerson.length() > 64) reportPerson = reportPerson.substring(0, 64);
@@ -262,9 +265,9 @@ public final class PACLanguageRuntime {
             return SILENCE;
         }
         cleaned = cleaned.replaceAll("[\\r\\n]+", " ").replaceAll("\\s{2,}", " ").strip();
-        if (cleaned.length() > MAX_REPLY_CHARS) {
-            cleaned = cleaned.substring(0, MAX_REPLY_CHARS).stripTrailing();
-        }
+        // Do not cap the raw model payload here: structured JSON can exceed
+        // the speech limit while its extracted reply is still perfectly valid.
+        // The LanguageTurn constructor caps only the user-visible reply.
         return cleaned;
     }
 
