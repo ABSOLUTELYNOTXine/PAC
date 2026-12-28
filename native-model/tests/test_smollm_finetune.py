@@ -9,7 +9,7 @@ import torch
 
 from pac_rpcm.smollm_finetune import (
     encode_dialogue, is_valid_payload_schema, load_examples,
-    action_class_loss_weights, dialogue_training_group_key,
+    accumulation_group_example_count, action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     score_action_predictions, split_examples, weighted_causal_lm_batch_loss,
 )
@@ -283,8 +283,15 @@ class PACSmolFineTuneTests(unittest.TestCase):
         labels = torch.full((2, 3), -100, dtype=torch.long)
         with self.assertRaisesRegex(ValueError, "one PAC loss weight"):
             weighted_causal_lm_batch_loss(logits, labels, [1.0], 2)
-        with self.assertRaisesRegex(ValueError, "gradient_accumulation"):
+        with self.assertRaisesRegex(ValueError, "loss_divisor"):
             weighted_causal_lm_batch_loss(logits, labels, [1.0, 1.0], 0)
+
+    def test_final_optimizer_update_uses_its_actual_example_count(self):
+        self.assertEqual(8, accumulation_group_example_count(327, 4, 2, 0))
+        self.assertEqual(7, accumulation_group_example_count(327, 4, 2, 40))
+        self.assertEqual(8, accumulation_group_example_count(328, 4, 2, 40))
+        with self.assertRaises(ValueError):
+            accumulation_group_example_count(327, 4, 2, 41)
 
     def test_dialogue_group_weights_balance_actions_and_none_interaction_modes(self):
         def example(index, action, message, reply):
