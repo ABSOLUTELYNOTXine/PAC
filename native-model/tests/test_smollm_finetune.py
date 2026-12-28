@@ -5,7 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pac_rpcm.smollm_finetune import encode_dialogue, load_examples, split_examples
+from pac_rpcm.smollm_finetune import (
+    encode_dialogue, is_valid_payload_schema, load_examples,
+    parse_structured_output, split_examples,
+)
 
 
 class FakeChatTokenizer:
@@ -54,6 +57,52 @@ class PACSmolFineTuneTests(unittest.TestCase):
             (train, validation),
             split_examples(examples, 0.15, 73),
         )
+
+
+    def test_dataset_prompt_receives_the_same_structured_output_contract(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "valid.jsonl"
+            row = {
+                "prompt": "[PAC_DIALOGUE_V1]\nMESSAGE=Where is the stream?\nTASK=reply-json\nOUTPUT=",
+                "completion": json.dumps({
+                    "reply": "I saw it east of camp.",
+                    "action": "NONE",
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                }),
+            }
+            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            loaded = load_examples(path)
+        prompt = loaded[0][0]
+        self.assertIn("FOLLOW_SPEAKER", prompt)
+        self.assertIn("COLLECT_VISIBLE_ITEM", prompt)
+        self.assertIn("report_person", prompt)
+        self.assertEqual(prompt.count("TASK=reply-json"), 1)
+
+    def test_structured_output_requires_exact_keys_and_allowed_action(self):
+        valid = parse_structured_output(
+            '{"reply":"Come with me.","action":"FOLLOW_SPEAKER",'
+            '"report_person":"","report_sentiment":"neutral"}'
+        )
+        self.assertIsNotNone(valid)
+        self.assertTrue(is_valid_payload_schema(valid))
+
+        invalid_action = parse_structured_output(
+            '{"reply":"Come with me.","action":"yes",'
+            '"report_person":"","report_sentiment":"neutral"}'
+        )
+        self.assertIsNotNone(invalid_action)
+        self.assertFalse(is_valid_payload_schema(invalid_action))
+
+        extra_fields = parse_structured_output(
+            '{"reply":"Wait.","action":"NONE","report_person":"",'
+            '"report_sentiment":"neutral","mood":"happy"}'
+        )
+        self.assertFalse(is_valid_payload_schema(extra_fields))
+
+    def test_malformed_or_non_object_generation_is_rejected(self):
+        self.assertIsNone(parse_structured_output("not JSON"))
+        self.assertIsNone(parse_structured_output('["reply","action"]'))
 
 
 if __name__ == "__main__":
