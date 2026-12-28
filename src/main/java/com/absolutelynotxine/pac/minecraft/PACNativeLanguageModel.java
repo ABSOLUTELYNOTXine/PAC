@@ -13,6 +13,7 @@ import net.minecraftforge.fml.loading.FMLPaths;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -95,11 +96,7 @@ public final class PACNativeLanguageModel {
     private String loadBlocking() {
         Path path = defaultModelPath().toAbsolutePath().normalize();
         if (!Files.isRegularFile(path)) {
-            String message = "PAC language ONNX model is missing: " + path
-                    + ". Train and export it with native-model language_training.py "
-                    + "and export_language_onnx.py, then place the artifact at this path.";
-            lastFailure = message;
-            throw new IllegalStateException(message);
+            extractBundledModel(path);
         }
 
         synchronized (lock) {
@@ -148,6 +145,51 @@ public final class PACNativeLanguageModel {
                     closeQuietly(candidateOptions);
                 }
             }
+        }
+    }
+
+    /**
+     * The Forge CI build embeds the trained PAC model in the JAR. Extract it
+     * once to config/pac so users do not need to copy or download model files.
+     * An existing config file remains an explicit local override.
+     */
+    private void extractBundledModel(Path target) {
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            Files.createDirectories(target.getParent());
+            try (var bundled = PACNativeLanguageModel.class.getResourceAsStream(
+                    "/assets/pac/models/pac_language_step.onnx")) {
+                if (bundled == null) {
+                    throw new IllegalStateException(
+                            "PAC's embedded language model is missing from this mod JAR. "
+                                    + "Use a Forge artifact produced by the PAC Native Models and Forge Build workflow.");
+                }
+                Files.copy(bundled, temporary, StandardCopyOption.REPLACE_EXISTING);
+            }
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException exception) {
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException cleanupFailure) {
+                exception.addSuppressed(cleanupFailure);
+            }
+            lastFailure = rootMessage(exception);
+            throw new IllegalStateException(
+                    "Could not extract PAC's embedded language model to " + target + ": " + lastFailure,
+                    exception);
+        } catch (RuntimeException exception) {
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException cleanupFailure) {
+                exception.addSuppressed(cleanupFailure);
+            }
+            lastFailure = rootMessage(exception);
+            throw exception;
         }
     }
 
