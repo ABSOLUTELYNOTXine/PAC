@@ -73,6 +73,13 @@ public final class PACSpeechNetwork {
             return 0;
         }
 
+        // This method is invoked only for an accepted subject utterance, after
+        // its caller has revalidated the speaker and addressee on the server thread.
+        // Store the outgoing turn here rather than when generation merely finishes.
+        if (speaker instanceof PACSubjectEntity subject) {
+            subject.conversationState().recordMessage(message);
+        }
+
         int subjectsReached = 0;
         AABB searchArea = speaker.getBoundingBox().inflate(RANGE);
         for (LivingEntity listener : level.getEntitiesOfClass(
