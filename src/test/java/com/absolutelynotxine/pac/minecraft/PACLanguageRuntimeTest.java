@@ -62,8 +62,8 @@ class PACLanguageRuntimeTest {
     void incomingDialogueContractMatchesActionFirstTrainingAndRejectsSilence() {
         String contract = PACLanguageRuntime.turnOutputContract();
 
-        assertTrue(contract.indexOf("\\\"action\\\":")
-                < contract.indexOf("\\\"reply\\\":"));
+        assertTrue(contract.indexOf("\"action\":")
+                < contract.indexOf("\"reply\":"));
         assertTrue(contract.contains("Choose the action first"));
         assertTrue(contract.contains("For incoming messages, answer naturally"));
         assertTrue(contract.contains("do not use [SILENCE]"));
