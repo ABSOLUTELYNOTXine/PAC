@@ -12,11 +12,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Submits one PACBrain observation/action step for each loaded subject on each
- * server tick. The native model runs on the shared bounded CPU worker; only a
- * validated result is committed back on the server thread.
+ * server tick when the previous inference has completed. The native model runs
+ * on the shared bounded CPU worker; a result is committed only while its
+ * original subject is still alive in the same dimension.
  *
  * Loading a model opts into continuous recurrent-state updates. The current
- * Java controller remains the sole owner of movement and interactions.
+ * Java controller remains the owner of movement and interactions; PACBrain's
+ * predictions are not yet a learned action-selection policy.
  */
 public final class PACBrainInferenceCoordinator {
     private static final Logger LOGGER = LogManager.getLogger();
@@ -66,8 +68,10 @@ public final class PACBrainInferenceCoordinator {
                 if (result == null) return;
 
                 server.execute(() -> {
-                    if (subject.isRemoved() || !subject.isAlive()
-                            || !subjectId.equals(subject.getUUID())) {
+                    if (!PACBrainInferencePolicy.shouldCommit(
+                            subject.isAlive() && !subject.isRemoved(),
+                            subject.level() == level,
+                            subjectId.equals(subject.getUUID()))) {
                         result.discard();
                         return;
                     }
