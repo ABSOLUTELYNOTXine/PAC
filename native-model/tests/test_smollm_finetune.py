@@ -720,6 +720,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         )
         obsolete_ambiguous_stop_targets = {
             "Stay back from the water for now.",
+            "Wait here. Don't go underneath it.",
             "Don't go into the trees yet.",
             "Don't go into the water yet.",
             "Stay back. Don't walk under that slope.",
