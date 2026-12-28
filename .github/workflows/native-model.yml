@@ -131,7 +131,7 @@ jobs:
             --dataset datasets/language/seed_dialogues.jsonl \
             --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
             --output artifacts/smollm2-135m-pac-finetuned \
-            --epochs 2 --max-sequence-length 1024 \
+            --epochs 4 --max-sequence-length 1024 \
             --gradient-accumulation 8 --learning-rate 0.00004
       - name: Enforce minimum held-out PAC dialogue quality
         working-directory: native-model
