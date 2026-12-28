@@ -8,6 +8,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PACPeerInteractionTest {
     @Test
+    void creativeAndSpectatorPlayersAreNotSocialApproachTargets() {
+        assertTrue(PACSocialContact.isEligibleConversationPlayer(true, true, false, false));
+        assertFalse(PACSocialContact.isEligibleConversationPlayer(false, true, false, false));
+        assertFalse(PACSocialContact.isEligibleConversationPlayer(true, false, false, false));
+        assertFalse(PACSocialContact.isEligibleConversationPlayer(true, true, true, false));
+        assertFalse(PACSocialContact.isEligibleConversationPlayer(true, true, false, true));
+    }
+
+    @Test
     void onlyTheLowerUuidCanInitiateAPeerConversation() {
         UUID lower = new UUID(0L, 1L);
         UUID higher = new UUID(0L, 2L);
