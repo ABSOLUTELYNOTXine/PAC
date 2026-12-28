@@ -9,7 +9,8 @@ import torch
 
 from pac_rpcm.smollm_finetune import (
     encode_dialogue, is_valid_payload_schema, load_examples,
-    action_class_loss_weights, evaluate_generation, parse_structured_output,
+    action_class_loss_weights, dialogue_training_group_key,
+    dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     score_action_predictions, split_examples,
 )
 
@@ -248,6 +249,58 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertAlmostEqual(totals["FOLLOW_SPEAKER"], totals["STOP"])
         self.assertLess(weights["NONE"], weights["FOLLOW_SPEAKER"])
         self.assertLess(weights["FOLLOW_SPEAKER"], weights["STOP"])
+
+    def test_dialogue_group_weights_balance_actions_and_none_interaction_modes(self):
+        def example(index, action, message, reply):
+            prompt = (
+                "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                f"MESSAGE={message}\\nTASK=reply-json\\nOUTPUT="
+            )
+            target = json.dumps({
+                "reply": reply,
+                "action": action,
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })
+            return prompt, target
+
+        examples = (
+            [example(i, "NONE", f"Where is stream {i}?", f"East of camp {i}.") for i in range(8)]
+            + [example(i, "NONE", "Speak to Flint only when useful.", f"I found a path {i}.")
+               for i in range(4)]
+            + [example(i, "NONE", "Speak to Flint only when useful.", "[SILENCE]")
+               for i in range(2)]
+            + [example(i, "FOLLOW_SPEAKER", f"Follow me {i}.", "I'm coming.")
+               for i in range(2)]
+            + [example(i, "STOP", f"Wait here {i}.", "I'll wait.")
+               for i in range(2)]
+            + [example(i, "COLLECT_VISIBLE_ITEM", f"Pick up the stick {i}.", "I'll get it.")
+               for i in range(2)]
+        )
+        weights = dialogue_training_group_loss_weights(examples)
+        totals: dict[str, float] = {}
+        group_totals: dict[str, float] = {}
+        for prompt, target in examples:
+            action = json.loads(target)["action"]
+            group = dialogue_training_group_key(prompt, target)
+            totals[action] = totals.get(action, 0.0) + weights[group]
+            group_totals[group] = group_totals.get(group, 0.0) + weights[group]
+
+        self.assertAlmostEqual(totals["NONE"], totals["FOLLOW_SPEAKER"])
+        self.assertAlmostEqual(totals["FOLLOW_SPEAKER"], totals["STOP"])
+        self.assertAlmostEqual(totals["STOP"], totals["COLLECT_VISIBLE_ITEM"])
+        self.assertAlmostEqual(
+            group_totals["NONE:incoming"],
+            group_totals["NONE:initiative_speech"],
+        )
+        self.assertAlmostEqual(
+            group_totals["NONE:initiative_speech"],
+            group_totals["NONE:initiative_silence"],
+        )
+        self.assertGreater(
+            weights["NONE:initiative_silence"],
+            weights["NONE:initiative_speech"],
+        )
 
     def test_action_loss_weights_reject_empty_or_invalid_targets(self):
         with self.assertRaisesRegex(ValueError, "empty"):
