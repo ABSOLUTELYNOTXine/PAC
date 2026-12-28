@@ -108,6 +108,18 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void silenceSuppressesSpeechWithoutSuppressingTheAction() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"action\":\"STOP\",\"report_person\":\"\","
+                        + "\"report_sentiment\":\"neutral\",\"reply\":\"[SILENCE]\"}"
+        );
+
+        assertFalse(turn.shouldSpeak());
+        assertTrue(turn.hasAction());
+        assertEquals(PACLanguageRuntime.ActionIntent.STOP, turn.action());
+    }
+
+    @Test
     void structuredPayloadLongerThanSpeechLimitRetainsActionAndSocialReport() {
         String reply = "x".repeat(440);
         String person = "R".repeat(64);
