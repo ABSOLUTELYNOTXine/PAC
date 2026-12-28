@@ -92,20 +92,18 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "report_person": "",
             "report_sentiment": "neutral",
         })
+        silence_target = json.dumps({
+            "reply": "[SILENCE]",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
         model = FakeEvaluationModel()
-        tokenizer = FakeEvaluationTokenizer([
-            target,
-            json.dumps({
-                "reply": "[SILENCE]",
-                "action": "NONE",
-                "report_person": "",
-                "report_sentiment": "neutral",
-            }),
-        ])
+        tokenizer = FakeEvaluationTokenizer([target, silence_target])
 
         metrics = evaluate_generation(
             model, tokenizer,
-            [(incoming_prompt, target), (initiative_prompt, target)],
+            [(incoming_prompt, target), (initiative_prompt, silence_target)],
             torch.device("cpu"),
         )
 
@@ -185,6 +183,31 @@ class PACSmolFineTuneTests(unittest.TestCase):
         ]
         self.assertGreaterEqual(len(initiative_validation), 1)
         self.assertGreaterEqual(len(initiative_train), 1)
+
+        silence_examples = []
+        for index in range(10):
+            silence_examples.append((
+                f"[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nMESSAGE=Speak to Flint only when useful.\\nRECENT_CONVERSATION=Quiet {index}.",
+                json.dumps({
+                    "reply": "[SILENCE]",
+                    "action": "NONE",
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                }),
+            ))
+        mixed_train, mixed_validation = split_examples(
+            examples + silence_examples, 0.15, 73
+        )
+        silence_validation = [
+            prompt for prompt, target in mixed_validation
+            if "MESSAGE=Speak to " in prompt and json.loads(target)["reply"] == "[SILENCE]"
+        ]
+        speech_validation = [
+            prompt for prompt, target in mixed_validation
+            if "MESSAGE=Speak to " in prompt and json.loads(target)["reply"] != "[SILENCE]"
+        ]
+        self.assertGreaterEqual(len(silence_validation), 1)
+        self.assertGreaterEqual(len(speech_validation), 1)
 
     def test_validation_split_keeps_singleton_classes_in_training(self):
         examples = [
@@ -334,7 +357,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_committed_corpus_has_unique_dialogues_and_all_supported_actions(self):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 370)
+        self.assertGreaterEqual(len(examples), 380)
         self.assertEqual(len({prompt for prompt, _ in examples}), len(examples))
         action_counts: dict[str, int] = {}
         for _, target in examples:
