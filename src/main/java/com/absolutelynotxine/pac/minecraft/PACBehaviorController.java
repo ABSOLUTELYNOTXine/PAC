@@ -140,6 +140,16 @@ public final class PACBehaviorController {
             return;
         }
 
+        Vec3 auditoryCue = subject.consumeRecentAuditoryCue(level.getGameTime());
+        if (auditoryCue != null) {
+            // A sound interrupts only idle attention. Existing social, survival
+            // and movement intentions remain intact.
+            subject.stopPlayerMovement();
+            subject.getLookControl().setLookAt(
+                    auditoryCue.x, auditoryCue.y, auditoryCue.z, 8.0F, 6.0F);
+            return;
+        }
+
         ServerPlayer visiblePlayer = currentlyVisiblePlayer(subject, level);
         if (subject.tickCount >= nextDecisionTick) {
             nextDecisionTick = subject.tickCount + DECISION_INTERVAL_TICKS;
