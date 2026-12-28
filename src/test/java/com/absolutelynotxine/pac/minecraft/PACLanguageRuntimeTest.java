@@ -1,5 +1,6 @@
 package com.absolutelynotxine.pac.minecraft;
 
+import com.absolutelynotxine.pac.communication.SpeechMessage;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -62,7 +63,7 @@ class PACLanguageRuntimeTest {
         String payload = "{\"reply\":\"" + reply
                 + "\",\"action\":\"FOLLOW_SPEAKER\",\"report_person\":\""
                 + person + "\",\"report_sentiment\":\"negative\"}";
-        assertTrue(payload.length() > 512);
+        assertTrue(payload.length() > SpeechMessage.MAX_CONTENT_LENGTH);
 
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(payload);
 
@@ -77,7 +78,7 @@ class PACLanguageRuntimeTest {
         PACLanguageRuntime.LanguageTurn turn =
                 PACLanguageRuntime.parseLanguageTurn("x".repeat(700));
 
-        assertEquals(512, turn.reply().length());
+        assertEquals(SpeechMessage.MAX_CONTENT_LENGTH, turn.reply().length());
     }
 
     @Test
