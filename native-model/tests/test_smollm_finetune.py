@@ -599,7 +599,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_committed_corpus_has_unique_dialogues_and_all_supported_actions(self):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 380)
+        self.assertGreaterEqual(len(examples), 529)
         self.assertEqual(len({prompt for prompt, _ in examples}), len(examples))
         action_counts: dict[str, int] = {}
         for _, target in examples:
@@ -629,13 +629,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
             (prompt, target) for prompt, target in examples
             if is_initiative_prompt(prompt)
         ]
-        self.assertGreaterEqual(len(initiative_examples), 36)
+        self.assertGreaterEqual(len(initiative_examples), 84)
         initiative_silences = sum(
             json.loads(target)["reply"].strip().casefold() == "[silence]"
             for _, target in initiative_examples
         )
-        self.assertGreaterEqual(initiative_silences, 12)
-        self.assertGreaterEqual(len(initiative_examples) - initiative_silences, 24)
+        self.assertGreaterEqual(initiative_silences, 36)
+        self.assertGreaterEqual(len(initiative_examples) - initiative_silences, 48)
         contextual_examples = [
             (prompt, target) for prompt, target in examples
             if not _message_from_prompt(prompt).startswith("Speak to ")
