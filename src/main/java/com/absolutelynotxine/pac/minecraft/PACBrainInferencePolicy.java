@@ -13,4 +13,13 @@ public final class PACBrainInferencePolicy {
     ) {
         return modelLoaded && serverThread && subjectAlive && !subjectInFlight;
     }
+
+    /** Reject a late result if the entity died, changed dimensions or was replaced. */
+    public static boolean shouldCommit(
+            boolean subjectAlive,
+            boolean sameDimension,
+            boolean subjectIdentityMatches
+    ) {
+        return subjectAlive && sameDimension && subjectIdentityMatches;
+    }
 }
