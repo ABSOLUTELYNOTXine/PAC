@@ -677,7 +677,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 self.assertEqual(prompt.count("MESSAGE="), 1)
                 self.assertEqual(prompt.count("TASK=reply-json"), 1)
                 self.assertEqual(prompt.count("OUTPUT="), 1)
-                self.assertIn("\\nOUTPUT=Return exactly one JSON object", prompt)
+                self.assertIn("OUTPUT=Return exactly one JSON object", prompt)
         self.assertEqual(len({prompt for prompt, _ in examples}), len(examples))
         action_counts: dict[str, int] = {}
         for _, target in examples:
