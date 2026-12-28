@@ -156,6 +156,11 @@ jobs:
           if failed:
               raise SystemExit("PAC compact dialogue model did not meet held-out quality gates: " + ", ".join(failed))
           PY
+      - name: Normalize optional SmolLM2 RoPE config for ONNX Runtime GenAI 0.20.0
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.ort_export_config \
+            --model-dir artifacts/smollm2-135m-pac-finetuned
       - name: Export PAC fine-tuned SmolLM2 as INT4 CPU GenAI model
         working-directory: native-model
         run: |
