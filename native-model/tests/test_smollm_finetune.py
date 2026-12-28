@@ -681,6 +681,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
             set(action_counts),
             {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
         )
+        # Reports of discoveries are not commands to follow the speaker.
+        observational_messages = {
+            "I found running water east of here.",
+            "There is a cave north of here.",
+        }
+        for prompt, target in examples:
+            if _message_from_prompt(prompt) in observational_messages:
+                self.assertEqual("NONE", json.loads(target)["action"])
         self.assertGreaterEqual(action_counts["NONE"], 180)
         self.assertGreaterEqual(action_counts["FOLLOW_SPEAKER"], 40)
         self.assertGreaterEqual(action_counts["STOP"], 40)
