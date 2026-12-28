@@ -1,15 +1,19 @@
-name: PAC Native Models Training
+name: PAC Native Models and Forge Build
 
 on:
   push:
     branches: [ main, "prototype/**" ]
     paths:
+      - "src/**"
       - "native-model/**"
-      - ".github/workflows/native-model.yml"
+      - ".github/workflows/**"
+      - "build.gradle"
+      - "gradle.properties"
+      - "settings.gradle"
+      - "gradle/**"
+      - "README.md"
+      - "docs/**"
   pull_request:
-    paths:
-      - "native-model/**"
-      - ".github/workflows/native-model.yml"
   workflow_dispatch:
     inputs:
       episodes:
@@ -23,12 +27,12 @@ on:
         default: "64"
         type: string
       epochs:
-        description: "Training epochs"
+        description: "PACBrain training epochs"
         required: true
         default: "12"
         type: string
       resume_run_id:
-        description: "Previous successful run ID containing pac-brain-checkpoint (optional)"
+        description: "Previous successful run ID containing pac-native-models (optional)"
         required: false
         default: ""
         type: string
@@ -39,7 +43,7 @@ on:
         type: string
 
 concurrency:
-  group: pac-brain-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
+  group: pac-complete-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
   cancel-in-progress: true
 
 permissions:
@@ -49,7 +53,7 @@ permissions:
 jobs:
   brain-tests-and-training:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -63,14 +67,14 @@ jobs:
           python -m pip install numpy
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install onnx onnxscript onnxruntime
-      - name: Run PACBrain, PAC Lab and ONNX export tests
+      - name: Run PACBrain, PAC Lab and PAC language tests
         working-directory: native-model
         run: PYTHONPATH=src python -m unittest discover -s tests -v
-      - name: Download previous brain checkpoint when requested
+      - name: Download previous PACBrain checkpoint when requested
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_id != '' }}
         uses: actions/download-artifact@v4
         with:
-          name: pac-brain-checkpoint
+          name: pac-native-models
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: native-model/resume
@@ -128,10 +132,10 @@ jobs:
             --checkpoint artifacts/pac_language_checkpoint.pt \
             --output artifacts/pac_language_step.onnx \
             --manifest artifacts/pac_language_step.json
-      - name: Upload checkpoint, inference model and experience data
+      - name: Publish trained PAC models for the Forge build
         uses: actions/upload-artifact@v4
         with:
-          name: pac-brain-checkpoint
+          name: pac-native-models
           path: |
             native-model/artifacts/pac_brain_checkpoint.pt
             native-model/artifacts/pac_brain_step.onnx
@@ -141,5 +145,63 @@ jobs:
             native-model/artifacts/pac_language_checkpoint.pt
             native-model/artifacts/pac_language_step.onnx
             native-model/artifacts/pac_language_step.json
+          if-no-files-found: error
+          retention-days: 30
+
+  build-forge:
+    needs: brain-tests-and-training
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Download the models trained in this workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: pac-native-models
+          path: native-model/artifacts
+      - name: Embed the trained PAC language model in the mod resources
+        shell: pwsh
+        run: |
+          $model = "native-model/artifacts/pac_language_step.onnx"
+          if (-not (Test-Path $model)) {
+            throw "PAC-native language ONNX artifact is missing: $model"
+          }
+          $resourceDirectory = "src/main/resources/assets/pac/models"
+          New-Item -ItemType Directory -Force -Path $resourceDirectory | Out-Null
+          Copy-Item $model "$resourceDirectory/pac_language_step.onnx" -Force
+          $size = (Get-Item "$resourceDirectory/pac_language_step.onnx").Length
+          Write-Host "Embedded PAC language model: $size bytes"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.8"
+      - name: Run Forge tests and build the complete mod
+        run: gradle --no-daemon clean test build
+      - name: Verify ONNX Runtime and PAC language model are inside the Forge JAR
+        shell: pwsh
+        run: |
+          $jar = Get-ChildItem "build/libs/*.jar" | Where-Object { $_.Name -notmatch "sources|javadoc" } | Select-Object -First 1
+          if ($null -eq $jar) {
+            throw "No PAC runtime JAR was produced."
+          }
+          $entries = & jar tf $jar.FullName
+          $bundledRuntime = $entries | Where-Object { $_ -like "META-INF/jarjar/onnxruntime-*.jar" }
+          if ($null -eq $bundledRuntime) {
+            throw "The built PAC JAR does not contain the ONNX Runtime Jar-in-Jar dependency."
+          }
+          $languageModel = $entries | Where-Object { $_ -eq "assets/pac/models/pac_language_step.onnx" }
+          if ($null -eq $languageModel) {
+            throw "The PAC JAR does not contain its trained language model."
+          }
+          Write-Host "Found bundled runtime: $bundledRuntime"
+          Write-Host "Found embedded PAC language model: $languageModel"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pac-forge-1.20.1
+          path: build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
