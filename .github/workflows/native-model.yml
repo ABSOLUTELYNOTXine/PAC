@@ -147,6 +147,7 @@ jobs:
           per_action = action_scores["per_action"]
           interaction_quality = metrics["interaction_quality"]
           initiative = interaction_quality.get("initiative", {})
+          contextual_incoming = interaction_quality.get("incoming_contextual", {})
           checks = {
               "valid_json_rate": metrics["valid_json_rate"] >= 0.60,
               "valid_schema_rate": metrics["valid_schema_rate"] >= 0.60,
@@ -160,6 +161,10 @@ jobs:
               "initiative_spoken_reply_rate": initiative.get("nonempty_reply_rate", 0.0) >= 0.25,
               "initiative_silence_recall": initiative.get("silence_recall", 0.0) >= 0.50,
               "initiative_silence_precision": initiative.get("silence_precision", 0.0) >= 0.50,
+              "contextual_incoming_heldout_examples": contextual_incoming.get("examples", 0) >= 6,
+              "contextual_incoming_schema_rate": contextual_incoming.get("valid_schema_rate", 0.0) >= 0.50,
+              "contextual_incoming_spoken_reply_rate": contextual_incoming.get("nonempty_reply_rate", 0.0) >= 0.50,
+              "contextual_incoming_unique_reply_rate": contextual_incoming.get("unique_reply_rate", 0.0) >= 0.25,
               "follow_action_recall": per_action["FOLLOW_SPEAKER"]["recall"] >= (1.0 / 3.0),
               "stop_action_recall": per_action["STOP"]["recall"] >= (1.0 / 3.0),
               "collect_action_recall": per_action["COLLECT_VISIBLE_ITEM"]["recall"] >= (1.0 / 3.0),
