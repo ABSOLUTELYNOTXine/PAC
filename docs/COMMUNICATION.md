@@ -33,4 +33,4 @@ This is a bounded language-to-action bridge, not a general planner. Arbitrary pa
 
 The pretrained local model can generate open-domain conversational text, but this is not the same as grounded semantic understanding. Its ability to resolve references, interpret unfamiliar instructions, avoid hallucination and maintain multi-turn coherence still needs live evaluation. PACBrain has no tokenizer or text-generation head and does not currently control actions.
 
-Language generation runs asynchronously through one bounded local worker. A request is limited to one in-flight generation per subject. If transport fails, the utterance is retained for a bounded retry instead of being silently consumed. The transport uses HTTP/1.1 and retries once with a fresh client after an I/O failure.
+Language generation runs asynchronously through a bounded local CPU worker. A subject can have only one generation request in flight at a time. If local inference fails, the original utterance is retained for a bounded retry rather than being silently consumed. There is no HTTP transport layer.
