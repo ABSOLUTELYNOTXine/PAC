@@ -48,6 +48,10 @@ public final class PACSmolLanguageModel {
             "/assets/pac/models/" + MODEL_DIRECTORY_NAME + "/";
     private static final String PAC_OWNED_MANIFEST_HEADER =
             "# PAC-EMBEDDED-MODEL-MANIFEST-V1";
+    private static final String PREVIOUS_SHA_MANIFEST_HEADER =
+            "# SHA-256 followed by relative file path for every embedded model file";
+    private static final String PREVIOUS_PATH_MANIFEST_HEADER =
+            "# Relative file paths embedded in the PAC JAR";
     private static final int DEFAULT_MAX_NEW_TOKENS = 128;
     private static final int MAX_NEW_TOKENS = 192;
     private static final int MAX_TOTAL_TOKENS = 4096;
@@ -342,7 +346,8 @@ public final class PACSmolLanguageModel {
                 throw new IOException("Embedded SmolLM2 model manifest is missing from the PAC JAR.");
             }
             String manifest = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            if (!isPacOwnedManifest(manifest.lines().toList())) {
+            if (!manifest.lines().map(String::strip)
+                    .anyMatch(PAC_OWNED_MANIFEST_HEADER::equals)) {
                 throw new IOException("Embedded SmolLM2 model manifest has an unknown format header.");
             }
             return manifest;
@@ -353,7 +358,10 @@ public final class PACSmolLanguageModel {
         if (entries == null) return false;
         for (String entry : entries) {
             if (entry == null || entry.isBlank()) continue;
-            return PAC_OWNED_MANIFEST_HEADER.equals(entry.strip());
+            String header = entry.strip();
+            return PAC_OWNED_MANIFEST_HEADER.equals(header)
+                    || PREVIOUS_SHA_MANIFEST_HEADER.equals(header)
+                    || PREVIOUS_PATH_MANIFEST_HEADER.equals(header);
         }
         return false;
     }
