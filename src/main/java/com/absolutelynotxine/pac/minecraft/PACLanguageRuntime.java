@@ -301,8 +301,10 @@ public final class PACLanguageRuntime {
                         subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
                 .append("QUESTIONS=").append(shorten(
                         subject.mind().reasoningCore().languageGoals(3), 70)).append('\n')
-                .append("RECENT_CONVERSATION=").append(shorten(
-                        subject.conversationState().promptContextExcluding(heard.messageId()), 520)).append('\n')
+                .append("RECENT_CONVERSATION=").append(
+                        subject.conversationState().promptContextExcluding(
+                                heard.messageId(), PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
+                        )).append('\n')
                 .append("MESSAGE=").append(shorten(heard.content(), 140)).append('\n');
         return new Prompt(context.toString(), "");
     }
@@ -327,8 +329,10 @@ public final class PACLanguageRuntime {
                 .append("MEMORY=").append(shorten(recentMemoryText(subject), 120)).append('\n')
                 .append("BELIEFS=").append(shorten(
                         subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
-                .append("RECENT_CONVERSATION=").append(shorten(
-                        subject.conversationState().promptContext(), 520)).append('\n')
+                .append("RECENT_CONVERSATION=").append(
+                        subject.conversationState().promptContext(
+                                PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
+                        )).append('\n')
                 .append("MESSAGE=Speak to ").append(peerName)
                 .append(" only when you have something useful to discuss.\n")
                 .append("TASK=reply-json\n")
