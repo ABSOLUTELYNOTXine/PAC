@@ -24,7 +24,7 @@ The language faculty is a separate architecture authored in `native-model/src/pa
 - its own held-out-example training and validation path;
 - a stateful ONNX step export, checked against PyTorch and ONNX Runtime over successive recurrent steps.
 
-The Java `PACNativeLanguageModel` loads the PAC graph directly from `config/pac/pac_language_step.onnx` and performs token-by-token generation in-process. It does not contact localhost or start another program. `/pac language load`, `/pac language status` and `/pac language test` operate on this native model. The byte vocabulary can represent Unicode input, but generated in-game dialogue is intentionally English-only.
+The Java `PACNativeLanguageModel` loads the PAC graph from `config/pac/pac_language_step.onnx` and performs token-by-token generation in-process. The Forge JAR contains the trained ONNX graph under `assets/pac/models/`; if the config copy is absent, the first `/pac language load` extracts it automatically. A user-provided file in `config/pac` remains an override. It does not contact localhost or start another program. The byte vocabulary can represent Unicode input, but generated in-game dialogue is intentionally English-only.
 
 The committed corpus now contains 155 original short situations covering scouting, camp planning, supplies, peer conversation, uncertainty, warnings and apologies. It is a seed corpus, not a large natural-language dataset. A successful training run and numerical ONNX parity do not establish fluent or reliable conversation. The model still needs substantially more varied original dialogue, held-out language evaluation, real in-game latency measurements and grounded multi-turn tests. Do not describe the seed model as a finished open-domain conversational system.
 
