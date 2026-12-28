@@ -354,8 +354,7 @@ public final class PACSpeechNetwork {
         PACSubjectEntity listener = findPeer(speaker, listenerId, level);
         if (listener == null || listener == speaker
                 || PACTribeData.get(level.getServer()).memberIndex(listenerId) < 0
-                || !turn.reply().toLowerCase(Locale.ROOT)
-                        .contains(turn.reportPerson().toLowerCase(Locale.ROOT))) {
+                || lastWholeWordIndex(normalize(turn.reply()), normalize(turn.reportPerson())) < 0) {
             return;
         }
 
