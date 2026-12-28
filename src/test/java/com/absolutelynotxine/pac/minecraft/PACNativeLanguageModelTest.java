@@ -55,15 +55,27 @@ class PACNativeLanguageModelTest {
     }
 
     @Test
-    void repetitionPenaltyCanReduceTheScoreOfRepeatedBytes() {
+    void repeatedByteNgramsArePenalizedWithoutPenalizingCommonLetterFrequency() {
         float[] logits = new float[PACNativeLanguageModel.VOCAB_SIZE];
-        logits['A'] = 10.0F;
-        logits['B'] = 50.0F;
-        Map<Integer, Integer> repeats = new HashMap<>();
-        repeats.put((int) 'A', 3);
-        int selected = PACNativeLanguageModel.sampleToken(logits, repeats);
-        assertEquals((int) 'B', selected);
+        logits['X'] = 10.0F;
+        logits['Y'] = 9.7F;
+        byte[] history = "abcXdefabc".getBytes(StandardCharsets.UTF_8);
+
+        int selected = PACNativeLanguageModel.sampleToken(logits, history, history.length);
+        assertEquals((int) 'Y', selected);
     }
+
+    @Test
+    void repeatedIndividualLettersAreNotPenalizedInIsolation() {
+        float[] logits = new float[PACNativeLanguageModel.VOCAB_SIZE];
+        logits['e'] = 10.0F;
+        logits['a'] = 9.7F;
+        byte[] history = "eeeee".getBytes(StandardCharsets.UTF_8);
+
+        int selected = PACNativeLanguageModel.sampleToken(logits, history, history.length);
+        assertEquals((int) 'e', selected);
+    }
+
 
     private static byte[] toBytes(long[] tokenIds) {
         byte[] bytes = new byte[tokenIds.length - 1];
