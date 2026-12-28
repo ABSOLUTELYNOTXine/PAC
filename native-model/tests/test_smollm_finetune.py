@@ -70,6 +70,38 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(labels[:5], [-100] * 5)
         self.assertEqual(labels[5:], [21, 22, 23, 2])
 
+    def test_legacy_completion_keys_are_reordered_to_match_runtime_contract(self):
+        rows = []
+        for index in range(40):
+            rows.append({
+                "prompt": (
+                    f"[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    f"MESSAGE=Where is route {index}?\\nTASK=reply-json"
+                ),
+                "completion": json.dumps({
+                    "reply": f"The route is near marker {index}.",
+                    "action": "NONE",
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                }),
+            })
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "legacy.jsonl"
+            path.write_text(
+                "\\n".join(json.dumps(row) for row in rows) + "\\n",
+                encoding="utf-8",
+            )
+            examples = load_examples(path)
+
+        self.assertEqual(len(examples), 40)
+        canonical = examples[0][1]
+        self.assertLess(canonical.index('"action"'), canonical.index('"reply"'))
+        self.assertEqual(
+            list(json.loads(canonical)),
+            ["action", "report_person", "report_sentiment", "reply"],
+        )
+
     def test_dataset_rejects_invalid_or_mislabelled_dialogue(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "bad.jsonl"
