@@ -948,6 +948,38 @@ public final class PACBehaviorController {
         return player;
     }
 
+    /** Describes only the currently selected intention, not a hidden route plan. */
+    public String describeCurrentAction(boolean ignored) {
+        return switch (intent) {
+            case NONE -> "I do not have an active action right now. I am looking around at what is nearby.";
+            case EXPLORE_VISIBLE_SURFACE -> "I am exploring a patch of ground that I can currently see.";
+            case APPROACH_VISIBLE_PLAYER -> "I am approaching a player that I can currently see.";
+            case COLLECT_VISIBLE_ITEM -> "I am trying to collect an item that I noticed nearby.";
+        };
+    }
+
+    /** Gives a coarse direction from the live visible target, never a remembered remote coordinate. */
+    public String describeCurrentDestination(PACSubjectEntity subject, boolean ignored) {
+        return switch (intent) {
+            case EXPLORE_VISIBLE_SURFACE ->
+                    "I am heading toward a visible patch " + coarseTargetDirection(subject) + ".";
+            case APPROACH_VISIBLE_PLAYER -> "I am moving toward the player I can currently see.";
+            case COLLECT_VISIBLE_ITEM -> "I am heading toward an item I can currently see.";
+            case NONE -> "I am not heading anywhere specific. I am looking around and deciding what to explore.";
+        };
+    }
+
+    private String coarseTargetDirection(PACSubjectEntity subject) {
+        if (destinationPoint == null || subject == null) return "ahead";
+        double dx = destinationPoint.x - subject.getX();
+        double dz = destinationPoint.z - subject.getZ();
+        double yawToTarget = Math.toDegrees(Math.atan2(-dx, dz));
+        double relativeYaw = net.minecraft.util.Mth.wrapDegrees(yawToTarget - subject.getYHeadRot());
+        if (Math.abs(relativeYaw) < 35.0D) return "ahead";
+        if (relativeYaw > 0.0D) return "to the right";
+        return "to the left";
+    }
+
     private void updateIdleAttention(PACSubjectEntity subject, ServerPlayer visiblePlayer) {
         if (visiblePlayer != null) {
             subject.getLookControl().setLookAt(visiblePlayer, 7.0F, 4.0F);
