@@ -71,7 +71,7 @@ public final class PACPeerInteraction {
         LAST_GLOBAL_UTTERANCE.put(level, now);
         java.util.UUID subjectId = subject.getUUID();
         java.util.UUID peerId = peer.getUUID();
-        PACLanguageRuntime.generateInitiative(subject, peer).whenComplete((generated, failure) ->
+        PACLanguageRuntime.generateInitiativeTurn(subject, peer).whenComplete((turn, failure) ->
                 level.getServer().execute(() -> {
                     if (failure != null) {
                         long retryAt = retryAfterFailedGeneration(level.getGameTime());
@@ -82,20 +82,23 @@ public final class PACPeerInteraction {
                                 subjectId, rootMessage(failure), failure);
                         return;
                     }
-                    if (generated == null || generated.isBlank()
-                            || generated.equalsIgnoreCase("[SILENCE]")
+                    if (turn == null || turn.reply().isBlank()
+                            || turn.reply().equalsIgnoreCase("[SILENCE]")
                             || subject.isRemoved() || !subject.isAlive()
                             || peer.isRemoved() || !peer.isAlive()
                             || subject.level() != level || peer.level() != level
                             || !PACSpeechNetwork.hasMutualContact(subject, peer)) {
                         return;
                     }
+                    // Proactive dialogue carries the same grounded social evidence
+                    // as a reply to an addressed message.
+                    PACSpeechNetwork.shareGroundedSocialReport(subject, peerId, turn, level);
                     SpeechMessage utterance = SpeechMessage.create(
                             subjectId,
                             subject.getDisplayName().getString(),
                             peerId,
                             SpeechAct.STATEMENT,
-                            generated,
+                            turn.reply(),
                             level.getGameTime()
                     );
                     PACSpeechNetwork.speak(level, subject, subject.mind(), utterance);
