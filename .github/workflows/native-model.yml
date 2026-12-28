@@ -345,11 +345,11 @@ jobs:
           Push-Location third_party/onnxruntime-genai
           try {
             python build.py --build_java --config Release --skip_tests --skip_wheel --parallel
-            $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai-*.jar" |
+            $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai*.jar" |
               Where-Object { $_.Name -notmatch "sources|javadoc" } |
               Select-Object -First 1
             if ($null -eq $genaiJar) {
-              $genaiJar = Get-ChildItem "build" -Recurse -Filter "onnxruntime-genai-*.jar" |
+              $genaiJar = Get-ChildItem "build" -Recurse -Filter "onnxruntime-genai*.jar" |
                 Where-Object { $_.FullName -notmatch "sources|javadoc" } |
                 Select-Object -First 1
             }
