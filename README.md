@@ -24,7 +24,7 @@ PAC dialogue uses its own train-from-scratch language network under `native-mode
 
 The original language corpus now contains 155 English tribe-dialogue situations. The model is conditioned to speak like a member of the group: ordinary spoken phrasing, short turns, contractions, uncertainty, humour and disagreement rather than assistant-style lectures. It is still an early model, not a finished open-domain conversational system; semantic understanding, long conversations and instruction-following require much more training and held-out evaluation.
 
-The workflow exports `pac_language_step.onnx` alongside PACBrain. Copy it to `config/pac/pac_language_step.onnx`, then use `/pac language load`, `/pac language status` and `/pac language test`. The model runs in-process through ONNX Runtime; the Java bridge supplies each subject's own memory, beliefs, relationship, activity and current message.
+The combined PAC Native Models and Forge Build workflow trains both neural models, embeds `pac_language_step.onnx` in the Forge JAR and verifies that it is present. On the first `/pac language load`, PAC extracts its model into `config/pac` automatically. No manual model download, external server or extra copy step is required. `/pac language status` and `/pac language test` inspect the local model. The Java bridge supplies each subject's own memories, beliefs, relationship, activity and current message.
 
 ## First in-game demo
 
