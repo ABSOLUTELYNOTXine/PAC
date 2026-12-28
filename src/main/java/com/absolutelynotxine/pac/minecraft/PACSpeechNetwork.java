@@ -228,6 +228,12 @@ public final class PACSpeechNetwork {
             if (!(subject.level() instanceof ServerLevel level)) continue;
             if (isMessageExpired(level.getGameTime(), heard.createdAt())) continue;
 
+            // A sincere apology can de-escalate as soon as it is heard; it does
+            // not require the speaker to be face-to-face before the warning stops.
+            if (heard.act() == SpeechAct.APOLOGY) {
+                subject.acceptApology(heard.speakerId());
+            }
+
             if (!canRespondTo(subject, heard, level)) {
                 ServerPlayer player = level.getServer().getPlayerList().getPlayer(heard.speakerId());
                 if (player != null && !player.isSpectator()) {
@@ -352,6 +358,13 @@ public final class PACSpeechNetwork {
                 "kill you", "i will kill you", "attack you",
                 "i will attack", "i am going to attack", "i'm going to attack")) {
             return SpeechAct.WARNING;
+        }
+        if (containsAny(normalized,
+                "sorry", "i'm sorry", "im sorry", "my bad", "i apologize",
+                "please forgive me", "forgive me", "i didn't mean to", "i did not mean to",
+                "it was an accident", "that was accidental", "not on purpose",
+                "прости", "извини", "мне жаль", "не специально", "это случайно")) {
+            return SpeechAct.APOLOGY;
         }
         if (containsAny(normalized, "держи", "на держи", "вот держи",
                 "это тебе", "держи подарок", "вот тебе",
