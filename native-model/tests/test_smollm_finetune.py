@@ -12,7 +12,7 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss, _has_recent_conversation_context,
+    weighted_causal_lm_batch_loss, _has_recent_conversation_context, _message_from_prompt,
 )
 
 
@@ -48,10 +48,6 @@ class FakeEvaluationModel:
     def generate(self, input_ids, **kwargs):
         marker = torch.ones((1, 1), dtype=torch.long, device=input_ids.device)
         return torch.cat((input_ids, marker), dim=1)
-
-
-def _message_from_prompt_for_test(prompt: str) -> str:
-    return prompt.split("MESSAGE=", 1)[1].split("\\nTASK=", 1)[0].strip()
 
 
 class PACSmolFineTuneTests(unittest.TestCase):
@@ -140,14 +136,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "report_sentiment": "neutral",
         })
         contextual = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "RECENT_CONVERSATION=Flint: The north bank looks firm. | Ash: I have not checked it.\\n"
-            "MESSAGE=Did you check the lower stones?\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "RECENT_CONVERSATION=Flint: The north bank looks firm. | Ash: I have not checked it.\n"
+            "MESSAGE=Did you check the lower stones?\nTASK=reply-json"
         )
         single_turn = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "RECENT_CONVERSATION=No recent conversation with this subject.\\n"
-            "MESSAGE=Did you check the lower stones?\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "RECENT_CONVERSATION=No recent conversation with this subject.\n"
+            "MESSAGE=Did you check the lower stones?\nTASK=reply-json"
         )
 
         self.assertEqual(dialogue_training_group_key(contextual, target), "NONE:incoming_contextual")
@@ -157,9 +153,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_generation_report_measures_contextual_incoming_separately(self):
         contextual_prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "RECENT_CONVERSATION=Flint: The north bank looks firm. | Ash: I have not checked it.\\n"
-            "MESSAGE=Did you check the lower stones?\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "RECENT_CONVERSATION=Flint: The north bank looks firm. | Ash: I have not checked it.\n"
+            "MESSAGE=Did you check the lower stones?\nTASK=reply-json"
         )
         target = json.dumps({
             "reply": "Only the upper edge. The lower stones are wet.",
@@ -556,7 +552,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertGreaterEqual(len(initiative_examples) - initiative_silences, 24)
         contextual_examples = [
             (prompt, target) for prompt, target in examples
-            if not _message_from_prompt_for_test(prompt).startswith("Speak to ")
+            if not _message_from_prompt(prompt).startswith("Speak to ")
             and _has_recent_conversation_context(prompt)
         ]
         self.assertGreaterEqual(len(contextual_examples), 48)
