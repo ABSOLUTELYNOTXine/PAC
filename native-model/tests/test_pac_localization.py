@@ -42,6 +42,15 @@ class PACLocalizationTests(unittest.TestCase):
             / "absolutelynotxine"
             / "pac"
             / "minecraft"
+            / "PACSubjectEntity.java",
+            REPOSITORY_ROOT
+            / "src"
+            / "main"
+            / "java"
+            / "com"
+            / "absolutelynotxine"
+            / "pac"
+            / "minecraft"
             / "PACLanguageRuntime.java",
         )
         for source_path in live_sources:
