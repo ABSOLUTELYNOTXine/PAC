@@ -105,6 +105,7 @@
 - [x] Deduplicate retried incoming utterances by message UUID and store generated utterances only when speech is emitted; keep schema-v1 NBT histories loadable
 - [x] Add embedded SmolLM2 INT4 language-model load, status and inference diagnostic commands
 - [x] Smoke-test the exported INT4 model with the pinned ONNX Runtime GenAI CPU runtime before artifact publication
+- [x] Add a Windows-only Java/JNI smoke test that loads embedded INT4 resources and generates a structured PAC turn
 - [ ] Evaluate PAC fine-tuned SmolLM2 dialogue quality, intent accuracy and latency in a live Forge session
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
 - [x] Include the nearest line-of-sight visible and storable dropped item in dialogue context before the model can propose collection
