@@ -43,31 +43,51 @@ ALLOWED_ACTIONS = frozenset({
 })
 
 OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
-{"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"one or two short natural spoken sentences"}
-Choose the action first, before writing the reply.
-The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
-Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
-For proactive messages that begin with "Speak to", reply with exactly [SILENCE] when there is no useful information grounded in personal memory or current perception. For incoming messages, answer naturally instead of using [SILENCE].
-Use COLLECT_VISIBLE_ITEM only when VISIBLE_COLLECTIBLE_ITEM names an available visible item; otherwise use NONE.
+OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+The action field must contain exactly one of these values: NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM.
+For incoming messages:
+- FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when the speaker clearly asks you to come along, follow them, or move together.
+- STOP means remain at the current position and stop moving. Choose it only for a direct instruction to wait here, stay here, hold position, or stop moving. It does not mean avoid an area, stand behind something, or walk to a named place.
+- COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when the message explicitly asks for pickup and VISIBLE_COLLECTIBLE_ITEM names a real visible item in the supplied context.
+- NONE means ordinary conversation, questions, observations, warnings, suggestions, and plans that do not request one of those three actions.
+Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. Do not infer an action from a reply you are writing.
+The reply field must always be one plain JSON string containing one or two short natural spoken sentences. Never put an object, array, action label, or second JSON structure inside reply. For incoming messages, answer naturally and do not use [SILENCE].
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
-Use report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
-Do not add Markdown, commentary, explanations or any text before or after the JSON object."""
+Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
+Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 
 
+INITIATIVE_OUTPUT_CONTRACT = """TASK=reply-json
+OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+For peer-to-peer initiative, the action field must always be NONE.
+The reply field must always be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
+Use exactly [SILENCE] only when there is no useful grounded information to share. Do not invent an update just to fill the reply.
+Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
+Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
+Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 def training_prompt(prompt: str) -> str:
-    """Make training and held-out prompts carry the same output contract as the game runtime."""
+    """Build a mode-specific prompt matching the in-game output contract."""
     prefix = prompt.strip()
     if "VISIBLE_COLLECTIBLE_ITEM=" not in prefix:
-        visible_item_line = "VISIBLE_COLLECTIBLE_ITEM=not reported in this example"
-        if "\nTASK=reply-json" in prefix:
-            prefix = prefix.replace("\nTASK=reply-json", f"\n{visible_item_line}\nTASK=reply-json", 1)
+        visible_item_line = "VISIBLE_COLLECTIBLE_ITEM=none"
+        if "\\nTASK=reply-json" in prefix:
+            prefix = prefix.replace(
+                "\\nTASK=reply-json",
+                f"\\n{visible_item_line}\\nTASK=reply-json",
+                1,
+            )
         else:
-            prefix += f"\n{visible_item_line}"
+            prefix += f"\\n{visible_item_line}"
+
+    message = _message_from_prompt(prefix)
+    contract = (
+        INITIATIVE_OUTPUT_CONTRACT
+        if message.startswith("Speak to ")
+        else OUTPUT_CONTRACT
+    )
     if "TASK=reply-json" in prefix:
         prefix = prefix.split("TASK=reply-json", 1)[0].rstrip()
-    return f"{prefix}\n{OUTPUT_CONTRACT}"
-
+    return f"{prefix}\\n{contract}"
 
 def parse_structured_output(text: str) -> dict[str, object] | None:
     first = text.find("{")
@@ -349,45 +369,91 @@ def score_action_predictions(
         "per_action": per_action,
     }
 
-def action_priority_token_ids(tokenizer) -> frozenset[int]:
-    """Return tokenizer IDs used by the bounded PAC action labels."""
-    token_ids: set[int] = set()
-    for action in sorted(ALLOWED_ACTIONS):
-        encoded = tokenizer.encode(action, add_special_tokens=False)
-        if not encoded:
-            raise ValueError(f"tokenizer produced no IDs for PAC action {action}")
-        token_ids.update(int(token_id) for token_id in encoded)
-    if not token_ids:
-        raise ValueError("tokenizer produced no PAC action-token IDs")
-    return frozenset(token_ids)
+def action_value_token_mask(
+    tokenizer,
+    completion: str,
+    input_ids: list[int],
+    labels: list[int],
+) -> list[bool]:
+    """Mark only the supervised tokens that encode the JSON action value."""
+    match = re.search(r'"action"\\s*:\\s*"([^"]+)"', completion)
+    if match is None or match.group(1) not in ALLOWED_ACTIONS:
+        raise ValueError("PAC target is missing a valid JSON action field")
+
+    encoded = tokenizer(
+        completion,
+        add_special_tokens=False,
+        return_offsets_mapping=True,
+    )
+    completion_ids = list(encoded["input_ids"])
+    offsets = list(encoded["offset_mapping"])
+    if len(completion_ids) != len(offsets) or not completion_ids:
+        raise ValueError("tokenizer returned invalid action-field offsets")
+
+    supervised_start = next(
+        (index for index, label in enumerate(labels) if label != -100),
+        None,
+    )
+    if supervised_start is None:
+        raise ValueError("PAC target contains no supervised tokens")
+    if input_ids[supervised_start:supervised_start + len(completion_ids)] != completion_ids:
+        raise ValueError(
+            "chat-template completion tokens do not align with the raw JSON target"
+        )
+
+    action_mask = [False] * len(input_ids)
+    action_start, action_end = match.span(1)
+    for token_index, (offset_start, offset_end) in enumerate(offsets):
+        if offset_end > action_start and offset_start < action_end:
+            absolute_index = supervised_start + token_index
+            if absolute_index >= len(labels) or labels[absolute_index] == -100:
+                raise ValueError("PAC action token is outside the supervised target")
+            action_mask[absolute_index] = True
+
+    if not any(action_mask):
+        raise ValueError("PAC action field produced no supervised tokenizer positions")
+    return action_mask
 
 
 def validate_action_token_coverage(
-    tokenizer,
     examples: list[tuple[str, str]],
-    encoded_examples: list[tuple[list[int], list[int], float]],
+    encoded_examples: list[tuple[list[int], list[int], list[bool], float]],
 ) -> dict[str, int]:
-    """Fail if any action label has no token overlap in its supervised target."""
+    """Fail if an exact action-field span is absent from any supervised example."""
     if len(examples) != len(encoded_examples):
         raise ValueError("PAC action-token coverage inputs must have matching lengths")
     coverage = {action: 0 for action in ALLOWED_ACTIONS}
-    for (_, completion), (_, labels, _) in zip(examples, encoded_examples):
+    for (_, completion), encoded in zip(examples, encoded_examples):
+        if len(encoded) != 4:
+            raise ValueError("PAC encoded action example must include its exact token mask")
+        input_ids, labels, action_mask, _ = encoded
+        if len(input_ids) != len(labels) or len(action_mask) != len(labels):
+            raise ValueError("PAC action-token mask must align with input IDs and labels")
         payload = json.loads(completion)
         action = payload.get("action") if isinstance(payload, dict) else None
         if action not in ALLOWED_ACTIONS:
             raise ValueError(f"unsupported action target for token coverage: {action!r}")
-        action_ids = set(tokenizer.encode(action, add_special_tokens=False))
-        supervised_ids = {token_id for token_id in labels if token_id != -100}
-        if not action_ids.intersection(supervised_ids):
-            raise ValueError(
-                f"tokenizer action IDs for {action} do not occur in its supervised target"
-            )
+        positions = [index for index, marked in enumerate(action_mask) if marked]
+        if not positions:
+            raise ValueError(f"action field for {action} has no supervised tokenizer positions")
+        if any(labels[index] == -100 for index in positions):
+            raise ValueError(f"action field for {action} includes an unsupervised token")
         coverage[action] += 1
     if any(count == 0 for count in coverage.values()):
         missing = [action for action, count in coverage.items() if count == 0]
         raise ValueError(f"PAC action-token coverage missing action classes: {missing}")
     return coverage
 
+
+def action_token_span_counts(
+    examples: list[tuple[str, str]],
+    encoded_examples: list[tuple[list[int], list[int], list[bool], float]],
+) -> dict[str, int]:
+    counts = {action: 0 for action in ALLOWED_ACTIONS}
+    for (_, completion), (_, _, mask, _) in zip(examples, encoded_examples):
+        action = json.loads(completion)["action"]
+        counts[action] += sum(mask)
+    return counts
 
 def encode_dialogue(
     tokenizer,
@@ -619,10 +685,10 @@ def weighted_causal_lm_batch_loss(
     labels: torch.Tensor,
     sample_weights: list[float],
     gradient_accumulation: int,
-    priority_token_ids: frozenset[int] | set[int] = frozenset(),
+    priority_token_mask: torch.Tensor | None = None,
     priority_token_weight: float = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return a per-example weighted causal-LM loss while ignoring padded labels."""
+    """Return per-example loss with extra weight only on exact action-field tokens."""
     if logits.ndim != 3 or labels.ndim != 2:
         raise ValueError("batched PAC language logits/labels have invalid dimensions")
     if logits.shape[:2] != labels.shape:
@@ -635,8 +701,11 @@ def weighted_causal_lm_batch_loss(
         raise ValueError("batched PAC dialogue must contain at least two tokens")
     if not math.isfinite(priority_token_weight) or priority_token_weight < 1.0:
         raise ValueError("priority_token_weight must be finite and at least one")
-    if any(not isinstance(token_id, int) or token_id < 0 for token_id in priority_token_ids):
-        raise ValueError("priority token IDs must be non-negative integers")
+    if priority_token_mask is not None:
+        if priority_token_mask.shape != labels.shape:
+            raise ValueError("priority token mask must align with PAC labels")
+        if priority_token_mask.dtype != torch.bool:
+            raise ValueError("priority token mask must use boolean values")
 
     shift_logits = logits[:, :-1, :].contiguous()
     shift_labels = labels[:, 1:].contiguous()
@@ -648,10 +717,12 @@ def weighted_causal_lm_batch_loss(
     )
     supervised_mask = shift_labels.ne(-100)
     token_weights = supervised_mask.to(dtype=token_losses.dtype)
-    if priority_token_ids and priority_token_weight > 1.0:
-        priority_mask = torch.zeros_like(supervised_mask)
-        for token_id in priority_token_ids:
-            priority_mask |= shift_labels.eq(token_id)
+    if priority_token_mask is not None and priority_token_weight > 1.0:
+        priority_mask = priority_token_mask[:, 1:].to(
+            device=labels.device, dtype=torch.bool
+        )
+        if torch.any(priority_mask & ~supervised_mask):
+            raise ValueError("priority token mask marks a non-supervised target token")
         token_weights = torch.where(
             priority_mask,
             torch.full_like(token_weights, priority_token_weight),
@@ -667,7 +738,6 @@ def weighted_causal_lm_batch_loss(
     )
     weighted_loss = torch.sum(per_example_losses * weights) / gradient_accumulation
     return weighted_loss, per_example_losses
-
 
 def train(
     dataset: Path,
@@ -720,17 +790,24 @@ def train(
 
     class_loss_weights = action_class_loss_weights(train_examples)
     dialogue_group_loss_weights = dialogue_training_group_loss_weights(train_examples)
-    action_tokens = action_priority_token_ids(tokenizer)
     action_token_loss_weight = ACTION_TOKEN_LOSS_WEIGHT
-    encoded_train = [
-        (
-            *encode_dialogue(tokenizer, prompt, completion, max_sequence_length),
-            dialogue_group_loss_weights[dialogue_training_group_key(prompt, completion)],
+    encoded_train = []
+    for prompt, completion in train_examples:
+        input_ids, labels = encode_dialogue(
+            tokenizer, prompt, completion, max_sequence_length
         )
-        for prompt, completion in train_examples
-    ]
+        action_mask = action_value_token_mask(
+            tokenizer, completion, input_ids, labels
+        )
+        sample_weight = dialogue_group_loss_weights[
+            dialogue_training_group_key(prompt, completion)
+        ]
+        encoded_train.append((input_ids, labels, action_mask, sample_weight))
     action_token_coverage = validate_action_token_coverage(
-        tokenizer, train_examples, encoded_train
+        train_examples, encoded_train
+    )
+    action_token_span_coverage = action_token_span_counts(
+        train_examples, encoded_train
     )
     optimizer = torch.optim.AdamW(
         [parameter for parameter in model.parameters() if parameter.requires_grad],
@@ -768,11 +845,17 @@ def train(
                 dtype=torch.long,
             )
             attention_mask = torch.zeros_like(input_ids)
+            priority_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
             sample_weights: list[float] = []
-            for row_index, (input_values, label_values, action_weight) in enumerate(examples):
+            for row_index, (
+                input_values, label_values, action_values, action_weight
+            ) in enumerate(examples):
                 sequence_length = len(input_values)
                 input_ids[row_index, :sequence_length] = torch.tensor(input_values, dtype=torch.long)
                 labels[row_index, :sequence_length] = torch.tensor(label_values, dtype=torch.long)
+                priority_token_mask[row_index, :sequence_length] = torch.tensor(
+                    action_values, dtype=torch.bool
+                )
                 attention_mask[row_index, :sequence_length] = 1
                 sample_weights.append(action_weight)
 
@@ -789,7 +872,7 @@ def train(
                 labels,
                 sample_weights,
                 accumulation_divisor,
-                priority_token_ids=action_tokens,
+                priority_token_mask=priority_token_mask,
                 priority_token_weight=action_token_loss_weight,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
@@ -850,8 +933,9 @@ def train(
             "out by the longer natural-language reply"
         ),
         "action_token_loss_weight": action_token_loss_weight,
-        "action_priority_token_count": len(action_tokens),
+        "action_priority_token_count": sum(action_token_span_coverage.values()),
         "action_token_target_coverage": action_token_coverage,
+        "action_token_span_coverage": action_token_span_coverage,
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "micro_batch_size": micro_batch_size,
