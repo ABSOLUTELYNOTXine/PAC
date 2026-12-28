@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -139,6 +140,11 @@ public final class PACLanguageRuntime {
     ) {
         public LanguageTurn {
             reply = sanitizeGeneratedText(reply);
+            if (Set.of("undefined", "null", "n/a", "tbd", "placeholder")
+                    .contains(reply.strip().toLowerCase(Locale.ROOT))) {
+                // Preserve a valid action, but never speak a model/data placeholder.
+                reply = SILENCE;
+            }
             if (reply.length() > MAX_REPLY_CHARS) {
                 reply = reply.substring(0, MAX_REPLY_CHARS).stripTrailing();
             }
