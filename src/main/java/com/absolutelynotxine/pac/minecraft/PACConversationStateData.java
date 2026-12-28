@@ -4,10 +4,13 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
+import com.absolutelynotxine.pac.communication.SpeechMessage;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Small private dialogue history for one subject.
@@ -16,7 +19,7 @@ import java.util.List;
  * stores its own recent user/peer turns and its own spoken replies in NBT.
  */
 public final class PACConversationStateData {
-    private static final int SCHEMA_VERSION = 1;
+    private static final int SCHEMA_VERSION = 2;
     private static final int MAX_TURNS = 8;
     private static final int MAX_SPEAKER_CHARS = 48;
     private static final int MAX_TEXT_CHARS = 320;
@@ -24,13 +27,29 @@ public final class PACConversationStateData {
     private final Deque<Turn> turns = new ArrayDeque<>();
 
     public synchronized void record(String speaker, String text) {
+        appendTurn(speaker, text, null);
+    }
+
+    /**
+     * Records one transported utterance exactly once. Pending messages may be
+     * retried after an inference failure, so their stable UUID is the de-duplication key.
+     */
+    public synchronized void recordMessage(SpeechMessage message) {
+        if (message == null) return;
+        for (Turn turn : turns) {
+            if (message.messageId().equals(turn.messageId())) return;
+        }
+        appendTurn(message.speakerName(), message.content(), message.messageId());
+    }
+
+    private void appendTurn(String speaker, String text, UUID messageId) {
         String cleanSpeaker = clean(speaker, MAX_SPEAKER_CHARS);
         String cleanText = clean(text, MAX_TEXT_CHARS);
         if (cleanSpeaker.isBlank() || cleanText.isBlank()
                 || cleanText.equalsIgnoreCase("[SILENCE]")) {
             return;
         }
-        turns.addLast(new Turn(cleanSpeaker, cleanText));
+        turns.addLast(new Turn(cleanSpeaker, cleanText, messageId));
         while (turns.size() > MAX_TURNS) turns.removeFirst();
     }
 
@@ -57,6 +76,7 @@ public final class PACConversationStateData {
             CompoundTag entry = new CompoundTag();
             entry.putString("speaker", turn.speaker());
             entry.putString("text", turn.text());
+            if (turn.messageId() != null) entry.putUUID("messageId", turn.messageId());
             entries.add(entry);
         }
         saved.put("turns", entries);
@@ -67,7 +87,8 @@ public final class PACConversationStateData {
         turns.clear();
         if (parent == null || !parent.contains("pac_conversation_state", Tag.TAG_COMPOUND)) return;
         CompoundTag saved = parent.getCompound("pac_conversation_state");
-        if (saved.getInt("schema") != SCHEMA_VERSION
+        int schema = saved.getInt("schema");
+        if (schema < 1 || schema > SCHEMA_VERSION
                 || !saved.contains("turns", Tag.TAG_LIST)) {
             return;
         }
@@ -78,7 +99,8 @@ public final class PACConversationStateData {
             String speaker = clean(entry.getString("speaker"), MAX_SPEAKER_CHARS);
             String text = clean(entry.getString("text"), MAX_TEXT_CHARS);
             if (!speaker.isBlank() && !text.isBlank()) {
-                turns.addLast(new Turn(speaker, text));
+                UUID messageId = entry.hasUUID("messageId") ? entry.getUUID("messageId") : null;
+                turns.addLast(new Turn(speaker, text, messageId));
             }
         }
     }
@@ -94,6 +116,9 @@ public final class PACConversationStateData {
         return result;
     }
 
-    public record Turn(String speaker, String text) {
+    public record Turn(String speaker, String text, UUID messageId) {
+        public Turn(String speaker, String text) {
+            this(speaker, text, null);
+        }
     }
 }
