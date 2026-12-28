@@ -321,7 +321,8 @@ public final class PACLanguageRuntime {
                 .append(" only when you have something useful to discuss.\n")
                 .append("TASK=reply-json\n")
                 .append("OUTPUT=Return exactly one JSON object with keys reply, action, report_person, report_sentiment. ")
-                .append("For peer dialogue, action must be NONE. report_person is empty and report_sentiment neutral ")
+                .append("For peer dialogue, action must be NONE. Use reply=[SILENCE] only when this is a proactive initiative prompt and you have no useful grounded information to share. ")
+                .append("report_person is empty and report_sentiment neutral ")
                 .append("unless you are deliberately passing on a personally grounded warning. ")
                 .append("No Markdown or text outside the JSON object.\n");
         return new Prompt(context.toString(), "");
