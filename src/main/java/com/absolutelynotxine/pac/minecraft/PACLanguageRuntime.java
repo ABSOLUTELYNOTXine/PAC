@@ -154,19 +154,11 @@ public final class PACLanguageRuntime {
 
     private static Prompt buildTurnPrompt(PACSubjectEntity subject, SpeechMessage heard) {
         Prompt base = buildReplyPrompt(subject, heard);
-        String instruction = """
-                TASK=reply-json
-                OUTPUT=Return one JSON object with keys reply, action, report_person, report_sentiment.
-                ACTION must be NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
-                FOLLOW_SPEAKER requires a clear request to follow. STOP requires a clear request to wait.
-                COLLECT_VISIBLE_ITEM requires a currently visible dropped item.
-                report_person must be an exact known name only when you deliberately tell another tribe
-                member about a personally grounded incident. report_sentiment is negative only then.
-                Do not invent a person, incident, memory or action. Use empty report_person and neutral
-                report_sentiment for ordinary dialogue. The reply must be concise and in the requested language.
-                """;
-        return new Prompt(base.system() + "\n" + instruction
-                + "\nTASK=reply-json\nOUTPUT=", "");
+        String schema = "TASK=reply-json\\n"
+                + "OUTPUT=JSON keys: reply, action, report_person, report_sentiment. "
+                + "action is NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM. "
+                + "Use only clear requests and directly grounded memories. Never invent events or people.\\n";
+        return new Prompt(base.system() + schema, "");
     }
 
     private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
@@ -224,20 +216,20 @@ public final class PACLanguageRuntime {
         context.append("[PAC_DIALOGUE_V1]\n")
                 .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\n')
                 .append("LANGUAGE=").append(settings().language()).append('\n')
-                .append("ACTIVITY=").append(shorten(subject.describeCurrentAction(false), 90)).append('\n')
-                .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(false), 90)).append('\n')
-                .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\n')
-                .append("INVENTORY=").append(shorten(subject.describeInventory(), 120)).append('\n')
+                .append("ACTIVITY=").append(shorten(subject.describeCurrentAction(false), 48)).append('\n')
+                .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(false), 40)).append('\n')
+                .append("PLAN=").append(shorten(tribePlanContext(subject), 85)).append('\n')
+                .append("INVENTORY=").append(shorten(subject.describeInventory(), 50)).append('\n')
                 .append("RELATIONSHIP=").append(heard.speakerName())
                 .append(", familiarity=").append(format(relationship.familiarity()))
                 .append(", trust=").append(format(relationship.trust()))
                 .append(", bond=").append(format(relationship.bond())).append('\n')
-                .append("MEMORY=").append(shorten(recentMemoryText(subject), 420)).append('\n')
+                .append("MEMORY=").append(shorten(recentMemoryText(subject), 120)).append('\n')
                 .append("BELIEFS=").append(shorten(
-                        subject.mind().reasoningCore().languageContext(5), 320)).append('\n')
+                        subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
                 .append("QUESTIONS=").append(shorten(
-                        subject.mind().reasoningCore().languageGoals(3), 180)).append('\n')
-                .append("MESSAGE=").append(shorten(heard.content(), 240)).append('\n');
+                        subject.mind().reasoningCore().languageGoals(3), 70)).append('\n')
+                .append("MESSAGE=").append(shorten(heard.content(), 140)).append('\n');
         return new Prompt(context.toString(), "");
     }
 
@@ -256,9 +248,9 @@ public final class PACLanguageRuntime {
                 .append(", familiarity=").append(format(relationship.familiarity()))
                 .append(", trust=").append(format(relationship.trust()))
                 .append(", bond=").append(format(relationship.bond())).append('\n')
-                .append("MEMORY=").append(shorten(recentMemoryText(subject), 420)).append('\n')
+                .append("MEMORY=").append(shorten(recentMemoryText(subject), 120)).append('\n')
                 .append("BELIEFS=").append(shorten(
-                        subject.mind().reasoningCore().languageContext(5), 320)).append('\n')
+                        subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
                 .append("MESSAGE=Speak to ").append(peerName)
                 .append(" only when you have something useful to discuss.\n")
                 .append("TASK=reply-json\nOUTPUT=");
