@@ -100,6 +100,23 @@ def _message_from_prompt(prompt: str) -> str:
     return prompt.split("MESSAGE=", 1)[1].split("\nTASK=", 1)[0].strip()
 
 
+def _recent_conversation_from_prompt(prompt: str) -> str:
+    if "RECENT_CONVERSATION=" not in prompt:
+        return ""
+    return prompt.split("RECENT_CONVERSATION=", 1)[1].split("\nMESSAGE=", 1)[0].strip()
+
+
+def _has_recent_conversation_context(prompt: str) -> bool:
+    context = " ".join(_recent_conversation_from_prompt(prompt).casefold().split())
+    if not context:
+        return False
+    return not context.startswith((
+        "no recent conversation",
+        "no prior conversation",
+        "none",
+    ))
+
+
 def _normalise_for_echo(value: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
 
@@ -155,7 +172,12 @@ def split_examples(
         if action not in ALLOWED_ACTIONS:
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
         message = _message_from_prompt(prompt)
-        interaction_type = "initiative" if message.startswith("Speak to ") else "incoming"
+        if message.startswith("Speak to "):
+            interaction_type = "initiative"
+        elif _has_recent_conversation_context(prompt):
+            interaction_type = "incoming_contextual"
+        else:
+            interaction_type = "incoming"
         if interaction_type == "initiative":
             reply = payload.get("reply") if isinstance(payload, dict) else ""
             initiative_mode = "silence" if isinstance(reply, str) and reply.strip().casefold() == "[silence]" else "speech"
@@ -225,6 +247,8 @@ def dialogue_training_group_key(prompt: str, completion: str) -> str:
             if isinstance(reply, str) and reply.strip().casefold() == "[silence]"
             else "initiative_speech"
         )
+    elif _has_recent_conversation_context(prompt):
+        mode = "incoming_contextual"
     else:
         mode = "incoming"
     return f"{action}:{mode}"
@@ -357,7 +381,12 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
 
     for prompt, expected in selected:
         source_message = _message_from_prompt(prompt)
-        interaction_type = "initiative" if source_message.startswith("Speak to ") else "incoming"
+        if source_message.startswith("Speak to "):
+            interaction_type = "initiative"
+        elif _has_recent_conversation_context(prompt):
+            interaction_type = "incoming_contextual"
+        else:
+            interaction_type = "incoming"
         bucket = interaction_counts.setdefault(interaction_type, {
             "examples": 0,
             "valid_json": 0,
