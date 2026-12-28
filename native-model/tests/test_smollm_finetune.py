@@ -203,9 +203,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
             set(action_counts),
             {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
         )
-        self.assertGreaterEqual(action_counts["FOLLOW_SPEAKER"], 20)
-        self.assertGreaterEqual(action_counts["STOP"], 20)
-        self.assertGreaterEqual(action_counts["COLLECT_VISIBLE_ITEM"], 20)
+        self.assertGreaterEqual(action_counts["FOLLOW_SPEAKER"], 40)
+        self.assertGreaterEqual(action_counts["STOP"], 40)
+        self.assertGreaterEqual(action_counts["COLLECT_VISIBLE_ITEM"], 40)
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
                 self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
