@@ -60,6 +60,63 @@ class PACSmolLanguageModelTest {
     }
 
     @Test
+    void obsoleteVerifiedBundleFilesAreRemovedButCurrentOrModifiedFilesSurvive() throws IOException {
+        Path directory = Files.createTempDirectory("pac-model-bundle-cleanup");
+        Path obsolete = directory.resolve("obsolete.onnx");
+        Path current = directory.resolve("model.onnx");
+        Path modified = directory.resolve("user-modified.onnx");
+        Files.writeString(obsolete, "old embedded model file");
+        Files.writeString(current, "still bundled");
+        Files.writeString(modified, "user replacement");
+
+        String obsoleteHash = PACSmolLanguageModel.sha256(obsolete);
+        String currentHash = PACSmolLanguageModel.sha256(current);
+        String previousModifiedHash = PACSmolLanguageModel.sha256(
+                writePreviousVersion(directory.resolve("previous.bin")));
+
+        PACSmolLanguageModel.removeObsoleteBundleFiles(
+                directory,
+                List.of(
+                        obsoleteHash + " obsolete.onnx",
+                        currentHash + " model.onnx",
+                        previousModifiedHash + " user-modified.onnx"
+                ),
+                java.util.Set.of(Path.of("model.onnx"))
+        );
+
+        assertFalse(Files.exists(obsolete));
+        assertTrue(Files.isRegularFile(current));
+        assertTrue(Files.isRegularFile(modified));
+        assertEquals("user replacement", Files.readString(modified));
+    }
+
+    @Test
+    void cleanupIgnoresLegacyAndUnsafeManifestEntries() throws IOException {
+        Path directory = Files.createTempDirectory("pac-model-bundle-cleanup-legacy");
+        Path legacy = directory.resolve("legacy.onnx");
+        Files.writeString(legacy, "legacy user file");
+        String hash = PACSmolLanguageModel.sha256(legacy);
+
+        PACSmolLanguageModel.removeObsoleteBundleFiles(
+                directory,
+                List.of(
+                        "legacy.onnx",
+                        hash + " ../outside.onnx"
+                ),
+                java.util.Set.of()
+        );
+
+        assertTrue(Files.isRegularFile(legacy));
+        assertEquals("legacy user file", Files.readString(legacy));
+        assertFalse(Files.exists(directory.getParent().resolve("outside.onnx")));
+    }
+
+    private static Path writePreviousVersion(Path file) throws IOException {
+        Files.writeString(file, "previous embedded version");
+        return file;
+    }
+
+    @Test
     void rejectsLegacyPathOnlyAndUnsafeManifestEntries() throws IOException {
         Path directory = Files.createTempDirectory("pac-model-manifest-validation");
         Path modelFile = directory.resolve("model.onnx");
