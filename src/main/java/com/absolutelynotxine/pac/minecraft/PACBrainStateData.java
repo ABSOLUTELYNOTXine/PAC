@@ -3,10 +3,11 @@ package com.absolutelynotxine.pac.minecraft;
 import net.minecraft.nbt.CompoundTag;
 
 /**
- * Versioned, per-entity storage for one PACBrain recurrent state.
+ * Versioned, per-entity persistence for PACBrain recurrent and associative state.
  *
- * This is only the persistence boundary. It does not run inference or imply
- * that the Forge sensory/action adapter is already connected.
+ * The inference coordinator schedules model steps and commits validated outputs
+ * here. This class owns defensive snapshots, schema validation and NBT storage;
+ * it does not select Minecraft movement or interaction actions.
  */
 public final class PACBrainStateData {
     public static final int STATE_SCHEMA_VERSION = 1;
