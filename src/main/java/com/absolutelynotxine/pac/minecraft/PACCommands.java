@@ -339,7 +339,7 @@ public final class PACCommands {
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         PACBrainOnnxRuntime.getInstance().unloadAsync();
-        PACNativeLanguageModel.getInstance().shutdown();
+        PACNativeLanguageModel.getInstance().unload();
     }
 
     private static int spawnTribe(CommandContext<CommandSourceStack> context) {
