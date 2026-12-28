@@ -240,7 +240,13 @@ public final class PACSmolLanguageModel {
 
     private static void ensureModelDirectory(Path directory) throws IOException {
         Path config = directory.resolve("genai_config.json");
-        if (Files.isRegularFile(config) && Files.isRegularFile(directory.resolve("model.onnx"))) {
+        Path graph = directory.resolve("model.onnx");
+        Path tokenizerFile = directory.resolve("tokenizer.json");
+        Path tokenizerConfig = directory.resolve("tokenizer_config.json");
+        // A complete user-provided model directory is respected as an override.
+        // A partial prior extraction must continue from the embedded manifest.
+        if (Files.isRegularFile(config) && Files.isRegularFile(graph)
+                && Files.isRegularFile(tokenizerFile) && Files.isRegularFile(tokenizerConfig)) {
             return;
         }
 
@@ -285,8 +291,10 @@ public final class PACSmolLanguageModel {
                 }
             }
         }
-        if (!Files.isRegularFile(config) || !Files.isRegularFile(directory.resolve("model.onnx"))) {
-            throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory.");
+        if (!Files.isRegularFile(config) || !Files.isRegularFile(graph)
+                || !Files.isRegularFile(tokenizerFile) || !Files.isRegularFile(tokenizerConfig)) {
+            throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory "
+                    + "(genai_config.json, model.onnx, tokenizer.json, tokenizer_config.json are required).");
         }
     }
 
