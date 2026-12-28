@@ -636,10 +636,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
             for index in range(39):
                 rows.append({
                     "prompt": (
-                        "[PAC_DIALOGUE_V1]\\n"
-                        f"SUBJECT=Subject{index}\\n"
-                        f"MESSAGE=Where is the stream number {index}?\\n"
-                        "TASK=reply-json\\nOUTPUT="
+                        "[PAC_DIALOGUE_V1]\n"
+                        f"SUBJECT=Subject{index}\n"
+                        f"MESSAGE=Where is the stream number {index}?\n"
+                        "TASK=reply-json\nOUTPUT="
                     ),
                     "completion": json.dumps({
                         "reply": f"I saw stream {index} east of camp.",
@@ -650,9 +650,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 })
             rows.append({
                 "prompt": (
-                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-                    "MESSAGE=Speak to Flint only when you have something useful to discuss.\\n"
-                    "TASK=reply-json\\nOUTPUT="
+                    "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                    "MESSAGE=Speak to Flint only when you have something useful to discuss.\n"
+                    "TASK=reply-json\nOUTPUT="
                 ),
                 "completion": json.dumps({
                     "reply": "[SILENCE]",
@@ -662,7 +662,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 }),
             })
             path.write_text(
-                "".join(json.dumps(row) + "\\n" for row in rows),
+                "".join(json.dumps(row) + "\n" for row in rows),
                 encoding="utf-8",
             )
             loaded = load_examples(path)
