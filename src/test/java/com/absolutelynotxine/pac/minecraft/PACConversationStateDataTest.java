@@ -25,6 +25,24 @@ class PACConversationStateDataTest {
     }
 
     @Test
+    void retryPromptContextExcludesTheCurrentMessageButKeepsEarlierTurns() {
+        java.util.UUID messageId = java.util.UUID.randomUUID();
+        SpeechMessage current = new SpeechMessage(
+                messageId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "Where is the stream?", 43L
+        );
+        PACConversationStateData data = new PACConversationStateData();
+        data.record("Ash", "I saw a stream east of camp.");
+        data.recordMessage(current);
+
+        String retryContext = data.promptContextExcluding(messageId);
+
+        assertTrue(retryContext.contains("I saw a stream east of camp."));
+        assertFalse(retryContext.contains("Where is the stream?"));
+    }
+
+    @Test
     void dialogueHistorySurvivesEntityNbtSaveAndLoad() {
         PACConversationStateData original = new PACConversationStateData();
         original.record("Player", "There is a cave near the river.");
