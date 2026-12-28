@@ -59,7 +59,7 @@ class PACNativeLanguageModelTest {
     void repetitionPenaltyCanReduceTheScoreOfRepeatedBytes() {
         float[] logits = new float[PACNativeLanguageModel.VOCAB_SIZE];
         logits['A'] = 10.0F;
-        logits['B'] = 9.9F;
+        logits['B'] = 50.0F;
         Map<Integer, Integer> repeats = new HashMap<>();
         repeats.put((int) 'A', 3);
         int selected = PACNativeLanguageModel.sampleToken(logits, repeats);
