@@ -256,8 +256,11 @@ public final class PACNativeLanguageModel {
         }
     }
 
-    public String generate(String prompt, int requestedOutputBytes) {
-        if (prompt == null || prompt.isBlank()) return "[SILENCE]";
+    public GenerationResult generate(
+            String prompt, int requestedOutputBytes, float[][][] previousSubjectState) {
+        if (prompt == null || prompt.isBlank()) {
+            return new GenerationResult("[SILENCE]", previousSubjectState);
+        }
         if (session == null) loadBlocking();
 
         OrtSession current = session;
@@ -274,10 +277,11 @@ public final class PACNativeLanguageModel {
         Map<Integer, Integer> recentCounts = new HashMap<>();
         float[][][] state = null;
         long[] nextInput = initialTokens;
+        float[][][] initialState = validatedStateOrZero(current, previousSubjectState);
 
         try {
             try (OnnxTensor tokenTensor = OnnxTensor.createTensor(env, new long[][]{nextInput});
-                 OnnxTensor stateTensor = OnnxTensor.createTensor(env, zeroState(current))) {
+                 OnnxTensor stateTensor = OnnxTensor.createTensor(env, initialState)) {
                 try (OrtSession.Result result = current.run(Map.of(
                         "token_ids", tokenTensor,
                         "initial_state", stateTensor))) {
@@ -288,7 +292,7 @@ public final class PACNativeLanguageModel {
                             .orElseThrow(() -> new IllegalStateException("Missing PAC language recurrent state."))
                             .getValue();
                     int token = sampleToken(logits[0], recentCounts);
-                    if (token == EOS_TOKEN) return "[SILENCE]";
+                    if (token == EOS_TOKEN) return new GenerationResult("[SILENCE]", state);
                     generated[generatedCount++] = (byte) token;
                     recentCounts.merge(token, 1, Integer::sum);
                     nextInput = new long[]{token};
@@ -326,7 +330,30 @@ public final class PACNativeLanguageModel {
         }
 
         String decoded = decodeGenerated(generated, generatedCount);
-        return decoded.isBlank() ? "[SILENCE]" : decoded;
+        return new GenerationResult(
+                decoded.isBlank() ? "[SILENCE]" : decoded, state);
+    }
+
+    private static float[][][] validatedStateOrZero(
+            OrtSession current, float[][][] previous) throws OrtException {
+        if (previous == null) return zeroState(current);
+        Map<String, String> metadata = current.getMetadata().getCustomMetadata();
+        int layers = Integer.parseInt(metadata.get("pac.layers"));
+        int hidden = Integer.parseInt(metadata.get("pac.hidden_size"));
+        if (previous.length != layers) return zeroState(current);
+        float[][][] copy = new float[layers][1][hidden];
+        for (int layer = 0; layer < layers; layer++) {
+            if (previous[layer] == null || previous[layer].length != 1
+                    || previous[layer][0] == null || previous[layer][0].length != hidden) {
+                return zeroState(current);
+            }
+            for (int index = 0; index < hidden; index++) {
+                float value = previous[layer][0][index];
+                if (!Float.isFinite(value)) return zeroState(current);
+                copy[layer][0][index] = value;
+            }
+        }
+        return copy;
     }
 
     static long[] encodePrompt(String prompt) {
@@ -424,6 +451,37 @@ public final class PACNativeLanguageModel {
     public void shutdown() {
         unload();
         LOADER.shutdown();
+    }
+
+    public record GenerationResult(String text, float[][][] nextState) {
+        public GenerationResult {
+            text = text == null ? "[SILENCE]" : text;
+            if (nextState != null) {
+                float[][][] copy = new float[nextState.length][][];
+                for (int layer = 0; layer < nextState.length; layer++) {
+                    copy[layer] = new float[nextState[layer].length][];
+                    for (int batch = 0; batch < nextState[layer].length; batch++) {
+                        copy[layer][batch] = Arrays.copyOf(
+                                nextState[layer][batch], nextState[layer][batch].length);
+                    }
+                }
+                nextState = copy;
+            }
+        }
+
+        @Override
+        public float[][][] nextState() {
+            if (nextState == null) return null;
+            float[][][] copy = new float[nextState.length][][];
+            for (int layer = 0; layer < nextState.length; layer++) {
+                copy[layer] = new float[nextState[layer].length][];
+                for (int batch = 0; batch < nextState[layer].length; batch++) {
+                    copy[layer][batch] = Arrays.copyOf(
+                            nextState[layer][batch], nextState[layer][batch].length);
+                }
+            }
+            return copy;
+        }
     }
 
     private record TokenScore(int token, double score) {
