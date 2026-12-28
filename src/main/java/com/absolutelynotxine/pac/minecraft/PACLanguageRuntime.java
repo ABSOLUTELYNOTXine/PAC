@@ -43,6 +43,15 @@ public final class PACLanguageRuntime {
     private static final Logger LOGGER = LogManager.getLogger();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SILENCE = "[SILENCE]";
+    private static final String INITIATIVE_OUTPUT_CONTRACT = """
+            OUTPUT=Return exactly one JSON object with exactly these four string keys:
+            {"reply":"one or two short natural spoken sentences, or [SILENCE]","action":"NONE","report_person":"","report_sentiment":"neutral"}
+            For peer dialogue, action must be exactly NONE.
+            Use reply=[SILENCE] only when you have no useful information grounded in personal memory or current perception. Otherwise give a concise natural spoken reply.
+            Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
+            Set report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
+            Do not add Markdown, commentary, explanations or any text before or after the JSON object.
+            """;
     private static final int MAX_PROMPT_MEMORY_ITEMS = 8;
     private static final int MAX_REPLY_CHARS = SpeechMessage.MAX_CONTENT_LENGTH;
     private static final ConcurrentMap<UUID, Boolean> ACTIVE_SUBJECTS = new ConcurrentHashMap<>();
@@ -323,12 +332,12 @@ public final class PACLanguageRuntime {
                 .append("MESSAGE=Speak to ").append(peerName)
                 .append(" only when you have something useful to discuss.\n")
                 .append("TASK=reply-json\n")
-                .append("OUTPUT=Return exactly one JSON object with keys reply, action, report_person, report_sentiment. ")
-                .append("For peer dialogue, action must be NONE. Use reply=[SILENCE] only when this is a proactive initiative prompt and you have no useful grounded information to share. ")
-                .append("report_person is empty and report_sentiment neutral ")
-                .append("unless you are deliberately passing on a personally grounded warning. ")
-                .append("No Markdown or text outside the JSON object.\n");
+                .append(INITIATIVE_OUTPUT_CONTRACT);
         return new Prompt(context.toString(), "");
+    }
+
+    static String initiativeOutputContract() {
+        return INITIATIVE_OUTPUT_CONTRACT;
     }
 
     private static String tribePlanContext(PACSubjectEntity subject) {
