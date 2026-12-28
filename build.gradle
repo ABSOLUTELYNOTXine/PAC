@@ -34,7 +34,7 @@ dependencies {
     // minecraftLibrary supplies compile-time classes for ForgeGradle 6.
     // Jar-in-Jar makes the CPU runtime and its native libraries available in a clean client.
     minecraftLibrary 'com.microsoft.onnxruntime:onnxruntime:1.26.0'
-    jarJar(runtimeOnly('com.microsoft.onnxruntime:onnxruntime:1.32.0')) {
+    jarJar(runtimeOnly('com.microsoft.onnxruntime:onnxruntime:1.26.0')) {
         jarJar.ranged(it, '[1.26.0,1.27.0)')
     }
 
