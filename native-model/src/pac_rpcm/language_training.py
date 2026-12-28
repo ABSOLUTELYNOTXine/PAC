@@ -140,6 +140,79 @@ def evaluate(model: PACLanguageModel, loader: DataLoader, device: torch.device) 
     return weighted_loss / token_count
 
 
+def greedy_generate(
+    model: PACLanguageModel,
+    prompt: str,
+    device: torch.device,
+    maximum_bytes: int = 256,
+) -> str:
+    """Deterministic held-out generation used only for evaluation."""
+    encoded = [BOS_TOKEN] + PACByteTokenizer.encode(prompt)
+    encoded = encoded[-1024:]
+    context = torch.tensor([encoded], dtype=torch.long, device=device)
+    logits, state = model.prime(context)
+    generated: list[int] = []
+    for _ in range(maximum_bytes):
+        scores = logits[0].clone()
+        scores[PAD_TOKEN] = -torch.inf
+        scores[BOS_TOKEN] = -torch.inf
+        if scores.numel() != model.config.vocab_size:
+            raise RuntimeError("PAC language evaluation received an invalid vocabulary dimension")
+        token = int(torch.argmax(scores).item())
+        if token == EOS_TOKEN:
+            break
+        if token < 0 or token > 255:
+            break
+        generated.append(token)
+        next_token = torch.tensor([[token]], dtype=torch.long, device=device)
+        output = model(next_token, state)
+        logits, state = output.logits[:, -1, :], output.next_state
+    return PACByteTokenizer.decode(generated).strip()
+
+
+def evaluate_generation(
+    model: PACLanguageModel,
+    examples: list[tuple[str, str]],
+    device: torch.device,
+) -> dict[str, float]:
+    """Measure structured conversational output on examples never trained on."""
+    model.eval()
+    selected = examples[: min(32, len(examples))]
+    if not selected:
+        return {
+            "generation_examples": 0.0,
+            "valid_json_rate": 0.0,
+            "nonempty_reply_rate": 0.0,
+            "valid_action_rate": 0.0,
+        }
+    valid_json = 0
+    nonempty_reply = 0
+    valid_action = 0
+    for prompt, _ in selected:
+        generated = greedy_generate(model, prompt, device)
+        try:
+            payload = json.loads(generated)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        valid_json += 1
+        reply = payload.get("reply")
+        if isinstance(reply, str) and reply.strip():
+            nonempty_reply += 1
+        if payload.get("action") in {
+            "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"
+        }:
+            valid_action += 1
+    denominator = float(len(selected))
+    return {
+        "generation_examples": denominator,
+        "valid_json_rate": valid_json / denominator,
+        "nonempty_reply_rate": nonempty_reply / denominator,
+        "valid_action_rate": valid_action / denominator,
+    }
+
+
 def train_language_model(
     dataset_path: Path,
     output_path: Path,
@@ -224,6 +297,8 @@ def train_language_model(
         })
         best_validation = min(best_validation, validation_loss)
 
+    generation_metrics = evaluate_generation(model, validation_examples, device)
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     model_cpu = model.to("cpu").eval()
     payload = {
@@ -248,6 +323,7 @@ def train_language_model(
             "windows": len(validation),
             "last_loss": history[-1]["validation_loss"],
             "best_loss": best_validation,
+            **generation_metrics,
         },
         "initialization": "random",
         "pretrained_weights": False,
@@ -265,6 +341,7 @@ def train_language_model(
         "final_train_loss": history[-1]["train_loss"],
         "final_validation_loss": history[-1]["validation_loss"],
         "best_validation_loss": best_validation,
+        **generation_metrics,
         "epochs": first_epoch + epochs,
     }
 
