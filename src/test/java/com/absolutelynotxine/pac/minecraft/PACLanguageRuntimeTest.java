@@ -77,6 +77,17 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void groundingRulesDoNotTreatPlansOrTheCampSettingAsProofOfNearbyObjects() {
+        String rules = PACLanguageRuntime.groundingRules();
+
+        assertTrue(rules.contains("PLAN describes intentions, not proof"));
+        assertTrue(rules.contains("VISIBLE_COLLECTIBLE_ITEM=none means no pickup target"));
+        assertTrue(rules.contains("A player's or peer's statement is a report"));
+        assertTrue(rules.contains("Never invent a campfire"));
+        assertTrue(rules.contains("ask where it is"));
+    }
+
+    @Test
     void structuredModelOutputPreservesTheActualReplyAndBoundedAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
                 "{\"reply\":\"I can come with you.\",\"action\":\"FOLLOW_SPEAKER\","
