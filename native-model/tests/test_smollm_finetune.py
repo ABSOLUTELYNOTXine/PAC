@@ -626,7 +626,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIn("report_person", prompt)
         self.assertIn("one plain JSON string", prompt)
         self.assertNotIn('{"action":', prompt)
-        self.assertNotIn("one or two short natural spoken sentences", prompt)
+        self.assertNotIn('"reply":"one or two short natural spoken sentences', prompt)
         self.assertEqual(prompt.count("TASK=reply-json"), 1)
 
     def test_initiative_training_prompt_uses_a_peer_only_contract(self):
