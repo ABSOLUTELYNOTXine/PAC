@@ -78,12 +78,12 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_held_out_report_separates_initiative_silence_from_spoken_replies(self):
         incoming_prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "MESSAGE=Where is the dry path?\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "MESSAGE=Where is the dry path?\nTASK=reply-json"
         )
         initiative_prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Flint\\n"
-            "MESSAGE=Speak to Ash only when you have something useful to discuss.\\n"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Flint\n"
+            "MESSAGE=Speak to Ash only when you have something useful to discuss.\n"
             "TASK=reply-json"
         )
         target = json.dumps({
@@ -153,7 +153,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         examples = []
         for index in range(40):
             examples.append((
-                f"[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nMESSAGE=Where is the river {index}?\\nTASK=reply-json",
+                f"[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nMESSAGE=Where is the river {index}?\nTASK=reply-json",
                 json.dumps({
                     "reply": f"It is east of camp, near marker {index}.",
                     "action": "NONE",
@@ -163,7 +163,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             ))
         for index in range(20):
             examples.append((
-                f"[PAC_DIALOGUE_V1]\\nSUBJECT=Flint\\nMESSAGE=Speak to Ash only when you have something useful to discuss.\\nRECENT_CONVERSATION=We checked path {index}.\\nTASK=reply-json",
+                f"[PAC_DIALOGUE_V1]\nSUBJECT=Flint\nMESSAGE=Speak to Ash only when you have something useful to discuss.\nRECENT_CONVERSATION=We checked path {index}.\nTASK=reply-json",
                 json.dumps({
                     "reply": f"I found a safer path near marker {index}.",
                     "action": "NONE",
@@ -187,7 +187,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         silence_examples = []
         for index in range(10):
             silence_examples.append((
-                f"[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nMESSAGE=Speak to Flint only when useful.\\nRECENT_CONVERSATION=Quiet {index}.",
+                f"[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nMESSAGE=Speak to Flint only when useful.\nRECENT_CONVERSATION=Quiet {index}.",
                 json.dumps({
                     "reply": "[SILENCE]",
                     "action": "NONE",
