@@ -144,7 +144,7 @@ def split_examples(
     # Preserve both action labels and the proactive-vs-incoming dialogue mode.
     # Initiative prompts use a different message shape and must appear in held-out
     # evaluation instead of disappearing inside the much larger NONE class.
-    grouped_indices: dict[tuple[str, str], list[int]] = {}
+    grouped_indices: dict[tuple[str, str, str], list[int]] = {}
     for index, (prompt, completion) in enumerate(examples):
         try:
             payload = json.loads(completion)
@@ -155,7 +155,12 @@ def split_examples(
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
         message = _message_from_prompt(prompt)
         interaction_type = "initiative" if message.startswith("Speak to ") else "incoming"
-        grouped_indices.setdefault((action, interaction_type), []).append(index)
+        if interaction_type == "initiative":
+            reply = payload.get("reply") if isinstance(payload, dict) else ""
+            initiative_mode = "silence" if isinstance(reply, str) and reply.strip().casefold() == "[silence]" else "speech"
+        else:
+            initiative_mode = "standard"
+        grouped_indices.setdefault((action, interaction_type, initiative_mode), []).append(index)
 
     rng = random.Random(seed)
     validation_set: set[int] = set()
@@ -305,6 +310,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "spoken_replies": 0,
             "silence_replies": 0,
             "assistant_style_replies": 0,
+            "expected_silences": 0,
+            "correct_silences": 0,
+            "predicted_silences": 0,
         })
         bucket["examples"] += 1
         messages = [
@@ -339,6 +347,10 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         )
         if expected_action not in ALLOWED_ACTIONS:
             raise ValueError("held-out PAC example has an invalid expected action label")
+        expected_reply = expected_payload.get("reply") if expected_payload is not None else ""
+        expected_silence = isinstance(expected_reply, str) and expected_reply.strip().casefold() == "[silence]"
+        if expected_silence:
+            bucket["expected_silences"] += 1
         predicted_action: str | None = None
         if payload is not None:
             valid_json += 1
@@ -352,6 +364,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 candidate_reply = reply.strip()
                 if candidate_reply.casefold() == "[silence]":
                     bucket["silence_replies"] += 1
+                    bucket["predicted_silences"] += 1
+                    if expected_silence:
+                        bucket["correct_silences"] += 1
                 else:
                     nonempty_reply += 1
                     bucket["spoken_replies"] += 1
@@ -403,6 +418,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "valid_schema_rate": counts["valid_schema"] / count,
             "nonempty_reply_rate": spoken / count,
             "silence_rate": counts["silence_replies"] / count,
+            "expected_silence_examples": counts["expected_silences"],
+            "silence_precision": counts["correct_silences"] / max(1, counts["predicted_silences"]),
+            "silence_recall": counts["correct_silences"] / max(1, counts["expected_silences"]),
             "assistant_style_reply_rate": counts["assistant_style_replies"] / max(1, spoken),
             "unique_reply_rate": len(set(interaction_replies.get(interaction_type, []))) / max(1, spoken),
         }
