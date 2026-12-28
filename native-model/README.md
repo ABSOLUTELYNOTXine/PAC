@@ -12,15 +12,13 @@ The prediction head is residual: it starts at the persistence baseline and learn
 
 This predictive subsystem is a research prototype. It does not prove subjective consciousness, generate natural-language text or yet select live Minecraft actions. The separate PAC-native language module is documented below.
 
-## PAC-native language model v0.1
+## Experimental PAC byte-GRU language research
 
-PAC has a separate language generator written in `pac_rpcm.language`. It is not a wrapper around a pretrained language model.
+The `pac_rpcm.language` package contains an experimental two-layer byte-level GRU initialized and trained from scratch. It uses a PAC-authored reversible UTF-8 byte tokenizer with 259 token IDs, a reply-only supervision mask, a held-out dialogue split and a stateful ONNX exporter. The original corpus is at `datasets/language/seed_dialogues.jsonl`.
 
-The initial architecture is a two-layer GRU byte language model with hidden size 128. Its tokenizer maps UTF-8 bytes directly to token IDs 0..255 and reserves three additional IDs for BOS, EOS and padding. It has no imported vocabulary, tokenizer files, pretrained weights or external inference service.
+This model is retained as a PAC-owned research experiment. It is not the live Forge conversational backend because its generated responses did not meet the required dialogue-quality threshold during evaluation. A low validation loss or successful ONNX parity check is not proof that it can converse naturally.
 
-The corpus at `datasets/language/seed_dialogues.jsonl` currently contains 155 original PAC tribe dialogue examples. They cover scouting, camp decisions, supplies, cooperation, uncertain observations, disagreements, apologies and bounded action proposals. This is a small seed dataset; it is not enough evidence of robust open-domain conversation.
-
-Train it from random initialization:
+To reproduce the experiment:
 
 ```bash
 PYTHONPATH=src python -m pac_rpcm.language_training \
@@ -28,20 +26,21 @@ PYTHONPATH=src python -m pac_rpcm.language_training \
   --output artifacts/pac_language_checkpoint.pt \
   --epochs 8 --batch-size 8 --sequence-length 1536 \
   --hidden-size 128 --layers 2 --device cpu
-```
-
-Export the recurrent next-byte inference step:
-
-```bash
 PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
   --checkpoint artifacts/pac_language_checkpoint.pt \
   --output artifacts/pac_language_step.onnx \
   --manifest artifacts/pac_language_step.json
 ```
 
-The exporter checks ONNX graph validity and numerical parity with PyTorch across successive recurrent calls. The combined Forge workflow embeds `pac_language_step.onnx` in the mod JAR. The Java loader extracts it to `config/pac` on first use, validates its metadata and tensor dimensions, and then runs generation in-process.
+## Live compact dialogue backend
 
-A successful training run proves only that optimization ran. A successful ONNX parity check proves only that inference matches the trained PyTorch graph. Dialogue quality, intent accuracy, relationship-sensitive responses, compositional instructions and multi-turn conversational quality still require held-out evaluation and live Minecraft testing. Do not call this seed model a finished conversational system.
+The live Forge dialogue system uses SmolLM2-135M-Instruct as a compact base model. PAC applies a LoRA supervised fine-tune using its original tribe-dialogue corpus, merges the adapter into the base weights and exports a CPU INT4 model directory with ONNX Runtime GenAI. The base model is Apache-2.0 and the license and source attribution are included in the embedded model bundle.
+
+The workflow fine-tunes the model, evaluates held-out conversations, exports the GenAI model, builds the matching Java/JNI binding, and embeds both the model directory and runtime into the Forge JAR. Runtime generation uses the original tokenizer/chat template and GenAI KV-cache. No separate language server or hosted API is used.
+
+Each subject supplies its own private memories, relationships, beliefs, activity and recent dialogue turns. The last eight turns are saved in that subject's NBT. The base weights are a shared initial capability; individual conversation history and social knowledge remain isolated.
+
+The fine-tune dataset and evaluation are still small. This is a compact conversational prototype, not a claim of general reasoning or human-level language competence. See [docs/LOCAL_SPEECH.md](../docs/LOCAL_SPEECH.md) and [docs/PAC_NATIVE_MODEL.md](../docs/PAC_NATIVE_MODEL.md).
 
 ## PAC Lab
 
