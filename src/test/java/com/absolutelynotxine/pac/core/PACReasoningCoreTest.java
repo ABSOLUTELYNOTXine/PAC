@@ -120,6 +120,29 @@ final class PACReasoningCoreTest {
     }
 
     @Test
+    void migratedLegacyEvidenceMergesWithExistingDimensionQualifiedEvidence() {
+        UUID subjectId = UUID.randomUUID();
+        PACReasoningCore original = new PACReasoningCore(subjectId);
+        original.recordWorldRelation(
+                "surface:123456789", "has_material", "minecraft:grass_block",
+                true, 0.80D, "legacy_visual_ray", 42L);
+        original.recordWorldRelation(
+                "surface:minecraft:the_nether|123456789", "has_material", "minecraft:grass_block",
+                true, 0.95D, "dimension_visual_ray", 43L);
+        CompoundTag saved = original.save();
+
+        PACReasoningCore restored = PACReasoningCore.load(
+                saved, subjectId, "minecraft:the_nether");
+        PACReasoningCore.BeliefSnapshot belief = restored.belief(
+                "surface:minecraft:the_nether|123456789",
+                "has_material", "minecraft:grass_block");
+
+        assertNotNull(belief);
+        assertEquals(2, belief.supportingEvidence());
+        assertTrue(belief.confidence() >= 0.95D);
+    }
+
+    @Test
     void alreadyDimensionQualifiedSurfaceFactsAreNotRewritten() {
         UUID subjectId = UUID.randomUUID();
         PACReasoningCore original = new PACReasoningCore(subjectId);
