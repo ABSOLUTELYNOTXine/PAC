@@ -22,7 +22,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -270,8 +273,22 @@ public final class PACSmolLanguageModel {
                     new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    String relativeName = line.strip();
-                    if (relativeName.isEmpty() || relativeName.startsWith("#")) continue;
+                    String manifestLine = line.strip();
+                    if (manifestLine.isEmpty() || manifestLine.startsWith("#")) continue;
+                    int separator = manifestLine.indexOf(' ');
+                    if (separator != 64) {
+                        throw new IOException("Invalid SHA-256 model manifest entry: " + manifestLine);
+                    }
+                    String expectedHash = manifestLine.substring(0, separator)
+                            .toLowerCase(java.util.Locale.ROOT);
+                    if (!expectedHash.matches("[0-9a-f]{64}")) {
+                        throw new IOException("Invalid SHA-256 digest in model manifest: " + manifestLine);
+                    }
+                    String relativeName = manifestLine.substring(separator + 1).strip();
+                    if (relativeName.isEmpty()) {
+                        throw new IOException("Model manifest entry has no relative path.");
+                    }
+
                     Path relative = Path.of(relativeName).normalize();
                     if (relative.isAbsolute() || relative.startsWith("..")) {
                         throw new IOException("Unsafe path in embedded model manifest: " + relativeName);
@@ -280,10 +297,11 @@ public final class PACSmolLanguageModel {
                     if (!target.startsWith(directory)) {
                         throw new IOException("Model manifest path escapes the model directory.");
                     }
-                    entries.add(relative.toString().replace('\\\\', '/'));
-                    if (Files.isRegularFile(target)) continue;
+                    String portableName = relative.toString().replace(java.io.File.separatorChar, '/');
+                    entries.add(expectedHash + " " + portableName);
+                    if (Files.isRegularFile(target) && expectedHash.equals(sha256(target))) continue;
 
-                    String resourceName = RESOURCE_ROOT + relative.toString().replace('\\\\', '/');
+                    String resourceName = RESOURCE_ROOT + portableName;
                     try (InputStream file = PACSmolLanguageModel.class.getResourceAsStream(resourceName)) {
                         if (file == null) {
                             throw new IOException("Missing embedded SmolLM2 model file: " + resourceName);
@@ -291,6 +309,11 @@ public final class PACSmolLanguageModel {
                         Files.createDirectories(target.getParent());
                         Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
                         Files.copy(file, temporary, StandardCopyOption.REPLACE_EXISTING);
+                        if (!expectedHash.equals(sha256(temporary))) {
+                            Files.deleteIfExists(temporary);
+                            throw new IOException("SHA-256 mismatch while extracting embedded model file: "
+                                    + relativeName);
+                        }
                         try {
                             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                                     StandardCopyOption.REPLACE_EXISTING);
@@ -313,15 +336,53 @@ public final class PACSmolLanguageModel {
         Files.deleteIfExists(extractingMarker);
     }
 
-    private static boolean allManifestFilesPresent(Path directory, List<String> entries) {
+    static boolean allManifestFilesPresent(Path directory, List<String> entries) {
         if (entries == null || entries.isEmpty()) return false;
+        int parsedEntries = 0;
         for (String entry : entries) {
-            Path relative = Path.of(entry).normalize();
+            if (entry == null || entry.isBlank() || entry.strip().startsWith("#")) continue;
+            String manifestLine = entry.strip();
+            int separator = manifestLine.indexOf(' ');
+            if (separator != 64) return false;
+            String expectedHash = manifestLine.substring(0, separator)
+                    .toLowerCase(java.util.Locale.ROOT);
+            if (!expectedHash.matches("[0-9a-f]{64}")) return false;
+            String relativeName = manifestLine.substring(separator + 1).strip();
+            if (relativeName.isEmpty()) return false;
+            Path relative;
+            try {
+                relative = Path.of(relativeName).normalize();
+            } catch (RuntimeException invalidPath) {
+                return false;
+            }
             if (relative.isAbsolute() || relative.startsWith("..")) return false;
             Path file = directory.resolve(relative).normalize();
             if (!file.startsWith(directory) || !Files.isRegularFile(file)) return false;
+            try {
+                if (!expectedHash.equals(sha256(file))) return false;
+            } catch (IOException failure) {
+                return false;
+            }
+            parsedEntries++;
         }
-        return true;
+        return parsedEntries > 0;
+    }
+
+    static String sha256(Path file) throws IOException {
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IOException("SHA-256 is unavailable in this Java runtime.", impossible);
+        }
+        try (InputStream input = Files.newInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) >= 0) {
+                if (count > 0) digest.update(buffer, 0, count);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private static String readChatTemplate(Path modelDirectory) {
