@@ -123,16 +123,6 @@ public final class PACConversationStateData {
         return result.toString();
     }
 
-        StringBuilder result = new StringBuilder();
-        for (Turn turn : turns) {
-            if (excludedMessageId != null && excludedMessageId.equals(turn.messageId())) continue;
-            result.append(turn.speaker()).append(": ")
-                    .append(turn.text()).append('\n');
-        }
-        String context = result.toString().strip();
-        return context.isEmpty() ? "No recent dialogue history is remembered." : context;
-    }
-
     public synchronized void save(CompoundTag parent) {
         if (parent == null) return;
         CompoundTag saved = new CompoundTag();
