@@ -43,9 +43,15 @@ public final class PACLanguageRuntime {
     private static final Logger LOGGER = LogManager.getLogger();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SILENCE = "[SILENCE]";
+    private static final Pattern PARTIAL_REPLY_PATTERN = Pattern.compile(
+            "\\"reply\\"\\s*:\\s*\\"((?:\\\\\\\\.|[^\\"\\\\\\\\])*)\\"");
+    private static final Pattern PARTIAL_ACTION_PATTERN = Pattern.compile(
+            "\\"action\\"\\s*:\\s*\\"(NONE|FOLLOW_SPEAKER|STOP|COLLECT_VISIBLE_ITEM)\\"",
+            Pattern.CASE_INSENSITIVE);
     private static final String INITIATIVE_OUTPUT_CONTRACT = """
-            OUTPUT=Return exactly one JSON object with exactly these four string keys:
-            {"reply":"one or two short natural spoken sentences, or [SILENCE]","action":"NONE","report_person":"","report_sentiment":"neutral"}
+            OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
+            {"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"one or two short natural spoken sentences, or [SILENCE]"}
+            Choose the action first, before writing the reply.
             For peer dialogue, action must be exactly NONE.
             Use reply=[SILENCE] only when you have no useful information grounded in personal memory or current perception. Otherwise give a concise natural spoken reply.
             Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
@@ -200,8 +206,9 @@ public final class PACLanguageRuntime {
         Prompt base = buildReplyPrompt(subject, heard);
         String schema = """
                 TASK=reply-json
-                OUTPUT=Return exactly one JSON object with exactly these four string keys:
-                {"reply":"one or two short natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
+                OUTPUT=Return exactly one JSON object with exactly these four string keys, in this order:
+                {"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"one or two short natural spoken sentences"}
+                Choose the action first, before writing the reply.
                 The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
                 Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
                 Use COLLECT_VISIBLE_ITEM only when VISIBLE_COLLECTIBLE_ITEM names an available visible item; otherwise use NONE.
@@ -386,7 +393,7 @@ public final class PACLanguageRuntime {
         Prompt prompt = new Prompt(
                 "[PAC_DIALOGUE_V1]\nSUBJECT=PAC\nLANGUAGE=English\n"
                         + "MESSAGE=Say one short natural greeting.\nTASK=reply-json\n"
-                        + "OUTPUT=Return JSON with reply, action, report_person and report_sentiment. "
+                        + "OUTPUT=Return JSON with action first, then report_person, report_sentiment and reply. "
                         + "Use action NONE, empty report_person and neutral report_sentiment.",
                 "");
         return submit(UUID.randomUUID(), prompt)
