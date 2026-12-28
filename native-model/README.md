@@ -10,7 +10,38 @@ Four streams compete for a limited global workspace. A bounded differentiable as
 
 The prediction head is residual: it starts at the persistence baseline and learns changes from action-conditioned evidence. Each subject receives an independent recurrent state and associative memory. Model weights may be shared as an initial capability, but autobiographical state and personal experience remain private.
 
-This is a research prototype. It does not prove subjective consciousness, does not generate natural-language text, and does not yet make the live Minecraft subjects use PACBrain for decisions.
+This predictive subsystem is a research prototype. It does not prove subjective consciousness, generate natural-language text or yet select live Minecraft actions. The separate PAC-native language module is documented below.
+
+## PAC-native language model v0.1
+
+PAC has a separate language generator written in `pac_rpcm.language`. It is not a wrapper around a pretrained language model.
+
+The initial architecture is a two-layer GRU byte language model with hidden size 128. Its tokenizer maps UTF-8 bytes directly to token IDs 0..255 and reserves three additional IDs for BOS, EOS and padding. It has no imported vocabulary, tokenizer files, pretrained weights or external inference service.
+
+The corpus at `datasets/language/seed_dialogues.jsonl` currently contains 50 original PAC tribe dialogue examples. They cover scouting, camp decisions, supplies, cooperation, uncertain observations, disagreements, apologies and bounded action proposals. This is a small seed dataset; it is not enough evidence of robust open-domain conversation.
+
+Train it from random initialization:
+
+```bash
+PYTHONPATH=src python -m pac_rpcm.language_training \
+  --dataset datasets/language/seed_dialogues.jsonl \
+  --output artifacts/pac_language_checkpoint.pt \
+  --epochs 8 --batch-size 8 --sequence-length 256 \
+  --hidden-size 128 --layers 2 --device cpu
+```
+
+Export the recurrent next-byte inference step:
+
+```bash
+PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
+  --checkpoint artifacts/pac_language_checkpoint.pt \
+  --output artifacts/pac_language_step.onnx \
+  --manifest artifacts/pac_language_step.json
+```
+
+The exporter checks ONNX graph validity and numerical parity with PyTorch across successive recurrent calls. The Forge loader validates PAC language metadata and tensor dimensions before generation. Copy `pac_language_step.onnx` into `config/pac/pac_language_step.onnx`, then use `/pac language load`.
+
+A successful training run proves only that optimization ran. A successful ONNX parity check proves only that inference matches the trained PyTorch graph. Dialogue quality, intent accuracy, relationship-sensitive responses, compositional instructions and Russian fluency still require held-out evaluation and live Minecraft testing. Do not call this seed model a finished conversational system.
 
 ## PAC Lab
 
