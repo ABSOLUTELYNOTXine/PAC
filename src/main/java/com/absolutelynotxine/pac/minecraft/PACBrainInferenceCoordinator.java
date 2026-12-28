@@ -71,7 +71,7 @@ public final class PACBrainInferenceCoordinator {
                     if (!PACBrainInferencePolicy.shouldCommit(
                             subject.isAlive() && !subject.isRemoved(),
                             subject.level() == level,
-                            subjectId.equals(subject.getUUID()))) {
+                            level.getEntity(subjectId) == subject)) {
                         result.discard();
                         return;
                     }
