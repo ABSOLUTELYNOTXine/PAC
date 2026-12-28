@@ -1,4 +1,4 @@
-name: PAC Brain Training
+name: PAC Native Models Training
 
 on:
   push:
@@ -113,6 +113,21 @@ jobs:
             --checkpoint artifacts/pac_brain_checkpoint.pt \
             --output artifacts/pac_brain_step.onnx \
             --manifest artifacts/pac_brain_step.json
+      - name: Train PAC's own language model from original seed dialogues
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.language_training \
+            --dataset datasets/language/seed_dialogues.jsonl \
+            --output artifacts/pac_language_checkpoint.pt \
+            --epochs 8 --batch-size 8 --sequence-length 256 \
+            --hidden-size 128 --layers 2 --device cpu
+      - name: Export and verify PAC-native language inference
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
+            --checkpoint artifacts/pac_language_checkpoint.pt \
+            --output artifacts/pac_language_step.onnx \
+            --manifest artifacts/pac_language_step.json
       - name: Upload checkpoint, inference model and experience data
         uses: actions/upload-artifact@v4
         with:
@@ -123,5 +138,8 @@ jobs:
             native-model/artifacts/pac_brain_step.json
             native-model/artifacts/pac_experience.npz
             native-model/artifacts/pac_ood_evaluation.npz
+            native-model/artifacts/pac_language_checkpoint.pt
+            native-model/artifacts/pac_language_step.onnx
+            native-model/artifacts/pac_language_step.json
           if-no-files-found: error
           retention-days: 30
