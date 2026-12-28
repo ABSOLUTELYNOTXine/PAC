@@ -71,7 +71,19 @@ class LanguageWindowDataset(Dataset[tuple[Tensor, Tensor]]):
         for sequence, first_reply_input in sequences:
             if len(sequence) < 2:
                 continue
-            for start in range(0, max(1, len(sequence) - 1), stride):
+            # A complete prompt/reply pair that fits in one recurrent window
+            # must be trained as one uninterrupted sequence. Overlap is only
+            # used for genuinely longer conversations, not to create a second
+            # context-truncated copy of every short example.
+            if len(sequence) <= sequence_length:
+                starts = (0,)
+            else:
+                starts_list = list(range(0, len(sequence) - 1, stride))
+                final_start = max(0, len(sequence) - sequence_length)
+                if starts_list[-1] != final_start:
+                    starts_list.append(final_start)
+                starts = tuple(starts_list)
+            for start in starts:
                 source = sequence[start:start + sequence_length]
                 original_targets = sequence[start + 1:start + sequence_length + 1]
                 targets = [
