@@ -52,8 +52,9 @@ public final class PACSwimControl {
 
     /**
      * Applies neutral water control without an artificial constant upward
-     * command. Existing drift is damped on each tick while the vanilla water
-     * physics and the FloatGoal remain responsible for survival buoyancy.
+     * command. Existing drift is damped on each tick. PACBehaviorController
+     * separately chooses a visible shore or surface target while submerged;
+     * vanilla water physics remains responsible for fluid drag and collisions.
      */
     public static Vec3 idle(Vec3 currentVelocity) {
         Vec3 current = finiteOrZero(currentVelocity);
