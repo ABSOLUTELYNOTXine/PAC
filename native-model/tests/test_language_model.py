@@ -23,8 +23,16 @@ class PACLanguageArchitectureTests(unittest.TestCase):
         prompts = [prompt for prompt, _ in examples]
         self.assertEqual(len(prompts), len(set(prompts)))
         self.assertTrue(all("TASK=reply-json" in prompt and "MESSAGE=" in prompt for prompt in prompts))
-        self.assertTrue(all(completion.startswith("{") and completion.endswith("}")
-                            for _, completion in examples))
+        allowed_actions = {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}
+        for _, completion in examples:
+            payload = json.loads(completion)
+            self.assertIsInstance(payload.get("reply"), str)
+            self.assertTrue(payload["reply"].strip())
+            self.assertIn(payload.get("action"), allowed_actions)
+            self.assertIsInstance(payload.get("report_person"), str)
+            self.assertIn(payload.get("report_sentiment"), {"neutral", "negative"})
+            if payload["report_sentiment"] == "negative":
+                self.assertTrue(payload["report_person"].strip())
 
     def test_byte_tokenizer_round_trips_english_russian_and_symbols(self) -> None:
         phrase = "Ash: Привет. Water, wood, stone."
