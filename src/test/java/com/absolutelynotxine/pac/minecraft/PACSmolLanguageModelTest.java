@@ -34,6 +34,31 @@ class PACSmolLanguageModelTest {
     }
 
     @Test
+    void customModelDirectoryAndCustomManifestRemainUserOverrides() throws IOException {
+        List<String> customManifest = List.of(
+                "# CUSTOM-MODEL-MANIFEST",
+                "do-not-replace=my-own-model"
+        );
+        List<String> pacManifest = List.of(
+                "# PAC-EMBEDDED-MODEL-MANIFEST-V1",
+                "0".repeat(64) + " model.onnx"
+        );
+
+        assertFalse(PACSmolLanguageModel.isPacOwnedManifest(customManifest));
+        assertTrue(PACSmolLanguageModel.isPacOwnedManifest(pacManifest));
+        assertTrue(PACSmolLanguageModel.shouldPreserveExistingModelDirectory(
+                false, true, customManifest));
+        assertTrue(PACSmolLanguageModel.shouldPreserveExistingModelDirectory(
+                false, true, null));
+        assertFalse(PACSmolLanguageModel.shouldPreserveExistingModelDirectory(
+                false, true, pacManifest));
+        assertFalse(PACSmolLanguageModel.shouldPreserveExistingModelDirectory(
+                true, true, customManifest));
+        assertFalse(PACSmolLanguageModel.shouldPreserveExistingModelDirectory(
+                false, false, customManifest));
+    }
+
+    @Test
     void bundleManifestDetectsChangedFilesAndNewPackageContents() throws IOException {
         Path directory = Files.createTempDirectory("pac-model-manifest-test");
         Path modelFile = directory.resolve("model.onnx");
@@ -78,6 +103,7 @@ class PACSmolLanguageModelTest {
         PACSmolLanguageModel.removeObsoleteBundleFiles(
                 directory,
                 List.of(
+                        "# PAC-EMBEDDED-MODEL-MANIFEST-V1",
                         obsoleteHash + " obsolete.onnx",
                         currentHash + " model.onnx",
                         previousModifiedHash + " user-modified.onnx"
@@ -102,6 +128,7 @@ class PACSmolLanguageModelTest {
         PACSmolLanguageModel.removeObsoleteBundleFiles(
                 directory,
                 List.of(
+                        "# PAC-EMBEDDED-MODEL-MANIFEST-V1",
                         "legacy.onnx",
                         hash + " ../outside.onnx"
                 ),
