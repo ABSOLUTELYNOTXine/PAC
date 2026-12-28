@@ -2,10 +2,13 @@
 
 ## Current truth
 
-PAC has two distinct cognitive implementations:
+PAC contains three distinct, connected-in-progress computational subsystems:
 
-1. The live Forge mod contains a handwritten Java scaffold: autobiographical events, individual affect, relationships, a limited global workspace, an empirical action-outcome model, and the current movement/dialogue controllers.
+1. The live Forge mod contains the Java cognitive scaffold: autobiographical events, individual affect, relationships, a bounded symbolic Reasoning Core, the current movement controller and social interaction rules.
 2. `native-model/` contains PACBrain, a trainable recurrent predictive model implemented in Python/PyTorch and trained in the headless PAC Lab.
+3. `native-model/` also contains PACLanguageModel, a separate byte-level recurrent language generator initialized and trained from scratch on original PAC dialogue examples.
+
+These are not yet one unified neural architecture. PACBrain currently updates perceptual prediction state while the Java reasoning and behaviour systems still control most decisions. PACLanguageModel generates text from each subject's supplied private context; its seed corpus and conversational capability are still limited.
 
 The predictive model is now connected to the live Forge sensory loop: the server captures a subject's own 128-feature observation and the motor command that produced its current body state, runs ONNX inference asynchronously, and commits recurrent/associative state back to the same subject UUID. The Java intention controller still owns movement and interaction; PACBrain outputs do not yet select or execute actions. The subject inventory now has the standard 36 main/hotbar positions plus four armour and one offhand position; these equipment slots mirror to vanilla LivingEntity equipment so normal armour attributes and hand queries can use them. The selected hotbar slot is persisted independently for each subject. The schema-v2 motor contract exposes only three one-hot selection channels, so the model does not yet control all nine hotbar slots.
 
