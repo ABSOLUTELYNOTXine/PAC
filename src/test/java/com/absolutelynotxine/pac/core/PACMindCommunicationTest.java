@@ -47,6 +47,33 @@ class PACMindCommunicationTest {
     }
 
     @Test
+    void informativeSpeechCreatesAnEpistemicGoalWithoutBecomingAnObservedWorldFact() {
+        UUID subject = UUID.randomUUID();
+        UUID speaker = UUID.randomUUID();
+        PACMind mind = new PACMind(subject);
+        mind.hear(SpeechMessage.create(
+                speaker, "Player", subject, SpeechAct.STATEMENT,
+                "There is a cave north of the river.", 120L));
+
+        PACReasoningCore.ReasoningSnapshot reasoning = mind.reasoningCore().snapshot();
+        assertTrue(reasoning.activeGoals().stream().anyMatch(
+                goal -> goal.kind() == PACReasoningCore.GoalKind.UNDERSTAND_NOVEL_EXPERIENCE
+                        && goal.target().contains("There is a cave north of the river")));
+        assertEquals(0, reasoning.beliefCount(),
+                "A player's statement is a report to understand, not direct evidence of a world fact.");
+        assertEquals(0, reasoning.worldRelationCount());
+    }
+
+    @Test
+    void greetingsDoNotCreateUnnecessaryEpistemicGoals() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.hear(SpeechMessage.create(
+                UUID.randomUUID(), "Player", null, SpeechAct.GREETING, "Hello.", 10L));
+
+        assertTrue(mind.reasoningCore().snapshot().activeGoals().isEmpty());
+    }
+
+    @Test
     void heardSpeechSurvivesWorldSaveAndLoad() {
         UUID subject = UUID.randomUUID();
         UUID speaker = UUID.randomUUID();
