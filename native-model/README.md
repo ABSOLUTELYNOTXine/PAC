@@ -40,7 +40,7 @@ The workflow fine-tunes the model, evaluates held-out conversations, exports the
 
 Each subject supplies its own private memories, relationships, beliefs, activity and recent dialogue turns. The last eight turns are saved in that subject's NBT. The base weights are a shared initial capability; individual conversation history and social knowledge remain isolated.
 
-The fine-tune dataset and evaluation are still small. This is a compact conversational prototype, not a claim of general reasoning or human-level language competence. See [docs/LOCAL_SPEECH.md](../docs/LOCAL_SPEECH.md) and [docs/PAC_NATIVE_MODEL.md](../docs/PAC_NATIVE_MODEL.md).
+The corpus contains 195 authored situations and is currently action-imbalanced (187 NONE, 4 FOLLOW_SPEAKER, 2 STOP, 2 COLLECT_VISIBLE_ITEM). The held-out split is stratified for classes with at least two examples and reports exact action accuracy plus per-class precision, recall and F1 alongside output validity. Rare-action metrics are not statistically robust with only two examples per class. This is a compact conversational prototype, not a claim of general reasoning or human-level language competence. Collection prompts now include the nearest currently visible, storable dropped item; the server revalidates it before moving. See [docs/LOCAL_SPEECH.md](../docs/LOCAL_SPEECH.md) and [docs/PAC_NATIVE_MODEL.md](../docs/PAC_NATIVE_MODEL.md).
 
 ## PAC Lab
 
