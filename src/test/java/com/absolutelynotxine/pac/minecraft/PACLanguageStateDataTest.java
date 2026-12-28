@@ -35,7 +35,7 @@ class PACLanguageStateDataTest {
         CompoundTag saved = new CompoundTag();
         original.save(saved);
         PACLanguageStateData restored = new PACLanguageStateData();
-        restored.load(saved);
+        restored.load(saved.getCompound("pac_language_state"));
 
         assertEquals(state[0][0][17], restored.snapshot()[0][0][17]);
         assertEquals(state[1][0][127], restored.snapshot()[1][0][127]);
