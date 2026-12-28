@@ -83,7 +83,7 @@ class PACLanguageRuntimeTest {
     void placeholderRepliesAreSuppressedWithoutDroppingTheirAction() {
         for (String placeholder : new String[]{"undefined", "null", "n/a", "TBD", "placeholder"}) {
             PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                    "{\"action\":\"STOP\",\"report_person\":\","
+                    "{\"action\":\"STOP\",\"report_person\":\"\","
                             + "\"report_sentiment\":\"neutral\",\"reply\":\""
                             + placeholder + "\"}");
 
