@@ -1,6 +1,14 @@
 name: PAC Conversation Regression
 
 on:
+  push:
+    branches:
+      - work/pac-conversation-depth
+    paths:
+      - "native-model/src/**"
+      - "native-model/tests/**"
+      - "native-model/datasets/language/**"
+      - ".github/workflows/pac-python-regression.yml"
   pull_request:
     branches:
       - prototype/cognitive-substrate
