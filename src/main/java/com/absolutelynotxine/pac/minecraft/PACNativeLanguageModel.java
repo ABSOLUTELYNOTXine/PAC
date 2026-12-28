@@ -339,7 +339,7 @@ public final class PACNativeLanguageModel {
         return token == 9 || token == 10 || token == 13 || token >= 32 && token <= 255;
     }
 
-    private static float[][][] zeroState(OrtSession current) {
+    private static float[][][] zeroState(OrtSession current) throws OrtException {
         String hidden = current.getMetadata().getCustomMetadata().get("pac.hidden_size");
         String layerCount = current.getMetadata().getCustomMetadata().get("pac.layers");
         return new float[Integer.parseInt(layerCount)][1][Integer.parseInt(hidden)];
