@@ -107,6 +107,7 @@
 - [x] Add a structured local-language turn contract for bounded follow-speaker, stop and visible-item-collection proposals, validated by the server-side motor
 - [x] Include the nearest line-of-sight visible and storable dropped item in dialogue context before the model can propose collection
 - [x] Add action-stratified held-out evaluation with exact action accuracy and per-class precision, recall and F1
+- [x] Expand the grounded FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM corpus classes to at least 20 authored examples each; the overall corpus remains NONE-heavy and still needs broader natural-dialogue coverage
 - [x] Verify embedded language-model files with SHA-256 and detect stale bundle manifests when updating
 - [ ] Broaden from bounded command intents to grounded, compositional and multi-step natural-language instructions
 - [x] Keep PAC-owned byte-GRU language research model, corpus, trainer and ONNX export as a separate experiment; it is not the live dialogue backend
