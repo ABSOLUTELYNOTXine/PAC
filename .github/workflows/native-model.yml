@@ -206,8 +206,8 @@ jobs:
               for path in files
           ]
           (root / "pac-model-manifest.txt").write_text(
-              "# SHA-256 followed by relative file path for every embedded model file\\n"
-              + "\\n".join(entries) + "\\n",
+              "# SHA-256 followed by relative file path for every embedded model file\n"
+              + "\n".join(entries) + "\n",
               encoding="utf-8",
           )
           total = sum(path.stat().st_size for path in files)
