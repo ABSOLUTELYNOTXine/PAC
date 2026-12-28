@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pac_rpcm.smollm_finetune import (
     encode_dialogue, is_valid_payload_schema, load_examples,
-    parse_structured_output, score_action_predictions, split_examples,
+    action_class_loss_weights, parse_structured_output, score_action_predictions, split_examples,
 )
 
 
@@ -85,6 +85,37 @@ class PACSmolFineTuneTests(unittest.TestCase):
         train, validation = split_examples(examples, 0.25, 73)
         self.assertIn(examples[2], train)
         self.assertNotIn(examples[2], validation)
+
+    def test_action_loss_weights_equalize_total_contribution_per_class(self):
+        examples = [
+            ("n1", '{"reply":"A.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
+            ("n2", '{"reply":"B.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
+            ("n3", '{"reply":"C.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
+            ("n4", '{"reply":"D.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
+            ("f1", '{"reply":"E.","action":"FOLLOW_SPEAKER","report_person":"","report_sentiment":"neutral"}'),
+            ("f2", '{"reply":"F.","action":"FOLLOW_SPEAKER","report_person":"","report_sentiment":"neutral"}'),
+            ("s1", '{"reply":"G.","action":"STOP","report_person":"","report_sentiment":"neutral"}'),
+        ]
+        weights = action_class_loss_weights(examples)
+        totals = {
+            action: sum(
+                weights[json.loads(target)["action"]]
+                for _, target in examples
+                if json.loads(target)["action"] == action
+            )
+            for action in weights
+        }
+
+        self.assertAlmostEqual(totals["NONE"], totals["FOLLOW_SPEAKER"])
+        self.assertAlmostEqual(totals["FOLLOW_SPEAKER"], totals["STOP"])
+        self.assertLess(weights["NONE"], weights["FOLLOW_SPEAKER"])
+        self.assertLess(weights["FOLLOW_SPEAKER"], weights["STOP"])
+
+    def test_action_loss_weights_reject_empty_or_invalid_targets(self):
+        with self.assertRaisesRegex(ValueError, "empty"):
+            action_class_loss_weights([])
+        with self.assertRaisesRegex(ValueError, "action contract"):
+            action_class_loss_weights([("bad", '{"action":"UNKNOWN"}')])
 
     def test_action_scoring_measures_semantic_match_not_just_valid_labels(self):
         metrics = score_action_predictions(
