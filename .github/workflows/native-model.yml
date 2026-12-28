@@ -45,7 +45,8 @@ on:
 
 concurrency:
   group: pac-complete-v2-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
-  cancel-in-progress: true
+  # Do not cancel an active multi-hour training run when a newer commit is queued.
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -54,7 +55,9 @@ permissions:
 jobs:
   brain-tests-and-training:
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    # Observed CPU fine-tuning needs about four hours including all four epochs and validation.
+    # GitHub-hosted runner ceiling is six hours.
+    timeout-minutes: 330
     steps:
       - name: Check out source
         uses: actions/checkout@v4
