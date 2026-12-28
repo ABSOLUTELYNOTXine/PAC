@@ -9,6 +9,16 @@ public final class PACSocialContact {
     private PACSocialContact() {
     }
 
+    /**
+     * Creative and spectator players remain perceptible, but are not targets for
+     * autonomous social approach or proactive conversation.
+     */
+    public static boolean isEligibleConversationPlayer(
+            boolean sameLevel, boolean alive, boolean spectator, boolean creative
+    ) {
+        return sameLevel && alive && !spectator && !creative;
+    }
+
     public static boolean inRange(double distanceSquared) {
         return Double.isFinite(distanceSquared) && distanceSquared >= 0.0D
                 && distanceSquared <= MAX_DISTANCE_SQUARED;
