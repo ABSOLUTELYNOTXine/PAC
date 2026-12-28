@@ -360,21 +360,15 @@ public final class PACSpeechNetwork {
         }
 
         String reportedName = turn.reportPerson().strip();
-        ServerPlayer reportedPlayer = level.getServer().getPlayerList().getPlayers().stream()
-                .filter(player -> !player.isSpectator()
-                        && player.getName().getString().equalsIgnoreCase(reportedName))
-                .findFirst().orElse(null);
-        if (reportedPlayer == null || reportedPlayer.getUUID().equals(speaker.getUUID())
-                || reportedPlayer.getUUID().equals(listener.getUUID())) {
-            return;
-        }
+        LivingEntity reportedPerson = resolveReportedPerson(speaker, listener, reportedName, level);
+        if (reportedPerson == null) return;
 
-        String memoryName = reportedPlayer.getName().getString();
+        String memoryName = reportedPerson.getDisplayName().getString();
         boolean groundedInDirectExperience = speaker.mind().hasExperienceConceptPrefix(
                 Experience.Kind.THREAT, "was_hit_by:" + memoryName);
         boolean groundedInPriorReport = speaker.mind().hasExperienceConceptPrefix(
                 Experience.Kind.REFLECTION, "social_report_about:" + memoryName);
-        double hostility = speaker.mind().socialHostilityToward(reportedPlayer.getUUID());
+        double hostility = speaker.mind().socialHostilityToward(reportedPerson.getUUID());
         if (!canRetellSocialReport(groundedInDirectExperience, groundedInPriorReport, hostility)) {
             return;
         }
@@ -386,9 +380,45 @@ public final class PACSpeechNetwork {
                 speaker.mind().latestSocialReportReliability(memoryName)
         );
         listener.mind().receiveSocialReport(
-                reportedPlayer.getUUID(), memoryName, hostility, reportReliability,
+                reportedPerson.getUUID(), memoryName, hostility, reportReliability,
                 speaker.getUUID(), level.getGameTime()
         );
+    }
+
+    private static LivingEntity resolveReportedPerson(
+            PACSubjectEntity speaker,
+            PACSubjectEntity listener,
+            String reportedName,
+            ServerLevel level) {
+        if (speaker == null || listener == null || level == null
+                || reportedName == null || reportedName.isBlank()) {
+            return null;
+        }
+
+        List<LivingEntity> matches = new java.util.ArrayList<>();
+        for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+            if (!player.isSpectator()
+                    && player.getName().getString().equalsIgnoreCase(reportedName)) {
+                matches.add(player);
+            }
+        }
+
+        AABB searchArea = speaker.getBoundingBox().inflate(RANGE);
+        for (PACSubjectEntity candidate : level.getEntitiesOfClass(
+                PACSubjectEntity.class,
+                searchArea,
+                other -> other != speaker && other != listener
+                        && isActiveSubject(other)
+                        && PACTribeData.get(level.getServer()).memberIndex(other.getUUID()) >= 0
+                        && other.getDisplayName().getString().equalsIgnoreCase(reportedName))) {
+            matches.add(candidate);
+        }
+
+        // Never guess when a player and a tribe member share a display name.
+        if (matches.size() != 1) return null;
+        LivingEntity reported = matches.get(0);
+        return reported.getUUID().equals(speaker.getUUID())
+                || reported.getUUID().equals(listener.getUUID()) ? null : reported;
     }
 
     static double nextSocialReportReliability(boolean directExperience, double priorReliability) {
