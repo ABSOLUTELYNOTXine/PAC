@@ -379,8 +379,14 @@ public final class PACSpeechNetwork {
             return;
         }
 
+        // A direct encounter starts with stronger evidence. Retelling a rumour
+        // deliberately lowers its confidence at every additional hop.
+        double reportReliability = groundedInDirectExperience
+                ? 0.85D
+                : Math.max(0.08D, Math.min(0.55D,
+                        speaker.mind().latestSocialReportReliability(memoryName) * 0.65D));
         listener.mind().receiveSocialReport(
-                reportedPlayer.getUUID(), memoryName, hostility, 0.55D,
+                reportedPlayer.getUUID(), memoryName, hostility, reportReliability,
                 speaker.getUUID(), level.getGameTime()
         );
     }
