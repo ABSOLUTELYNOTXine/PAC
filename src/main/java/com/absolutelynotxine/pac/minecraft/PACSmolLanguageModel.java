@@ -1,0 +1,351 @@
+package com.absolutelynotxine.pac.minecraft;
+
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.genai.Generator;
+import ai.onnxruntime.genai.GeneratorParams;
+import ai.onnxruntime.genai.Model;
+import ai.onnxruntime.genai.Sequences;
+import ai.onnxruntime.genai.Tokenizer;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraftforge.fml.loading.FMLPaths;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Compact in-process conversational model for PAC.
+ *
+ * SmolLM2-135M-Instruct is embedded as an ONNX Runtime GenAI model directory.
+ * The inference loop, tokenizer, KV-cache and native runtime are loaded inside
+ * the Forge process. There is no localhost service or hosted API.
+ *
+ * The model is a shared language capability. Individual memories, dialogue
+ * history and relationships are supplied by the caller from each subject's
+ * private state.
+ */
+public final class PACSmolLanguageModel {
+    public static final String MODEL_DIRECTORY_NAME = "smollm2-135m-instruct-int4-cpu";
+    private static final String RESOURCE_ROOT =
+            "/assets/pac/models/" + MODEL_DIRECTORY_NAME + "/";
+    private static final int DEFAULT_MAX_NEW_TOKENS = 128;
+    private static final int MAX_NEW_TOKENS = 192;
+    private static final int MAX_TOTAL_TOKENS = 4096;
+    private static final double TEMPERATURE = 0.74D;
+    private static final double TOP_P = 0.90D;
+    private static final double REPETITION_PENALTY = 1.08D;
+    private static final int TOP_K = 32;
+
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "PAC-SmolLM2-Loader");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final PACSmolLanguageModel INSTANCE = new PACSmolLanguageModel();
+
+    private final Object lock = new Object();
+    private volatile Model model;
+    private volatile Tokenizer tokenizer;
+    private volatile Path loadedDirectory;
+    private volatile String chatTemplate;
+    private volatile String lastFailure;
+
+    private PACSmolLanguageModel() {
+    }
+
+    public static PACSmolLanguageModel getInstance() {
+        return INSTANCE;
+    }
+
+    public static Path defaultModelDirectory() {
+        return FMLPaths.CONFIGDIR.get().resolve("pac").resolve(MODEL_DIRECTORY_NAME);
+    }
+
+    public boolean isLoaded() {
+        return model != null && tokenizer != null;
+    }
+
+    public String statusLine() {
+        if (isLoaded()) {
+            return "SmolLM2-135M-Instruct INT4 ready | in-process ONNX Runtime GenAI | "
+                    + loadedDirectory + " | no external server";
+        }
+        if (lastFailure != null) return "PAC compact language model unavailable: " + lastFailure;
+        return "PAC compact language model not loaded. Expected: " + defaultModelDirectory()
+                + " | first load extracts the embedded model from the Forge JAR.";
+    }
+
+    public CompletableFuture<String> loadAsync() {
+        return CompletableFuture.supplyAsync(this::loadBlocking, LOADER);
+    }
+
+    private String loadBlocking() {
+        Path directory = defaultModelDirectory().toAbsolutePath().normalize();
+        synchronized (lock) {
+            if (isLoaded() && directory.equals(loadedDirectory)) {
+                return "PAC compact language model is already loaded.";
+            }
+            try {
+                ensureModelDirectory(directory);
+
+                // GenAI 0.20.0 is linked against ONNX Runtime 1.26.0.
+                // Load the same ORT version through PAC's Jar-in-Jar runtime
+                // and let GenAI reuse that process library instead of loading
+                // a second copy of onnxruntime.dll from its own resources.
+                System.setProperty("onnxruntime-genai.native.onnxruntime.skip", "true");
+                OrtEnvironment.getEnvironment();
+
+                Model candidateModel = new Model(directory.toString());
+                Tokenizer candidateTokenizer = null;
+                try {
+                    candidateTokenizer = new Tokenizer(candidateModel);
+                    String candidateTemplate = readChatTemplate(directory);
+                    Model previousModel = model;
+                    Tokenizer previousTokenizer = tokenizer;
+                    model = candidateModel;
+                    tokenizer = candidateTokenizer;
+                    chatTemplate = candidateTemplate;
+                    loadedDirectory = directory;
+                    lastFailure = null;
+                    closeQuietly(previousTokenizer);
+                    closeQuietly(previousModel);
+                } catch (Exception exception) {
+                    closeQuietly(candidateTokenizer);
+                    closeQuietly(candidateModel);
+                    throw exception;
+                }
+                return "Loaded PAC's embedded SmolLM2-135M-Instruct INT4 model: "
+                        + directory + " | local inference only.";
+            } catch (Exception exception) {
+                lastFailure = rootMessage(exception);
+                throw new IllegalStateException(
+                        "Could not load PAC's compact in-process language model: " + lastFailure,
+                        exception);
+            }
+        }
+    }
+
+    public String generate(String systemInstruction, String userContext, int requestedNewTokens) {
+        if (model == null || tokenizer == null) loadBlocking();
+
+        Model currentModel = model;
+        Tokenizer currentTokenizer = tokenizer;
+        if (currentModel == null || currentTokenizer == null) {
+            throw new IllegalStateException("PAC compact language model is not available.");
+        }
+
+        int outputBudget = Math.max(32, Math.min(MAX_NEW_TOKENS, requestedNewTokens));
+        String prompt = applyConversationTemplate(
+                currentTokenizer,
+                systemInstruction == null ? "" : systemInstruction,
+                userContext == null ? "" : userContext
+        );
+
+        try (Sequences encoded = currentTokenizer.encode(prompt)) {
+            int[] inputTokens = encoded.getSequence(0);
+            if (inputTokens.length == 0) {
+                throw new IllegalStateException("PAC language tokenizer returned an empty prompt.");
+            }
+            if (inputTokens.length + outputBudget > MAX_TOTAL_TOKENS) {
+                throw new IllegalStateException(
+                        "PAC conversation context is too long: " + inputTokens.length
+                                + " tokens. Reduce subject memory context before generation.");
+            }
+
+            try (GeneratorParams parameters = new GeneratorParams(currentModel)) {
+                parameters.setSearchOption("max_length", (double) (inputTokens.length + outputBudget));
+                parameters.setSearchOption("temperature", TEMPERATURE);
+                parameters.setSearchOption("top_p", TOP_P);
+                parameters.setSearchOption("top_k", (double) TOP_K);
+                parameters.setSearchOption("repetition_penalty", REPETITION_PENALTY);
+                parameters.setSearchOption("do_sample", true);
+
+                try (Generator generator = new Generator(currentModel, parameters)) {
+                    generator.appendTokenSequences(encoded);
+                    while (!generator.isDone()) {
+                        generator.generateNextToken();
+                    }
+                    int[] complete = generator.getSequence(0);
+                    if (complete.length <= inputTokens.length) return "[SILENCE]";
+                    int[] generated = Arrays.copyOfRange(
+                            complete, inputTokens.length, complete.length);
+                    String decoded = currentTokenizer.decode(generated);
+                    return cleanGeneratedText(decoded);
+                }
+            }
+        } catch (Exception exception) {
+            lastFailure = rootMessage(exception);
+            throw new IllegalStateException(
+                    "SmolLM2 generation failed: " + lastFailure, exception);
+        }
+    }
+
+    private String applyConversationTemplate(
+            Tokenizer activeTokenizer,
+            String systemInstruction,
+            String userContext
+    ) {
+        JsonArray messages = new JsonArray();
+        JsonObject system = new JsonObject();
+        system.addProperty("role", "system");
+        system.addProperty("content", systemInstruction);
+        JsonObject user = new JsonObject();
+        user.addProperty("role", "user");
+        user.addProperty("content", userContext);
+        messages.add(system);
+        messages.add(user);
+
+        String json = GSON.toJson(messages);
+        String template = chatTemplate;
+        if (template != null && !template.isBlank()) {
+            try {
+                return activeTokenizer.applyChatTemplate(template, json, null, true);
+            } catch (Exception ignored) {
+                // Keep a deterministic ChatML fallback for model builder
+                // exports which omit or rewrite tokenizer_config.chat_template.
+            }
+        }
+        return "<|im_start|>system\n" + systemInstruction + "<|im_end|>\n"
+                + "<|im_start|>user\n" + userContext + "<|im_end|>\n"
+                + "<|im_start|>assistant\n";
+    }
+
+    private static String cleanGeneratedText(String generated) {
+        if (generated == null) return "[SILENCE]";
+        String value = generated
+                .replaceAll("(?s)<\|im_end\|>.*$", "")
+                .replaceAll("(?s)<\|endoftext\|>.*$", "")
+                .replaceAll("(?s)<\|im_start\|>.*$", "")
+                .replaceAll("[\\r\\n]+", " ")
+                .replaceAll("\\s{2,}", " ")
+                .strip();
+        return value.isBlank() ? "[SILENCE]" : value;
+    }
+
+    private static void ensureModelDirectory(Path directory) throws IOException {
+        Path config = directory.resolve("genai_config.json");
+        if (Files.isRegularFile(config) && Files.isRegularFile(directory.resolve("model.onnx"))) {
+            return;
+        }
+
+        Files.createDirectories(directory);
+        Path manifest = directory.resolve("pac-model-manifest.txt");
+        try (InputStream stream = PACSmolLanguageModel.class.getResourceAsStream(
+                RESOURCE_ROOT + "pac-model-manifest.txt")) {
+            if (stream == null) {
+                throw new IOException("Embedded SmolLM2 model manifest is missing from the PAC JAR.");
+            }
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String relativeName = line.strip();
+                    if (relativeName.isEmpty() || relativeName.startsWith("#")) continue;
+                    Path relative = Path.of(relativeName).normalize();
+                    if (relative.isAbsolute() || relative.startsWith("..")) {
+                        throw new IOException("Unsafe path in embedded model manifest: " + relativeName);
+                    }
+                    Path target = directory.resolve(relative).normalize();
+                    if (!target.startsWith(directory)) {
+                        throw new IOException("Model manifest path escapes the model directory.");
+                    }
+                    if (Files.isRegularFile(target)) continue;
+
+                    String resourceName = RESOURCE_ROOT + relative.toString().replace('\\', '/');
+                    try (InputStream file = PACSmolLanguageModel.class.getResourceAsStream(resourceName)) {
+                        if (file == null) {
+                            throw new IOException("Missing embedded SmolLM2 model file: " + resourceName);
+                        }
+                        Files.createDirectories(target.getParent());
+                        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+                        Files.copy(file, temporary, StandardCopyOption.REPLACE_EXISTING);
+                        try {
+                            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
+                                    StandardCopyOption.REPLACE_EXISTING);
+                        } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    }
+                }
+            }
+        }
+        if (!Files.isRegularFile(config) || !Files.isRegularFile(directory.resolve("model.onnx"))) {
+            throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory.");
+        }
+    }
+
+    private static String readChatTemplate(Path modelDirectory) {
+        Path configPath = modelDirectory.resolve("tokenizer_config.json");
+        if (!Files.isRegularFile(configPath)) return "";
+        try {
+            JsonObject config = JsonParser.parseString(
+                    Files.readString(configPath, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonElement template = config.get("chat_template");
+            if (template == null || template.isJsonNull()) return "";
+            if (template.isJsonPrimitive()) return template.getAsString();
+            if (template.isJsonArray()) {
+                JsonArray templates = template.getAsJsonArray();
+                for (JsonElement candidate : templates) {
+                    if (!candidate.isJsonObject()) continue;
+                    JsonObject object = candidate.getAsJsonObject();
+                    if (object.has("name") && "default".equals(object.get("name").getAsString())
+                            && object.has("template")) {
+                        return object.get("template").getAsString();
+                    }
+                }
+                for (JsonElement candidate : templates) {
+                    if (candidate.isJsonObject() && candidate.getAsJsonObject().has("template")) {
+                        return candidate.getAsJsonObject().get("template").getAsString();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        return message == null || message.isBlank()
+                ? current.getClass().getSimpleName() : message;
+    }
+
+    private static void closeQuietly(AutoCloseable value) {
+        if (value == null) return;
+        try {
+            value.close();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void unload() {
+        synchronized (lock) {
+            closeQuietly(tokenizer);
+            closeQuietly(model);
+            tokenizer = null;
+            model = null;
+            loadedDirectory = null;
+            chatTemplate = null;
+        }
+    }
+}
