@@ -130,7 +130,8 @@ public final class PACSpeechNetwork {
      * queues the message: close visual contact is still required before reply.
      */
     public static int receivePlayerChat(ServerPlayer player, String rawText) {
-        if (player == null || player.isSpectator() || rawText == null || rawText.isBlank()
+        if (player == null || player.isSpectator() || player.isCreative()
+                || rawText == null || rawText.isBlank()
                 || !(player.level() instanceof ServerLevel level)) {
             return 0;
         }
@@ -514,6 +515,16 @@ public final class PACSpeechNetwork {
     static boolean hasMutualContact(LivingEntity first, LivingEntity second) {
         if (first == null || second == null || first.level() != second.level()
                 || !PACSocialContact.inRange(first.distanceToSqr(second))) {
+            return false;
+        }
+        if (first instanceof ServerPlayer player
+                && !PACSocialContact.isEligibleConversationPlayer(
+                        true, player.isAlive(), player.isSpectator(), player.isCreative())) {
+            return false;
+        }
+        if (second instanceof ServerPlayer player
+                && !PACSocialContact.isEligibleConversationPlayer(
+                        true, player.isAlive(), player.isSpectator(), player.isCreative())) {
             return false;
         }
         boolean clearSight = PACPerspective.hasClearLineOfSight(
