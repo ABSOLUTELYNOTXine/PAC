@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * Lets a subject craft only recipes that subject has personally learned through
- * its workbench. The service never enumerates or teaches the hidden recipe book.
+ * by observing a nearby player's successful craft. The service never exposes or enumerates the hidden recipe book.
  */
 public final class PACCraftingService {
     private static final int MAIN_STORAGE_SLOTS = PACInventory.MAIN_SLOT_COUNT;
