@@ -19,7 +19,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -43,8 +42,8 @@ public final class PACNativeLanguageModel {
     private static final int MAX_CONTEXT_BYTES = 1536;
     private static final int MAX_OUTPUT_LIMIT = 512;
     private static final double TEMPERATURE = 0.82D;
-    private static final double REPETITION_PENALTY = 1.08D;
-    private static final int REPETITION_WINDOW = 96;
+    private static final double REPEATED_NGRAM_PENALTY = 0.72D;
+    private static final int REPETITION_NGRAM_BYTES = 4;
     private static final int TOP_K = 16;
 
     private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(runnable -> {
@@ -274,7 +273,6 @@ public final class PACNativeLanguageModel {
         int maximumOutput = Math.max(24, Math.min(MAX_OUTPUT_LIMIT, requestedOutputBytes));
         byte[] generated = new byte[maximumOutput];
         int generatedCount = 0;
-        Map<Integer, Integer> recentCounts = new HashMap<>();
         float[][][] state = null;
         long[] nextInput = initialTokens;
         float[][][] initialState = validatedStateOrZero(current, previousSubjectState);
@@ -291,10 +289,9 @@ public final class PACNativeLanguageModel {
                     state = (float[][][]) result.get("next_state")
                             .orElseThrow(() -> new IllegalStateException("Missing PAC language recurrent state."))
                             .getValue();
-                    int token = sampleToken(logits[0], recentCounts);
+                    int token = sampleToken(logits[0], generated, generatedCount);
                     if (token == EOS_TOKEN) return new GenerationResult("[SILENCE]", state);
                     generated[generatedCount++] = (byte) token;
-                    recentCounts.merge(token, 1, Integer::sum);
                     nextInput = new long[]{token};
                 }
             }
@@ -314,13 +311,7 @@ public final class PACNativeLanguageModel {
                         int token = sampleToken(logits[0], recentCounts);
                         if (token == EOS_TOKEN || token == PAD_TOKEN || token == BOS_TOKEN) break;
                         generated[generatedCount++] = (byte) token;
-                        recentCounts.merge(token, 1, Integer::sum);
                         nextInput = new long[]{token};
-                        if (generatedCount >= REPETITION_WINDOW) {
-                            int oldest = Byte.toUnsignedInt(generated[generatedCount - REPETITION_WINDOW]);
-                            recentCounts.computeIfPresent(oldest, (ignored, count) ->
-                                    count <= 1 ? null : count - 1);
-                        }
                     }
                 }
             }
@@ -375,9 +366,13 @@ public final class PACNativeLanguageModel {
         return new String(Arrays.copyOf(bytes, length), StandardCharsets.UTF_8).strip();
     }
 
-    static int sampleToken(float[] logits, Map<Integer, Integer> recentCounts) {
+    static int sampleToken(float[] logits, byte[] history, int historyLength) {
         if (logits == null || logits.length != VOCAB_SIZE) {
             throw new IllegalArgumentException("PAC language logits must contain 259 values.");
+        }
+        if (historyLength < 0 || (history != null && historyLength > history.length)
+                || (history == null && historyLength != 0)) {
+            throw new IllegalArgumentException("PAC language byte history length is invalid.");
         }
         List<TokenScore> candidates = new ArrayList<>(TOP_K);
         for (int token = 0; token < logits.length; token++) {
@@ -385,14 +380,16 @@ public final class PACNativeLanguageModel {
             if (token != EOS_TOKEN && !isPrintableByte(token)) continue;
             double score = logits[token];
             if (!Double.isFinite(score)) continue;
-            int repeats = recentCounts == null ? 0 : recentCounts.getOrDefault(token, 0);
-            if (repeats > 0 && token != EOS_TOKEN) {
-                score -= REPETITION_PENALTY * Math.min(repeats, 3);
+            if (token != EOS_TOKEN && historyLength >= REPETITION_NGRAM_BYTES - 1) {
+                int repeated = repeatedNgramCount(history, historyLength, (byte) token);
+                score -= REPEATED_NGRAM_PENALTY * Math.min(repeated, 2);
             }
             candidates.add(new TokenScore(token, score));
         }
         candidates.sort(Comparator.comparingDouble(TokenScore::score).reversed());
-        if (candidates.isEmpty()) throw new IllegalStateException("PAC language model returned no valid token.");
+        if (candidates.isEmpty()) {
+            throw new IllegalStateException("PAC language model returned no valid token.");
+        }
         if (candidates.size() > TOP_K) candidates = candidates.subList(0, TOP_K);
 
         double maximum = candidates.get(0).score / TEMPERATURE;
@@ -408,6 +405,28 @@ public final class PACNativeLanguageModel {
             if (threshold <= 0.0D) return candidates.get(index).token;
         }
         return candidates.get(candidates.size() - 1).token;
+    }
+
+    /**
+     * Penalizes a repeated four-byte continuation, not common individual
+     * letters or spaces. Byte frequency is part of spelling, not word repetition.
+     */
+    private static int repeatedNgramCount(byte[] history, int length, byte candidate) {
+        int suffixStart = length - (REPETITION_NGRAM_BYTES - 1);
+        int count = 0;
+        for (int start = 0; start <= length - REPETITION_NGRAM_BYTES; start++) {
+            boolean matches = true;
+            for (int offset = 0; offset < REPETITION_NGRAM_BYTES - 1; offset++) {
+                if (history[start + offset] != history[suffixStart + offset]) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches && history[start + REPETITION_NGRAM_BYTES - 1] == candidate) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static boolean isPrintableByte(int token) {
