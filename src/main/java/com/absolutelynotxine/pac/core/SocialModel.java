@@ -23,6 +23,34 @@ public final class SocialModel {
         ));
     }
 
+    /** Repeated aggression sharply lowers trust without erasing familiarity. */
+    public synchronized void observeAggression(UUID other, double severity, long occurredAt) {
+        if (other == null) return;
+        Relationship old = relationships.getOrDefault(other, Relationship.unknown());
+        if (old.deceased()) return;
+        double strength = clamp(severity);
+        relationships.put(other, new Relationship(
+                approach(old.familiarity(), 1.0D, 0.06D),
+                clamp(old.bond() - 0.10D - 0.18D * strength),
+                clamp(old.trust() - 0.16D - 0.28D * strength),
+                old.sharedEpisodes() + 1L,
+                occurredAt,
+                false
+        ));
+    }
+
+    /** Acknowledging an apology reduces hostility but does not erase the incident. */
+    public synchronized void acceptApology(UUID other, long occurredAt) {
+        if (other == null) return;
+        Relationship old = relationships.getOrDefault(other, Relationship.unknown());
+        if (old.deceased()) return;
+        relationships.put(other, new Relationship(
+                old.familiarity(), approach(old.bond(), Math.max(old.bond(), 0.35D), 0.16D),
+                approach(old.trust(), Math.max(old.trust(), 0.45D), 0.22D),
+                old.sharedEpisodes() + 1L, occurredAt, false
+        ));
+    }
+
     public synchronized void observePresence(UUID other, double familiarity, long occurredAt) {
         Relationship old = relationships.getOrDefault(other, Relationship.unknown());
         if (old.deceased()) return;
