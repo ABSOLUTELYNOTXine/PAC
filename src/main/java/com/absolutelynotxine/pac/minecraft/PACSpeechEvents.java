@@ -49,18 +49,23 @@ public final class PACSpeechEvents {
         var recipe = level.getRecipeManager().getRecipeFor(
                 RecipeType.CRAFTING, craftingGrid, level
         );
-        if (recipe.isEmpty()) return;
+        if (recipe.isEmpty() || !recipe.get().canCraftInDimensions(2, 2)) return;
 
         var recipeId = recipe.get().getId();
         for (PACSubjectEntity subject : level.getEntitiesOfClass(
                 PACSubjectEntity.class,
                 player.getBoundingBox().inflate(CRAFT_DEMONSTRATION_RANGE)
         )) {
-            if (!subject.isAlive()
-                    || subject.hasLearnedCraftingRecipe(recipeId)
-                    || !PACPerspective.canPerceiveEntity(
-                            subject, player, CRAFT_DEMONSTRATION_RANGE
-                    )) {
+            boolean subjectCanSeeCraft = PACPerspective.canPerceiveEntity(
+                    subject, player, CRAFT_DEMONSTRATION_RANGE
+            );
+            if (!PACCraftingDemonstrationPolicy.shouldLearn(
+                    subject.isAlive(),
+                    subjectCanSeeCraft,
+                    recipe.get().canCraftInDimensions(2, 2),
+                    !craftedOutput.isEmpty(),
+                    subject.hasLearnedCraftingRecipe(recipeId)
+            )) {
                 continue;
             }
 
