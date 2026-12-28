@@ -14,7 +14,7 @@ This predictive subsystem is a research prototype. It does not prove subjective 
 
 ## Experimental PAC byte-GRU language research
 
-The `pac_rpcm.language` package contains an experimental two-layer byte-level GRU initialized and trained from scratch. It uses a PAC-authored reversible UTF-8 byte tokenizer with 259 token IDs, a reply-only supervision mask, a held-out dialogue split and a stateful ONNX exporter. The original corpus is at `datasets/language/seed_dialogues.jsonl`.
+The `pac_rpcm.language` package contains an experimental two-layer byte-level GRU initialized and trained from scratch. It uses a PAC-authored reversible UTF-8 byte tokenizer with 259 token IDs, a reply-only supervision mask, a held-out dialogue split and a stateful ONNX exporter. The original PAC corpus is at `datasets/language/seed_dialogues.jsonl` and currently contains 195 situations.
 
 This model is retained as a PAC-owned research experiment. It is not the live Forge conversational backend because its generated responses did not meet the required dialogue-quality threshold during evaluation. A low validation loss or successful ONNX parity check is not proof that it can converse naturally.
 
