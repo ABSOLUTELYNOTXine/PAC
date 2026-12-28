@@ -67,6 +67,8 @@ public final class PACSubjectEntity extends PathfinderMob {
     private UUID visiblePlayerId;
     private UUID visibleSubjectId;
     private final LinkedHashMap<Long, SeenSurface> lastSeenSurfaces = new LinkedHashMap<>();
+    private Vec3 pendingAuditoryCue;
+    private long pendingAuditoryCueAt = Long.MIN_VALUE;
 
     public PACSubjectEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -255,6 +257,34 @@ public final class PACSubjectEntity extends PathfinderMob {
             iterator.next();
             iterator.remove();
         }
+    }
+
+    /** Stores a short-lived, position-only sound cue for idle attention. */
+    void onAuditoryCue(Vec3 sourcePosition, long gameTime) {
+        if (level().isClientSide || sourcePosition == null
+                || !(level() instanceof ServerLevel serverLevel)
+                || !serverLevel.getServer().isSameThread()) {
+            return;
+        }
+        pendingAuditoryCue = sourcePosition;
+        pendingAuditoryCueAt = gameTime;
+        mind.experience(new Experience(
+                gameTime,
+                Experience.Kind.MEMORY_CUE,
+                "attended_to_auditory_event",
+                null,
+                Map.of("relevance", 0.62D, "novelty", 0.35D, "personal_relevance", 0.45D)
+        ));
+    }
+
+    /** Consumes one recent sound direction; stale cues never become a permanent target. */
+    Vec3 consumeRecentAuditoryCue(long gameTime) {
+        Vec3 cue = pendingAuditoryCue;
+        long occurredAt = pendingAuditoryCueAt;
+        pendingAuditoryCue = null;
+        pendingAuditoryCueAt = Long.MIN_VALUE;
+        if (cue == null || occurredAt > gameTime || gameTime - occurredAt > 40L) return null;
+        return cue;
     }
 
     private void rememberContactTime(UUID playerId, long gameTime) {
