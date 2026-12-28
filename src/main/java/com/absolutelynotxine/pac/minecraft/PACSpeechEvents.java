@@ -40,14 +40,17 @@ public final class PACSpeechEvents {
         ItemStack craftedOutput = event.getCrafting();
         if (craftedOutput.isEmpty()) return;
 
-        var recipeHolder = level.getRecipeManager().getRecipeFor(
-                RecipeType.CRAFTING, craftingGrid, level
+        // The three-argument overload returns only the recipe value. Use the
+        // ID-aware overload so the observed recipe can be remembered by stable ID.
+        var recipeMatch = level.getRecipeManager().getRecipeFor(
+                RecipeType.CRAFTING, craftingGrid, level, null
         );
-        if (recipeHolder.isEmpty()) return;
+        if (recipeMatch.isEmpty()) return;
 
-        var recipe = recipeHolder.get().value();
+        var matchedRecipe = recipeMatch.get();
+        var recipe = matchedRecipe.getSecond();
         if (!recipe.canCraftInDimensions(2, 2)) return;
-        var recipeId = recipeHolder.get().id();
+        var recipeId = matchedRecipe.getFirst();
 
         for (PACSubjectEntity subject : level.getEntitiesOfClass(
                 PACSubjectEntity.class,
