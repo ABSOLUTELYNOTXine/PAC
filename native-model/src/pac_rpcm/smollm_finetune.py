@@ -358,6 +358,33 @@ def action_priority_token_ids(tokenizer) -> frozenset[int]:
     return frozenset(token_ids)
 
 
+def validate_action_token_coverage(
+    tokenizer,
+    examples: list[tuple[str, str]],
+    encoded_examples: list[tuple[list[int], list[int], float]],
+) -> dict[str, int]:
+    """Fail if any action label has no token overlap in its supervised target."""
+    if len(examples) != len(encoded_examples):
+        raise ValueError("PAC action-token coverage inputs must have matching lengths")
+    coverage = {action: 0 for action in ALLOWED_ACTIONS}
+    for (_, completion), (_, labels, _) in zip(examples, encoded_examples):
+        payload = json.loads(completion)
+        action = payload.get("action") if isinstance(payload, dict) else None
+        if action not in ALLOWED_ACTIONS:
+            raise ValueError(f"unsupported action target for token coverage: {action!r}")
+        action_ids = set(tokenizer.encode(action, add_special_tokens=False))
+        supervised_ids = {token_id for token_id in labels if token_id != -100}
+        if not action_ids.intersection(supervised_ids):
+            raise ValueError(
+                f"tokenizer action IDs for {action} do not occur in its supervised target"
+            )
+        coverage[action] += 1
+    if any(count == 0 for count in coverage.values()):
+        missing = [action for action, count in coverage.items() if count == 0]
+        raise ValueError(f"PAC action-token coverage missing action classes: {missing}")
+    return coverage
+
+
 def encode_dialogue(
     tokenizer,
     prompt: str,
@@ -692,6 +719,9 @@ def train(
         )
         for prompt, completion in train_examples
     ]
+    action_token_coverage = validate_action_token_coverage(
+        tokenizer, train_examples, encoded_train
+    )
     optimizer = torch.optim.AdamW(
         [parameter for parameter in model.parameters() if parameter.requires_grad],
         lr=learning_rate,
@@ -811,6 +841,7 @@ def train(
         ),
         "action_token_loss_weight": action_token_loss_weight,
         "action_priority_token_count": len(action_tokens),
+        "action_token_target_coverage": action_token_coverage,
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "micro_batch_size": micro_batch_size,
