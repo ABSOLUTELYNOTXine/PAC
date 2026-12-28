@@ -893,7 +893,8 @@ public final class PACBehaviorController {
         UUID playerId = subject.visiblePlayerId();
         if (playerId == null) return null;
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(playerId);
-        if (player == null || player.level() != level
+        if (player == null || !PACSocialContact.isEligibleConversationPlayer(
+                player.level() == level, player.isAlive(), player.isSpectator(), player.isCreative())
                 || !PACPerspective.canPerceiveEntity(subject, player, 48.0D)) {
             return null;
         }
