@@ -15,7 +15,7 @@ The old Qwen/llama.cpp language-server path has been removed. PAC dialogue now u
 
 The current seed corpus is deliberately small and the model is an early research baseline. It must not be mistaken for a finished natural conversational intelligence. Model loading and ONNX parity are technical checks; dialogue quality and semantic understanding require separate evaluation.
 
-The exported model is `pac_language_step.onnx`. Place it at `config/pac/pac_language_step.onnx`, then run:
+The exported model is `pac_language_step.onnx`. The Forge JAR contains it and extracts it to `config/pac` automatically. Run:
 
 - `/pac language status`
 - `/pac language load`
