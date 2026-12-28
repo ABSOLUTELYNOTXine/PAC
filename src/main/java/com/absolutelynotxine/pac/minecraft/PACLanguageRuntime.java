@@ -190,13 +190,13 @@ public final class PACLanguageRuntime {
         Prompt base = buildReplyPrompt(subject, heard);
         String schema = """
                 TASK=reply-json
-                OUTPUT=Return exactly one JSON object with four keys:
-                {"reply":"one or two natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
-                action must be NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
-                Choose an action only when the request is explicit and the target is visible.
-                Set report_person only for a named person in a personally experienced or clearly attributed report.
-                report_sentiment must be negative only for a grounded warning; otherwise use neutral and an empty report_person.
-                Do not add Markdown, commentary or any text before or after the JSON object.
+                OUTPUT=Return exactly one JSON object with exactly these four string keys:
+                {"reply":"one or two short natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
+                The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
+                Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
+                Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
+                Use report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
+                Do not add Markdown, commentary, explanations or any text before or after the JSON object.
                 """;
         return new Prompt(base.system() + schema, "");
     }
