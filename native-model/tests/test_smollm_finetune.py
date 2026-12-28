@@ -672,6 +672,11 @@ class PACSmolFineTuneTests(unittest.TestCase):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
         self.assertGreaterEqual(len(examples), 529)
+        for prompt, _ in examples:
+            with self.subTest(message_marker=prompt[:80]):
+                self.assertEqual(prompt.count("MESSAGE="), 1)
+                self.assertEqual(prompt.count("TASK=reply-json"), 1)
+                self.assertTrue(prompt.endswith("OUTPUT="))
         self.assertEqual(len({prompt for prompt, _ in examples}), len(examples))
         action_counts: dict[str, int] = {}
         for _, target in examples:
