@@ -7,11 +7,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class PACSpeechNetworkTest {
     @Test
     void reportReliabilityMustFallOnEveryRetelling() {
-        double firstHand = 0.85D;
-        double firstRetelling = Math.min(0.55D, firstHand * 0.65D);
-        double secondRetelling = Math.min(0.55D, firstRetelling * 0.65D);
-        assertTrue(firstRetelling < firstHand);
+        double firstHand = PACSpeechNetwork.nextSocialReportReliability(true, 0.0D);
+        double firstRetelling = PACSpeechNetwork.nextSocialReportReliability(false, firstHand);
+        double secondRetelling = PACSpeechNetwork.nextSocialReportReliability(false, firstRetelling);
+        assertEquals(0.85D, firstHand, 1.0e-9D);
+        assertEquals(0.55D, firstRetelling, 1.0e-9D);
         assertTrue(secondRetelling < firstRetelling);
+    }
+
+    @Test
+    void weakSecondHandReportsCanTravelButRequireGroundedProvenance() {
+        assertTrue(PACSpeechNetwork.canRetellSocialReport(false, true, 0.0226D));
+        assertFalse(PACSpeechNetwork.canRetellSocialReport(false, true, 0.009D));
+        assertFalse(PACSpeechNetwork.canRetellSocialReport(false, false, 1.0D));
+        assertTrue(PACSpeechNetwork.canRetellSocialReport(true, false, 0.25D));
+        assertFalse(PACSpeechNetwork.canRetellSocialReport(true, false, 0.24D));
     }
 
     @Test
