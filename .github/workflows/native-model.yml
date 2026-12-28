@@ -151,7 +151,7 @@ jobs:
               "nonempty_reply_rate": metrics["nonempty_reply_rate"] >= 0.60,
               "valid_action_rate": metrics["valid_action_rate"] >= 0.60,
               "action_exact_accuracy": action_scores["accuracy"] >= 0.50,
-              # A constant NONE policy scores about 0.21 macro-F1 on this split.
+              # A constant NONE policy scores about 0.19 macro-F1 on the 28/6/6/6 stratified split.
               "action_macro_f1": action_scores["macro_f1"] >= 0.23,
               "follow_action_recall": per_action["FOLLOW_SPEAKER"]["recall"] >= (1.0 / 3.0),
               "stop_action_recall": per_action["STOP"]["recall"] >= (1.0 / 3.0),
