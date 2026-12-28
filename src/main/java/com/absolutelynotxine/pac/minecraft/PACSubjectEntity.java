@@ -77,6 +77,7 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     public PACSubjectEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
+        this.moveControl = new PACSmoothMoveControl(this);
         this.mind = new PACMind(getUUID());
         this.inventory = new PACInventory(this);
         getPersistentData().putBoolean("pac_subject", true);
