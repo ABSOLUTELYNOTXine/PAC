@@ -23,4 +23,4 @@ The exported model is `pac_language_step.onnx`. Place it at `config/pac/pac_lang
 
 Dialogue generation runs in the mod through ONNX Runtime. The subject-specific prompt is built from that subject's own current activity, personal memories, explicit beliefs and active questions, tribal plan summary, inventory and relationship with the speaker. These private memories are not copied into another subject's context by the language bridge.
 
-English and Russian are supported through the same UTF-8 byte vocabulary. The initial seed corpus is English-heavy, so Russian quality is unverified and is expected to be weak until original Russian dialogues are added and evaluated.
+The UTF-8 byte vocabulary can represent any Unicode input, but generated in-game dialogue is intentionally English-only. All current training examples and output evaluation target English.
