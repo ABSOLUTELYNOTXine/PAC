@@ -112,7 +112,7 @@ The common initial model may learn generic sensorimotor regularities in controll
 
 ## Language boundary
 
-Live in-game dialogue uses the separate PACLanguageModel through PACLanguageRuntime. Its own byte tokenizer and recurrent decoder are trained from random initialization using the original corpus in native-model/datasets/language/. The current original starter set has 155 dialogue examples and is English-only. This is the beginning of a PAC language faculty, not yet a capable open-domain conversational model. Generated in-game dialogue remains English-only.
+Live in-game dialogue uses SmolLM2-135M-Instruct, fine-tuned by PAC with LoRA on the 195 original examples in native-model/datasets/language/. The merged weights are exported to INT4 CPU ONNX Runtime GenAI and run inside Forge without a separate model server. The base model is Apache-2.0 and its attribution/license are bundled. Generated in-game dialogue remains English-only. The PAC byte-GRU is a separate from-scratch research experiment, not the live model.
 
 The Java prompt includes only the individual subject's recent memories, evidence-based beliefs, active questions, relationship estimates, current activity, carried items and current utterance. Each subject also persists its own recurrent language hidden state in entity NBT; model weights are a shared starting capability, while private memories, recurrent context and relationship state remain individual. The language model currently has no large-scale original corpus, dialogue-quality benchmark or demonstrated multi-turn semantic competence. Individual language adaptation and stronger grounding remain research tasks.
 
