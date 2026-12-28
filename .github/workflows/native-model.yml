@@ -153,7 +153,7 @@ jobs:
               "nonempty_reply_rate": metrics["nonempty_reply_rate"] >= 0.60,
               "valid_action_rate": metrics["valid_action_rate"] >= 0.60,
               "action_exact_accuracy": action_scores["accuracy"] >= 0.50,
-              # A constant NONE policy scores about 0.20 macro-F1 on the 38/6/6/6 split.
+              # A constant NONE policy scores about 0.20 macro-F1 on the 40/6/6/6 split.
               "action_macro_f1": action_scores["macro_f1"] >= 0.23,
               "initiative_heldout_examples": initiative.get("examples", 0) >= 3,
               "initiative_schema_rate": initiative.get("valid_schema_rate", 0.0) >= 0.50,
