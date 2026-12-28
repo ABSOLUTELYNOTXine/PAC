@@ -320,8 +320,34 @@ jobs:
           if ($null -eq $bundledRuntime) {
             throw "The built PAC JAR does not contain the ONNX Runtime Jar-in-Jar dependency."
           }
-          $languageModel = $entries | Where-Object { $_ -eq "assets/pac/models/smollm2-135m-instruct-int4-cpu/model.onnx" }
-          $modelManifest = $entries | Where-Object { $_ -eq "assets/pac/models/smollm2-135m-instruct-int4-cpu/pac-model-manifest.txt" }
+          $modelResourceRoot = "assets/pac/models/smollm2-135m-instruct-int4-cpu"
+          $languageModel = $entries | Where-Object { $_ -eq "$modelResourceRoot/model.onnx" }
+          $modelManifest = $entries | Where-Object { $_ -eq "$modelResourceRoot/pac-model-manifest.txt" }
+          if ($null -eq $modelManifest) {
+            throw "The PAC JAR is missing its embedded SmolLM2 model manifest."
+          }
+          $manifestLines = Get-Content (Join-Path "src/main/resources" ($modelResourceRoot -replace "^assets/", "assets/"))
+          foreach ($line in $manifestLines) {
+            $value = $line.Trim()
+            if ([string]::IsNullOrWhiteSpace($value) -or $value.StartsWith("#")) { continue }
+            if ($value.Length -lt 66 -or $value[64] -ne " ") {
+              throw "Invalid embedded model manifest entry: $value"
+            }
+            $expectedHash = $value.Substring(0, 64)
+            $relativePath = $value.Substring(65).Replace("\", "/")
+            if ($expectedHash -notmatch "^[0-9a-f]{64}$" -or [string]::IsNullOrWhiteSpace($relativePath)) {
+              throw "Invalid embedded model manifest entry: $value"
+            }
+            $expectedEntry = "$modelResourceRoot/$relativePath"
+            if ($entries -notcontains $expectedEntry) {
+              throw "The PAC JAR is missing manifest-listed model file: $expectedEntry"
+            }
+          }
+          foreach ($requiredModelFile in @("genai_config.json", "model.onnx", "tokenizer.json", "tokenizer_config.json")) {
+            if ($entries -notcontains "$modelResourceRoot/$requiredModelFile") {
+              throw "The PAC JAR is missing required SmolLM2 runtime file: $requiredModelFile"
+            }
+          }
           $genaiClasses = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/Model.class" }
           $genaiNative = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/native/win-x64/onnxruntime-genai.dll" }
           $genaiJni = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/native/win-x64/onnxruntime-genai-jni.dll" }
