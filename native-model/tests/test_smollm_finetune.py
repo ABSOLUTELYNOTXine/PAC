@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pac_rpcm.smollm_finetune import (
     encode_dialogue, is_valid_payload_schema, load_examples,
-    parse_structured_output, split_examples,
+    parse_structured_output, score_action_predictions, split_examples,
 )
 
 
@@ -48,15 +48,59 @@ class PACSmolFineTuneTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_examples(path)
 
-    def test_validation_split_is_stable_and_disjoint(self):
-        examples = [(f"prompt-{index}", f"reply-{index}") for index in range(60)]
+    def test_validation_split_is_stable_disjoint_and_action_stratified(self):
+        action_counts = {
+            "NONE": 42,
+            "FOLLOW_SPEAKER": 10,
+            "STOP": 4,
+            "COLLECT_VISIBLE_ITEM": 4,
+        }
+        examples = []
+        for action, count in action_counts.items():
+            for index in range(count):
+                examples.append((
+                    f"prompt-{action}-{index}",
+                    json.dumps({
+                        "reply": f"Reply {index}.",
+                        "action": action,
+                        "report_person": "",
+                        "report_sentiment": "neutral",
+                    }),
+                ))
         train, validation = split_examples(examples, 0.15, 73)
         self.assertEqual(len(train) + len(validation), len(examples))
         self.assertEqual(set(train).intersection(validation), set())
-        self.assertEqual(
-            (train, validation),
-            split_examples(examples, 0.15, 73),
+        self.assertEqual((train, validation), split_examples(examples, 0.15, 73))
+        validation_actions = {json.loads(target)["action"] for _, target in validation}
+        self.assertEqual(validation_actions, set(action_counts))
+        train_actions = {json.loads(target)["action"] for _, target in train}
+        self.assertEqual(train_actions, set(action_counts))
+
+    def test_validation_split_keeps_singleton_classes_in_training(self):
+        examples = [
+            ("none-0", '{"reply":"A.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
+            ("none-1", '{"reply":"B.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
+            ("rare", '{"reply":"C.","action":"STOP","report_person":"","report_sentiment":"neutral"}'),
+        ]
+        train, validation = split_examples(examples, 0.25, 73)
+        self.assertIn(examples[2], train)
+        self.assertNotIn(examples[2], validation)
+
+    def test_action_scoring_measures_semantic_match_not_just_valid_labels(self):
+        metrics = score_action_predictions(
+            ["NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"],
+            ["NONE", "NONE", "STOP", None],
         )
+        self.assertEqual(metrics["examples"], 4)
+        self.assertEqual(metrics["accuracy"], 0.5)
+        self.assertEqual(metrics["per_action"]["FOLLOW_SPEAKER"]["recall"], 0.0)
+        self.assertEqual(metrics["per_action"]["STOP"]["f1"], 1.0)
+
+    def test_action_scoring_rejects_mismatched_or_invalid_targets(self):
+        with self.assertRaisesRegex(ValueError, "counts must match"):
+            score_action_predictions(["NONE"], [])
+        with self.assertRaisesRegex(ValueError, "action contract"):
+            score_action_predictions(["UNKNOWN"], [None])
 
 
     def test_dataset_prompt_receives_the_same_structured_output_contract(self):
