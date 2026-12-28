@@ -113,7 +113,8 @@ public final class PACPeerInteraction {
         UUID playerId = subject.visiblePlayerId();
         if (playerId == null) return null;
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(playerId);
-        return player != null && player.level() == level && player.isAlive() && !player.isSpectator()
+        return player != null && PACSocialContact.isEligibleConversationPlayer(
+                player.level() == level, player.isAlive(), player.isSpectator(), player.isCreative())
                 ? player : null;
     }
 
@@ -122,8 +123,8 @@ public final class PACPeerInteraction {
             ServerLevel level,
             ServerPlayer player
     ) {
-        if (player == null || player.level() != level || !player.isAlive()
-                || player.isSpectator() || player.isCreative()
+        if (player == null || !PACSocialContact.isEligibleConversationPlayer(
+                player.level() == level, player.isAlive(), player.isSpectator(), player.isCreative())
                 || !PACSpeechNetwork.hasMutualContact(subject, player)) {
             return;
         }
