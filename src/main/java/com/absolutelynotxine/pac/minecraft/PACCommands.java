@@ -48,6 +48,7 @@ public final class PACCommands {
                         .then(Commands.literal("unload").executes(PACCommands::brainUnload)))
                 .then(Commands.literal("language")
                         .then(Commands.literal("status").executes(PACCommands::languageStatus))
+                        .then(Commands.literal("start").executes(PACCommands::languageStart))
                         .then(Commands.literal("reload").executes(PACCommands::languageReload))
                         .then(Commands.literal("test").executes(PACCommands::languageTest))
                         .then(Commands.literal("set")
@@ -64,6 +65,24 @@ public final class PACCommands {
                 () -> Component.literal(PACLanguageRuntime.statusLine()),
                 false
         );
+        return 1;
+    }
+
+    private static int languageStart(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        source.sendSuccess(() -> Component.literal(
+                "PAC local language server startup requested. The first run may download the Qwen model."),
+                false);
+        PACLanguageRuntime.startLocalServer(true).whenComplete((message, failure) ->
+                server.execute(() -> {
+                    if (failure != null) {
+                        source.sendFailure(Component.literal(
+                                "PAC language server startup failed: " + rootMessage(failure)));
+                    } else {
+                        source.sendSuccess(() -> Component.literal(message), false);
+                    }
+                }));
         return 1;
     }
 
