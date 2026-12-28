@@ -13,7 +13,7 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss, action_priority_token_ids, validate_action_token_coverage,
+    weighted_causal_lm_batch_loss, action_value_token_mask, validate_action_token_coverage,
     _has_recent_conversation_context, _message_from_prompt,
 )
 
@@ -36,6 +36,13 @@ class FakeChatTokenizer:
         if text in action_ids:
             return action_ids[text]
         return [31, 32]
+
+class FakeOffsetTokenizer:
+    def __call__(self, text, add_special_tokens=False, return_offsets_mapping=False):
+        result = {"input_ids": [ord(char) for char in text]}
+        if return_offsets_mapping:
+            result["offset_mapping"] = [(index, index + 1) for index in range(len(text))]
+        return result
 
 
 class FakeEvaluationTokenizer:
@@ -405,55 +412,70 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIsNotNone(logits.grad)
         self.assertTrue(torch.isfinite(logits.grad).all())
 
-    def test_action_token_coverage_requires_real_supervised_target_overlap(self):
-        examples = [
-            ("prompt", json.dumps({
-                "action": "NONE", "reply": "Hello",
-                "report_person": "", "report_sentiment": "neutral",
-            })),
-            ("prompt", json.dumps({
-                "action": "FOLLOW_SPEAKER", "reply": "I'm coming",
-                "report_person": "", "report_sentiment": "neutral",
-            })),
-            ("prompt", json.dumps({
-                "action": "STOP", "reply": "Wait here",
-                "report_person": "", "report_sentiment": "neutral",
-            })),
-            ("prompt", json.dumps({
-                "action": "COLLECT_VISIBLE_ITEM", "reply": "I'll get it",
-                "report_person": "", "report_sentiment": "neutral",
-            })),
-        ]
-        tokenizer = FakeChatTokenizer()
+    def test_action_token_mask_covers_only_the_exact_json_action_value(self):
+        actions = ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
+        examples = []
         encoded = []
-        for _, completion in examples:
-            action = json.loads(completion)["action"]
-            action_ids = tokenizer.encode(action, add_special_tokens=False)
-            encoded.append(([11, *action_ids], [-100, *action_ids], 1.0))
+        tokenizer = FakeOffsetTokenizer()
 
-        coverage = validate_action_token_coverage(tokenizer, examples, encoded)
+        for action in actions:
+            completion = json.dumps({
+                "action": action,
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "I will stop here, then follow the path and collect the logs.",
+            })
+            example = ("prompt", completion)
+            examples.append(example)
+            completion_ids = tokenizer(
+                completion, add_special_tokens=False, return_offsets_mapping=True
+            )["input_ids"]
+            input_ids = [999, *completion_ids]
+            labels = [-100, *completion_ids]
+            mask = action_value_token_mask(tokenizer, completion, input_ids, labels)
+            encoded.append((input_ids, labels, mask, 1.0))
 
-        self.assertEqual(coverage, {
-            "NONE": 1,
-            "FOLLOW_SPEAKER": 1,
-            "STOP": 1,
-            "COLLECT_VISIBLE_ITEM": 1,
-        })
+            action_start = completion.index('"action": "') + len('"action": "')
+            expected_positions = list(range(
+                1 + action_start,
+                1 + action_start + len(action),
+            ))
+            self.assertEqual(
+                [index for index, marked in enumerate(mask) if marked],
+                expected_positions,
+            )
 
-    def test_action_token_coverage_rejects_missing_action_token_ids(self):
+        coverage = validate_action_token_coverage(examples, encoded)
+        self.assertEqual(coverage, {action: 1 for action in actions})
+
+    def test_action_token_coverage_rejects_an_empty_or_unsupervised_span(self):
         example = ("prompt", json.dumps({
             "action": "FOLLOW_SPEAKER", "reply": "I'm coming",
             "report_person": "", "report_sentiment": "neutral",
         }))
-        encoded = [([11, 41, 42], [-100, 41, 42], 1.0)]
+        completion = example[1]
+        tokenizer = FakeOffsetTokenizer()
+        completion_ids = tokenizer(completion)["input_ids"]
+        input_ids = [999, *completion_ids]
+        labels = [-100, *completion_ids]
+        empty_mask = [False] * len(input_ids)
+        encoded = [(input_ids, labels, empty_mask, 1.0)]
 
-        with self.assertRaisesRegex(ValueError, "do not occur in its supervised target"):
-            validate_action_token_coverage(FakeChatTokenizer(), [example], encoded)
+        with self.assertRaisesRegex(ValueError, "no supervised tokenizer positions"):
+            validate_action_token_coverage([example], encoded)
 
-    def test_action_priority_token_ids_cover_the_complete_bounded_action_vocabulary(self):
-        token_ids = action_priority_token_ids(FakeChatTokenizer())
-        self.assertTrue(token_ids)
-        self.assertGreaterEqual(len(token_ids), 4)
+    def test_action_token_offsets_must_match_the_chat_template_completion(self):
+        completion = json.dumps({
+            "action": "STOP", "reply": "I'll wait here.",
+            "report_person": "", "report_sentiment": "neutral",
+        })
+        labels = [-100, *[ord(char) for char in completion]]
+        wrong_input = [999, *[ord(char) + 1 for char in completion]]
+
+        with self.assertRaisesRegex(ValueError, "do not align with the raw JSON target"):
+            action_value_token_mask(
+                FakeOffsetTokenizer(), completion, wrong_input, labels
+            )
 
     def test_weighted_batched_causal_loss_prioritizes_action_label_tokens(self):
         logits = torch.tensor([[
@@ -465,7 +487,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
         weighted_loss, per_example = weighted_causal_lm_batch_loss(
             logits, labels, [1.0], 1,
-            priority_token_ids=frozenset({2}),
+            priority_token_mask=torch.tensor([[False, True, False]], dtype=torch.bool),
             priority_token_weight=8.0,
         )
         token_losses = torch.nn.functional.cross_entropy(
@@ -484,7 +506,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
         labels = torch.tensor([[1, 2, 3]], dtype=torch.long)
         with self.assertRaisesRegex(ValueError, "priority_token_weight"):
             weighted_causal_lm_batch_loss(
-                logits, labels, [1.0], 1, frozenset({2}), 0.5
+                logits, labels, [1.0], 1,
+                priority_token_mask=torch.tensor([[False, True, False]], dtype=torch.bool),
+                priority_token_weight=0.5,
             )
 
     def test_weighted_batched_causal_loss_rejects_misaligned_inputs(self):
@@ -595,11 +619,62 @@ class PACSmolFineTuneTests(unittest.TestCase):
             )
             loaded = load_examples(path)
         prompt = loaded[0][0]
-        self.assertIn("FOLLOW_SPEAKER", prompt)
-        self.assertIn("COLLECT_VISIBLE_ITEM", prompt)
-        self.assertIn("VISIBLE_COLLECTIBLE_ITEM=not reported in this example", prompt)
+        self.assertIn("FOLLOW_SPEAKER means leave this spot and accompany the speaker", prompt)
+        self.assertIn("STOP means remain at the current position and stop moving", prompt)
+        self.assertIn("COLLECT_VISIBLE_ITEM means pick up an item", prompt)
+        self.assertIn("VISIBLE_COLLECTIBLE_ITEM=none", prompt)
         self.assertIn("report_person", prompt)
+        self.assertIn("one plain JSON string", prompt)
+        self.assertNotIn('{"action":', prompt)
+        self.assertNotIn("one or two short natural spoken sentences", prompt)
         self.assertEqual(prompt.count("TASK=reply-json"), 1)
+
+    def test_initiative_training_prompt_uses_a_peer_only_contract(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "initiative.jsonl"
+            rows = []
+            for index in range(39):
+                rows.append({
+                    "prompt": (
+                        "[PAC_DIALOGUE_V1]\\n"
+                        f"SUBJECT=Subject{index}\\n"
+                        f"MESSAGE=Where is the stream number {index}?\\n"
+                        "TASK=reply-json\\nOUTPUT="
+                    ),
+                    "completion": json.dumps({
+                        "reply": f"I saw stream {index} east of camp.",
+                        "action": "NONE",
+                        "report_person": "",
+                        "report_sentiment": "neutral",
+                    }),
+                })
+            rows.append({
+                "prompt": (
+                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    "MESSAGE=Speak to Flint only when you have something useful to discuss.\\n"
+                    "TASK=reply-json\\nOUTPUT="
+                ),
+                "completion": json.dumps({
+                    "reply": "[SILENCE]",
+                    "action": "NONE",
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                }),
+            })
+            path.write_text(
+                "".join(json.dumps(row) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            loaded = load_examples(path)
+
+        initiative_prompt = next(
+            prompt for prompt, _ in loaded
+            if _message_from_prompt(prompt).startswith("Speak to ")
+        )
+        self.assertIn("For peer-to-peer initiative, the action field must always be NONE.", initiative_prompt)
+        self.assertIn("Use exactly [SILENCE] only when there is no useful grounded information", initiative_prompt)
+        self.assertNotIn("For incoming messages, answer naturally", initiative_prompt)
+        self.assertEqual(initiative_prompt.count("TASK=reply-json"), 1)
 
     def test_structured_output_requires_exact_keys_and_allowed_action(self):
         valid = parse_structured_output(
