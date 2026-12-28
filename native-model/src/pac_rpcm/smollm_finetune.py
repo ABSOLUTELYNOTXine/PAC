@@ -97,27 +97,28 @@ def _normalise_for_echo(value: str) -> str:
 
 def load_examples(path: Path) -> list[tuple[str, str]]:
     examples: list[tuple[str, str]] = []
+    seen_prompts: set[str] = set()
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
         row = json.loads(line)
+        if not isinstance(row, dict):
+            raise ValueError(f"dialogue row must be an object at corpus line {line_number}")
         prompt, completion = row.get("prompt"), row.get("completion")
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError(f"missing prompt at corpus line {line_number}")
+        if "[PAC_DIALOGUE_V1]" not in prompt or not _message_from_prompt(prompt):
+            raise ValueError(f"invalid PAC dialogue prompt at corpus line {line_number}")
+        prompt_key = prompt.strip()
+        if prompt_key in seen_prompts:
+            raise ValueError(f"duplicate dialogue prompt at corpus line {line_number}")
+        seen_prompts.add(prompt_key)
+
+        if not isinstance(completion, str) or not completion.strip():
+            raise ValueError(f"missing completion at corpus line {line_number}")
         payload = json.loads(completion)
-        if not isinstance(payload, dict) or not isinstance(payload.get("reply"), str):
-            raise ValueError(f"invalid reply target at corpus line {line_number}")
-        action = payload.get("action")
-        sentiment = payload.get("report_sentiment")
-        if (not payload["reply"].strip() or not isinstance(action, str)
-                or action not in ALLOWED_ACTIONS):
-            raise ValueError(f"invalid reply/action at corpus line {line_number}")
-        if not isinstance(payload.get("report_person"), str):
-            raise ValueError(f"report_person must be text at corpus line {line_number}")
-        if not isinstance(sentiment, str) or sentiment not in {"neutral", "negative"}:
-            raise ValueError(f"invalid report_sentiment at corpus line {line_number}")
-        if payload["report_sentiment"] == "negative" and not payload["report_person"].strip():
-            raise ValueError(f"negative reports must name a person at corpus line {line_number}")
+        if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
+            raise ValueError(f"invalid structured reply target at corpus line {line_number}")
         examples.append((training_prompt(prompt), json.dumps(payload, ensure_ascii=False)))
     if len(examples) < 40:
         raise ValueError("PAC SmolLM2 fine-tuning requires at least 40 valid original examples")
