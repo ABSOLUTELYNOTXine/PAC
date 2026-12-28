@@ -853,6 +853,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "Wait for my signal.",
             "Wait until the others catch up.",
             "Hold on. Let me look first.",
+            "Stop. Don't walk under that shelf.",
             "Wait here. Don't go underneath it.",
             "Don't go into the trees yet.",
             "Don't go into the water yet.",
