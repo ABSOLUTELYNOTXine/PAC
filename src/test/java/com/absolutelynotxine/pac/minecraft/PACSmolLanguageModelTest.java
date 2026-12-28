@@ -103,11 +103,19 @@ class PACSmolLanguageModelTest {
                                     sequence, inputTokens.length, sequence.length));
                             String cleaned = PACSmolLanguageModel.cleanGeneratedText(generated);
                             JsonObject payload = JsonParser.parseString(cleaned).getAsJsonObject();
-                            assertTrue(payload.get("reply").isJsonPrimitive());
+                            assertEquals(
+                                    Set.of("reply", "action", "report_person", "report_sentiment"),
+                                    payload.keySet()
+                            );
+                            assertTrue(payload.get("reply").isJsonPrimitive()
+                                    && payload.get("reply").getAsJsonPrimitive().isString());
+                            assertFalse(payload.get("reply").getAsString().isBlank());
                             assertTrue(Set.of("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
                                     .contains(payload.get("action").getAsString()));
-                            assertTrue(payload.has("report_person"));
-                            assertTrue(payload.has("report_sentiment"));
+                            assertTrue(payload.get("report_person").isJsonPrimitive()
+                                    && payload.get("report_person").getAsJsonPrimitive().isString());
+                            assertTrue(payload.get("report_sentiment").isJsonPrimitive()
+                                    && payload.get("report_sentiment").getAsJsonPrimitive().isString());
                         }
                     }
                 }
