@@ -61,6 +61,9 @@ public final class PACSubjectEntity extends PathfinderMob {
     private final PACInventory inventory;
     private final PACBehaviorController behaviorController = new PACBehaviorController();
     private final PACConflictController conflictController = new PACConflictController();
+    private final DynamicGameEventListener<PACAuralPerception.Listener> auditoryEventListener =
+            new DynamicGameEventListener<>(new PACAuralPerception.Listener(this));
+    private ServerLevel auditoryListenerLevel;
     private int lastObstacleJumpTick = -1000;
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
     private final Map<UUID, Long> lastPeerConversationAt = new HashMap<>();
@@ -128,6 +131,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         // Seal last tick's motor commands and actual look rotation before the
         // controller queues movement for the next simulation step.
         brainAction.beginTick(this);
+        moveAuditoryListener(serverLevel);
         mind.advance(0.05D, serverLevel.getGameTime());
         PACSpeechNetwork.drainInbox(this, mind);
 
@@ -256,6 +260,33 @@ public final class PACSubjectEntity extends PathfinderMob {
             if (!iterator.hasNext()) break;
             iterator.next();
             iterator.remove();
+        }
+    }
+
+    void registerAuditoryListener(ServerLevel level) {
+        if (level == null || level.isClientSide || isRemoved()) return;
+        if (auditoryListenerLevel == level) return;
+        if (auditoryListenerLevel != null) {
+            auditoryEventListener.remove(auditoryListenerLevel);
+        }
+        auditoryEventListener.add(level);
+        auditoryListenerLevel = level;
+    }
+
+    void moveAuditoryListener(ServerLevel level) {
+        if (level == null || level.isClientSide) return;
+        if (auditoryListenerLevel == null) {
+            registerAuditoryListener(level);
+        } else if (auditoryListenerLevel == level) {
+            auditoryEventListener.move(level);
+        }
+    }
+
+    void unregisterAuditoryListener(ServerLevel level) {
+        if (auditoryListenerLevel == null) return;
+        if (level == null || auditoryListenerLevel == level) {
+            auditoryEventListener.remove(auditoryListenerLevel);
+            auditoryListenerLevel = null;
         }
     }
 
