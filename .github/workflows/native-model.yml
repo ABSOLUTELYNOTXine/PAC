@@ -130,8 +130,8 @@ jobs:
             --dataset datasets/language/seed_dialogues.jsonl \
             --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
             --output artifacts/smollm2-135m-pac-finetuned \
-            --epochs 2 --max-sequence-length 1536 \
-            --gradient-accumulation 8 --learning-rate 0.00008
+            --epochs 4 --max-sequence-length 1536 \
+            --gradient-accumulation 8 --learning-rate 0.00004
       - name: Enforce minimum held-out PAC dialogue quality
         working-directory: native-model
         run: |
@@ -145,10 +145,12 @@ jobs:
           print(json.dumps(metrics, indent=2, ensure_ascii=False))
           checks = {
               "valid_json_rate": metrics["valid_json_rate"] >= 0.60,
+              "valid_schema_rate": metrics["valid_schema_rate"] >= 0.60,
               "nonempty_reply_rate": metrics["nonempty_reply_rate"] >= 0.60,
               "valid_action_rate": metrics["valid_action_rate"] >= 0.60,
               "unique_reply_rate": metrics["unique_reply_rate"] >= 0.50,
               "assistant_style_reply_rate": metrics["assistant_style_reply_rate"] <= 0.25,
+              "exact_input_echo_rate": metrics["exact_input_echo_rate"] <= 0.25,
           }
           failed = [name for name, passed in checks.items() if not passed]
           if failed:
