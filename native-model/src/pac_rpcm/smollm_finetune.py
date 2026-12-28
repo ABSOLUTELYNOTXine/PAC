@@ -174,6 +174,31 @@ def split_examples(
     return train, validation
 
 
+
+
+def action_class_loss_weights(
+    examples: list[tuple[str, str]]
+) -> dict[str, float]:
+    """Give each represented action class equal total loss contribution."""
+    if not examples:
+        raise ValueError("cannot weight an empty PAC dialogue dataset")
+    counts: dict[str, int] = {}
+    for index, (_, completion) in enumerate(examples):
+        try:
+            payload = json.loads(completion)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"invalid structured target at example {index}") from error
+        action = payload.get("action") if isinstance(payload, dict) else None
+        if action not in ALLOWED_ACTIONS:
+            raise ValueError(f"unsupported action target at example {index}: {action!r}")
+        counts[action] = counts.get(action, 0) + 1
+    represented_classes = len(counts)
+    total_examples = len(examples)
+    return {
+        action: total_examples / (represented_classes * count)
+        for action, count in counts.items()
+    }
+
 def score_action_predictions(
     expected_actions: list[str], predicted_actions: list[str | None]
 ) -> dict[str, object]:
@@ -399,8 +424,12 @@ def train(
     model = get_peft_model(model, lora)
     model.train()
 
+    class_loss_weights = action_class_loss_weights(train_examples)
     encoded_train = [
-        encode_dialogue(tokenizer, prompt, completion, max_sequence_length)
+        (
+            *encode_dialogue(tokenizer, prompt, completion, max_sequence_length),
+            class_loss_weights[json.loads(completion)["action"]],
+        )
         for prompt, completion in train_examples
     ]
     optimizer = torch.optim.AdamW(
@@ -416,7 +445,7 @@ def train(
         optimizer.zero_grad(set_to_none=True)
         running_loss = 0.0
         optimizer_steps = 0
-        for index, (input_values, label_values) in enumerate(encoded_train):
+        for index, (input_values, label_values, action_weight) in enumerate(encoded_train):
             input_ids = torch.tensor([input_values], dtype=torch.long)
             labels = torch.tensor([label_values], dtype=torch.long)
             attention_mask = torch.ones_like(input_ids)
@@ -429,7 +458,9 @@ def train(
             loss = output_values.loss
             if not torch.isfinite(loss):
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
-            (loss / accumulation).backward()
+            # The per-example scaling keeps the mean loss contribution equal
+            # across represented actions without duplicating minority samples.
+            ((loss * action_weight) / accumulation).backward()
             running_loss += float(loss.detach())
             final_batch = index == len(encoded_train) - 1
             if (index + 1) % accumulation == 0 or final_batch:
@@ -470,6 +501,7 @@ def train(
         "PAC_examples": len(train_examples) + len(validation_examples),
         "training_examples": len(train_examples),
         "validation_examples": len(validation_examples),
+        "action_class_loss_weights": class_loss_weights,
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "training_history": history,
