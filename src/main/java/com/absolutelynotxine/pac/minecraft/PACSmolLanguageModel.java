@@ -243,15 +243,24 @@ public final class PACSmolLanguageModel {
         Path graph = directory.resolve("model.onnx");
         Path tokenizerFile = directory.resolve("tokenizer.json");
         Path tokenizerConfig = directory.resolve("tokenizer_config.json");
-        // A complete user-provided model directory is respected as an override.
-        // A partial prior extraction must continue from the embedded manifest.
-        if (Files.isRegularFile(config) && Files.isRegularFile(graph)
+        Path manifest = directory.resolve("pac-model-manifest.txt");
+        Path extractingMarker = directory.resolve(".pac-embedded-extraction-incomplete");
+
+        if (Files.isRegularFile(manifest)) {
+            List<String> entries = Files.readAllLines(manifest, StandardCharsets.UTF_8);
+            if (allManifestFilesPresent(directory, entries)) return;
+        } else if (!Files.exists(extractingMarker)
+                && Files.isRegularFile(config) && Files.isRegularFile(graph)
                 && Files.isRegularFile(tokenizerFile) && Files.isRegularFile(tokenizerConfig)) {
+            // Respect a complete user-provided GenAI model directory.
             return;
         }
 
         Files.createDirectories(directory);
-        Path manifest = directory.resolve("pac-model-manifest.txt");
+        Files.writeString(extractingMarker, "PAC model extraction is incomplete.",
+                StandardCharsets.UTF_8);
+
+        List<String> entries = new java.util.ArrayList<>();
         try (InputStream stream = PACSmolLanguageModel.class.getResourceAsStream(
                 RESOURCE_ROOT + "pac-model-manifest.txt")) {
             if (stream == null) {
@@ -271,9 +280,10 @@ public final class PACSmolLanguageModel {
                     if (!target.startsWith(directory)) {
                         throw new IOException("Model manifest path escapes the model directory.");
                     }
+                    entries.add(relative.toString().replace('\\\\', '/'));
                     if (Files.isRegularFile(target)) continue;
 
-                    String resourceName = RESOURCE_ROOT + relative.toString().replace('\\', '/');
+                    String resourceName = RESOURCE_ROOT + relative.toString().replace('\\\\', '/');
                     try (InputStream file = PACSmolLanguageModel.class.getResourceAsStream(resourceName)) {
                         if (file == null) {
                             throw new IOException("Missing embedded SmolLM2 model file: " + resourceName);
@@ -291,11 +301,27 @@ public final class PACSmolLanguageModel {
                 }
             }
         }
+
+        Files.writeString(manifest, String.join(System.lineSeparator(), entries)
+                        + System.lineSeparator(),
+                StandardCharsets.UTF_8);
         if (!Files.isRegularFile(config) || !Files.isRegularFile(graph)
-                || !Files.isRegularFile(tokenizerFile) || !Files.isRegularFile(tokenizerConfig)) {
-            throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory "
-                    + "(genai_config.json, model.onnx, tokenizer.json, tokenizer_config.json are required).");
+                || !Files.isRegularFile(tokenizerFile) || !Files.isRegularFile(tokenizerConfig)
+                || !allManifestFilesPresent(directory, entries)) {
+            throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory.");
         }
+        Files.deleteIfExists(extractingMarker);
+    }
+
+    private static boolean allManifestFilesPresent(Path directory, List<String> entries) {
+        if (entries == null || entries.isEmpty()) return false;
+        for (String entry : entries) {
+            Path relative = Path.of(entry).normalize();
+            if (relative.isAbsolute() || relative.startsWith("..")) return false;
+            Path file = directory.resolve(relative).normalize();
+            if (!file.startsWith(directory) || !Files.isRegularFile(file)) return false;
+        }
+        return true;
     }
 
     private static String readChatTemplate(Path modelDirectory) {
