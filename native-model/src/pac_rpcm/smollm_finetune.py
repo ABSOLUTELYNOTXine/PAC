@@ -112,6 +112,7 @@ def _has_recent_conversation_context(prompt: str) -> bool:
         return False
     return not context.startswith((
         "no recent conversation",
+        "no recent dialogue history",
         "no prior conversation",
         "none",
     ))
