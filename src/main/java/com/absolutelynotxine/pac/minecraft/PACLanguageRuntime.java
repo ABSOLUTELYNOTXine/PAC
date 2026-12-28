@@ -194,8 +194,9 @@ public final class PACLanguageRuntime {
                 do not invent an item or claim to have picked up something unseen.
                 Do not put reasoning in either JSON field. Escape quotation marks correctly.
                 """;
-        return new Prompt(system, base.user()
-                + "\nChoose an action only when the speaker's intent is clear. /no_think");
+        return new Prompt(system
+                + "\nThink through the speaker's intent privately before choosing. Never reveal hidden reasoning.",
+                base.user() + "\nChoose an action only when the speaker's intent is clear.");
     }
 
     private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
@@ -252,7 +253,27 @@ public final class PACLanguageRuntime {
                 .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(payload), StandardCharsets.UTF_8))
                 .build();
         try {
-            HttpResponse<String> response = sendWithReconnect(request);
+            HttpResponse<String> response;
+            try {
+                response = sendWithReconnect(request);
+            } catch (IOException connectionFailure) {
+                if (!current.autoStart()) {
+                    throw new IllegalStateException("The local language server is offline and autoStart is disabled. "
+                            + "Run /pac language start or enable autoStart in config/pac/language.json.",
+                            connectionFailure);
+                }
+                try {
+                    PACLanguageServerManager.start(current.endpoint(), false)
+                            .get(180L, TimeUnit.SECONDS);
+                } catch (Exception startupFailure) {
+                    throw new IllegalStateException("PAC could not start its local language model: "
+                            + rootMessage(startupFailure)
+                            + ". Install llama.cpp once with 'winget install llama.cpp'. "
+                            + "Startup details are in config/pac/llama-server.log.",
+                            startupFailure);
+                }
+                response = sendWithReconnect(request);
+            }
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException(
                         "Local language server returned HTTP " + response.statusCode() + ".");
@@ -300,22 +321,25 @@ public final class PACLanguageRuntime {
         String language = settings().language();
         Relationship relationship = subject.mind().relationshipWith(heard.speakerId());
         String system = """
-                You are %s, an autonomous person living inside a Minecraft world.
-                Speak as yourself, not as an AI assistant and never as a narrator.
-                Use concise, natural, varied conversational language in %s. Sound like
-                a real person in casual conversation: contractions and short replies are fine.
-                Remember the conversation context below and answer the actual speaker.
-                Ask a relevant follow-up, share a thought, disagree, offer help or
-                explain what you are doing when appropriate. Do not repeat generic
-                greetings. Do not invent events, items, memories or abilities.
-                You can only claim to see things in your recorded observations.
-                You do not have to answer every statement; return exactly [SILENCE]
-                when no reply would be natural. Never output reasoning, <think> tags,
-                stage directions, speaker labels or multiple alternative responses.
-                Keep the final utterance to one or two short sentences in %s.
+                You are %s, an autonomous member of a small prehistoric tribe living
+                inside a Minecraft world. Speak as yourself, not as an AI assistant or narrator.
+                Use concise, natural, varied conversational language in %s. Listen carefully
+                to the actual meaning, implied intent and emotional tone of the speaker.
+                Privately compare what was said with your own memories, observations,
+                beliefs, uncertainties and relationship with the speaker before answering.
+                Distinguish a sincere apology or explanation from a threat, joke, request
+                or ordinary statement. Ask for clarification when intent is ambiguous.
+                You may disagree, negotiate, explain a plan, offer help or change your
+                mind when evidence warrants it. Do not invent events, items or abilities.
+                Do not expose private reasoning. Do not produce generic filler greetings.
+                If no response is socially useful, return exactly [SILENCE].
+                Keep the spoken answer to one or two short, specific sentences in %s.
                 """.formatted(identity, language, language);
 
         StringBuilder context = new StringBuilder();
+        context.append("You are part of a tribe. Ordinary conversations can cover scouting, "
+                + "food, water, shelter, safety, resources, shared work, disagreements and plans. "
+                + "Do not merely repeat that you see another person.\n");
         context.append("Your current activity: ")
                 .append(subject.describeCurrentAction(false)).append('\n');
         context.append("Your current destination: ")
@@ -333,7 +357,10 @@ public final class PACLanguageRuntime {
                 .append(subject.mind().reasoningCore().languageGoals(3));
         context.append("\nThe speaker, ").append(heard.speakerName())
                 .append(", says: ").append(heard.content());
-        context.append("\nRespond to this specific message. /no_think");
+        context.append("\nInterpret what the speaker means, not just the words. Compare it with "
+                + "your memories and beliefs; identify uncertainty; consider whether an apology or "
+                + "explanation resolves a conflict; and decide whether a feasible action is warranted. "
+                + "Think privately and speak only the conclusion.");
         return new Prompt(system, context.toString());
     }
 
@@ -346,16 +373,18 @@ public final class PACLanguageRuntime {
         String language = settings().language();
         Relationship relationship = subject.mind().relationshipWith(peerId);
         String system = """
-                You are %s, an autonomous person living inside a Minecraft world.
-                You are already standing close to %s and both of you are facing each
-                other. Decide whether you have a genuine reason to start a conversation.
-                If you do, write one natural, specific opening line or question in
-                casual %s. You may mention something you personally observed,
-                ask about a shared event, offer help or share an idea. Do not reuse
-                a stock greeting. Do not invent memories or facts. If you have nothing
-                worth saying, return exactly [SILENCE]. Never write reasoning,
-                stage directions, speaker labels or multiple alternatives.
-                Keep the utterance to one short sentence in %s. /no_think
+                You are %s, a member of a small prehistoric tribe, speaking with %s.
+                Decide whether there is something useful or meaningful to communicate.
+                Prefer concrete topics from your own experience: a place you explored,
+                resources or hazards you noticed, food or water, shelter, unfinished work,
+                a plan that needs agreement, a disagreement or a concern about another
+                member. You may ask for help, propose a plan, report a discovery, share
+                a concern or discuss ordinary daily life. Do not announce the other
+                person's mere presence and do not repeat stock greetings. Do not invent
+                memories or facts. Privately consider your own evidence and relationship
+                with the listener. If nothing is worth saying, return exactly [SILENCE].
+                Speak one short, specific, natural sentence in %s. Never reveal hidden
+                reasoning or add stage directions.
                 """.formatted(identity, peerName, language, language);
         String user = "Your relationship with " + peerName
                 + ": familiarity=" + format(relationship.familiarity())
@@ -369,7 +398,7 @@ public final class PACLanguageRuntime {
                 + subject.mind().reasoningCore().languageContext(5)
                 + "\nYour active cognitive questions:\n"
                 + subject.mind().reasoningCore().languageGoals(3)
-                + "\nChoose one natural opening or [SILENCE].";
+                + "\nChoose one useful, specific contribution to the conversation or [SILENCE].";
         return new Prompt(system, user);
     }
 
@@ -427,13 +456,23 @@ public final class PACLanguageRuntime {
         return submit(UUID.randomUUID(), prompt);
     }
 
+    public static CompletableFuture<String> startLocalServer(boolean force) {
+        Settings current = settings();
+        if (!current.enabled()) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("Enable the PAC language model in config/pac/language.json first."));
+        }
+        return PACLanguageServerManager.start(current.endpoint(), force);
+    }
+
     public static String statusLine() {
         Settings current = settings();
         return "PAC language model: " + (current.enabled() ? "enabled" : "disabled")
                 + " | language=" + current.language()
                 + " | endpoint=" + current.endpoint()
+                + " | autoStart=" + current.autoStart()
+                + " | local server=" + PACLanguageServerManager.status(current.endpoint())
                 + " | transport=HTTP/1.1"
-                + " | availability=not probed (run /pac language test)"
                 + " | active subjects=" + ACTIVE_SUBJECTS.size()
                 + " | queued requests=" + WORKER.getQueue().size();
     }
@@ -442,7 +481,7 @@ public final class PACLanguageRuntime {
         String language = normalizeLanguage(requestedLanguage);
         Settings current = settings();
         Settings updated = new Settings(
-                current.enabled(), current.endpoint(), current.model(),
+                current.enabled(), current.autoStart(), current.endpoint(), current.model(),
                 current.maxTokens(), current.timeoutSeconds(), language
         );
         Path path = FMLPaths.CONFIGDIR.get().resolve("pac").resolve("language.json");
@@ -487,6 +526,7 @@ public final class PACLanguageRuntime {
             if (!Files.exists(path)) {
                 Settings defaults = new Settings(
                         true,
+                        true,
                         "http://127.0.0.1:8080/v1/chat/completions",
                         "pac-local",
                         96,
@@ -500,6 +540,7 @@ public final class PACLanguageRuntime {
             JsonObject json = JsonParser.parseString(
                     Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
             boolean enabled = json.has("enabled") && json.get("enabled").getAsBoolean();
+            boolean autoStart = !json.has("autoStart") || json.get("autoStart").getAsBoolean();
             String endpoint = json.has("endpoint") ? json.get("endpoint").getAsString()
                     : "http://127.0.0.1:8080/v1/chat/completions";
             String model = json.has("model") ? json.get("model").getAsString() : "pac-local";
@@ -507,13 +548,14 @@ public final class PACLanguageRuntime {
             int timeout = json.has("timeoutSeconds") ? json.get("timeoutSeconds").getAsInt() : 45;
             String language = json.has("language")
                     ? normalizeLanguageOrDefault(json.get("language").getAsString()) : "English";
-            if (maxTokens < 24 || maxTokens > 256) maxTokens = 96;
-            if (timeout < 5 || timeout > 120) timeout = 45;
-            return new Settings(enabled, endpoint, model, maxTokens, timeout, language);
+            if (maxTokens < 24 || maxTokens > 256) maxTokens = 192;
+            if (timeout < 5 || timeout > 180) timeout = 60;
+            return new Settings(enabled, autoStart, endpoint, model, maxTokens, timeout, language);
         } catch (Exception exception) {
             LOGGER.error("Could not read PAC language settings at {}: {}", path, exception.toString());
             return new Settings(
                     false,
+                    true,
                     "http://127.0.0.1:8080/v1/chat/completions",
                     "pac-local",
                     96,
@@ -536,6 +578,7 @@ public final class PACLanguageRuntime {
 
     private record Settings(
             boolean enabled,
+            boolean autoStart,
             String endpoint,
             String model,
             int maxTokens,
