@@ -128,10 +128,17 @@ public final class PACLanguageRuntime {
         COLLECT_VISIBLE_ITEM
     }
 
-    public record LanguageTurn(String reply, ActionIntent action) {
+    public record LanguageTurn(
+            String reply, ActionIntent action, String reportPerson, boolean negativeSocialReport) {
         public LanguageTurn {
             reply = reply == null ? "" : reply;
             action = action == null ? ActionIntent.NONE : action;
+            reportPerson = reportPerson == null ? "" : reportPerson.strip();
+            if (reportPerson.length() > 64) reportPerson = reportPerson.substring(0, 64);
+        }
+
+        public LanguageTurn(String reply, ActionIntent action) {
+            this(reply, action, "", false);
         }
     }
 
@@ -173,7 +180,17 @@ public final class PACLanguageRuntime {
                     action = ActionIntent.NONE;
                 }
             }
-            return new LanguageTurn(sanitizeGeneratedText(reply), action);
+            String reportPerson = object.has("report_person")
+                    && !object.get("report_person").isJsonNull()
+                    ? object.get("report_person").getAsString().replaceAll("[\\r\\n]+", " ").strip()
+                    : "";
+            String reportSentiment = object.has("report_sentiment")
+                    && !object.get("report_sentiment").isJsonNull()
+                    ? object.get("report_sentiment").getAsString().strip()
+                    : "neutral";
+            boolean negativeReport = reportSentiment.equalsIgnoreCase("negative")
+                    && !reportPerson.isBlank();
+            return new LanguageTurn(sanitizeGeneratedText(reply), action, reportPerson, negativeReport);
         } catch (RuntimeException malformed) {
             return new LanguageTurn(cleaned, ActionIntent.NONE);
         }
@@ -183,16 +200,22 @@ public final class PACLanguageRuntime {
         Prompt base = buildReplyPrompt(subject, heard);
         String system = base.system() + """
 
-                Return exactly one JSON object and no Markdown fences. It must have two keys:
-                "reply" (one or two short natural sentences in the selected language) and
-                "action" (one of NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM).
+                Return exactly one JSON object and no Markdown fences. It must have four keys:
+                "reply" (one or two short natural sentences in the selected language),
+                "action" (NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM),
+                "report_person" (an exact known player name, or an empty string),
+                "report_sentiment" (negative or neutral).
                 Choose FOLLOW_SPEAKER only when the speaker clearly asks you to follow or
                 come along. Choose STOP only when the speaker clearly asks you to stop,
                 wait or stay. Choose COLLECT_VISIBLE_ITEM only when asked to pick up an item
-                that is present in your current visible observations. Otherwise choose NONE.
-                Offers such as "take this" are handled by the physical item-offer system;
-                do not invent an item or claim to have picked up something unseen.
-                Do not put reasoning in either JSON field. Escape quotation marks correctly.
+                present in your current visible observations. Otherwise choose NONE.
+                Set report_person only when you deliberately tell another tribe member about
+                a person's behaviour that you personally experienced or heard from a trusted
+                named tribe member, and the reply actually names that person. Set report_sentiment
+                to negative only for a real warning or complaint supported by that memory.
+                Never invent an attack, accusation, person or memory. For all ordinary messages,
+                player conversations and apologies, leave report_person empty and sentiment neutral.
+                Do not put hidden reasoning in the JSON. Escape quotation marks correctly.
                 """;
         return new Prompt(system
                 + "\nThink through the speaker's intent privately before choosing. Never reveal hidden reasoning.",
