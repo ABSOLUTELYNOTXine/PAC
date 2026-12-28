@@ -12,7 +12,8 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss, _has_recent_conversation_context, _message_from_prompt,
+    weighted_causal_lm_batch_loss, action_priority_token_ids,
+    _has_recent_conversation_context, _message_from_prompt,
 )
 
 
@@ -23,6 +24,9 @@ class FakeChatTokenizer:
         if len(messages) == 2:
             return [11, 12, 13, 14, 15] if add_generation_prompt else [11, 12, 13, 14]
         return [11, 12, 13, 14, 15, 21, 22, 23, 2]
+
+    def encode(self, text, add_special_tokens=False):
+        return [len(text), sum(text.encode("utf-8")) % 997 + 100]
 
 
 class FakeEvaluationTokenizer:
@@ -55,7 +59,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         input_ids, labels = encode_dialogue(
             FakeChatTokenizer(),
             "[PAC_DIALOGUE_V1]\nMESSAGE=Where is the stream?\nOUTPUT=",
-            '{"reply":"I saw it east of camp.","action":"NONE","report_person":"","report_sentiment":"neutral"}',
+            '{"action":"NONE","report_person":"","report_sentiment":"neutral","reply":"I saw it east of camp."}',
             1536,
         )
         self.assertEqual(input_ids, [11, 12, 13, 14, 15, 21, 22, 23, 2])
@@ -346,6 +350,40 @@ class PACSmolFineTuneTests(unittest.TestCase):
         weighted_loss.backward()
         self.assertIsNotNone(logits.grad)
         self.assertTrue(torch.isfinite(logits.grad).all())
+
+    def test_action_priority_token_ids_cover_the_complete_bounded_action_vocabulary(self):
+        token_ids = action_priority_token_ids(FakeChatTokenizer())
+        self.assertTrue(token_ids)
+        self.assertGreaterEqual(len(token_ids), 4)
+
+    def test_weighted_batched_causal_loss_prioritizes_action_label_tokens(self):
+        logits = torch.tensor([[
+            [0.0, 0.0, 5.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 5.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 5.0],
+        ]], dtype=torch.float32)
+        labels = torch.tensor([[1, 2, 3]], dtype=torch.long)
+
+        weighted_loss, per_example = weighted_causal_lm_batch_loss(
+            logits, labels, [1.0], 1,
+            priority_token_ids=frozenset({2}),
+            priority_token_weight=3.0,
+        )
+        token_losses = torch.nn.functional.cross_entropy(
+            logits[0, :-1, :], labels[0, 1:], reduction="none"
+        )
+        expected = (token_losses[0] * 3.0 + token_losses[1]) / 4.0
+
+        torch.testing.assert_close(per_example[0], expected)
+        torch.testing.assert_close(weighted_loss, expected)
+
+    def test_action_token_loss_weight_rejects_invalid_values(self):
+        logits = torch.zeros(1, 3, 5)
+        labels = torch.tensor([[1, 2, 3]], dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "priority_token_weight"):
+            weighted_causal_lm_batch_loss(
+                logits, labels, [1.0], 1, frozenset({2}), 0.5
+            )
 
     def test_weighted_batched_causal_loss_rejects_misaligned_inputs(self):
         logits = torch.zeros(2, 3, 5)
