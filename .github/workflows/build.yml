@@ -5,7 +5,7 @@ on:
   pull_request:
   workflow_dispatch:
 concurrency:
-  group: pac-build-${{ github.event.pull_request.head.sha || github.sha }}
+  group: pac-build-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
