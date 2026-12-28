@@ -1,10 +1,41 @@
 package com.absolutelynotxine.pac.minecraft;
 
+import com.absolutelynotxine.pac.communication.SpeechAct;
+import com.absolutelynotxine.pac.communication.SpeechMessage;
+import net.minecraft.nbt.ListTag;
+
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class PACSpeechNetworkTest {
+    @Test
+    void inboxContainsEachTransportedMessageIdOnlyOnce() {
+        UUID speaker = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        SpeechMessage first = new SpeechMessage(
+                UUID.randomUUID(), speaker, "Player", recipient,
+                SpeechAct.STATEMENT, "Look at the ridge.", 100L
+        );
+        SpeechMessage second = new SpeechMessage(
+                UUID.randomUUID(), speaker, "Player", recipient,
+                SpeechAct.STATEMENT, "Look at the ridge.", 101L
+        );
+        ListTag inbox = new ListTag();
+        inbox.add(first.save());
+
+        assertTrue(PACSpeechNetwork.containsMessageId(inbox, first.messageId()));
+        assertFalse(PACSpeechNetwork.containsMessageId(inbox, second.messageId()));
+        assertFalse(PACSpeechNetwork.containsMessageId(inbox, UUID.randomUUID()));
+    }
+
+    @Test
+    void emptyInboxDoesNotClaimAnAlreadyQueuedMessage() {
+        assertFalse(PACSpeechNetwork.containsMessageId(new ListTag(), UUID.randomUUID()));
+        assertFalse(PACSpeechNetwork.containsMessageId(null, UUID.randomUUID()));
+    }
+
     @Test
     void reportReliabilityMustFallOnEveryRetelling() {
         double firstHand = PACSpeechNetwork.nextSocialReportReliability(true, 0.0D);
