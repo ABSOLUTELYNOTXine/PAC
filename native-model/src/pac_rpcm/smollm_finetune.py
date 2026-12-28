@@ -263,6 +263,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
     expected_actions: list[str] = []
     predicted_actions: list[str | None] = []
     samples: list[dict[str, str]] = []
+    sampled_actions: dict[str, int] = {}
     for prompt, expected in selected:
         messages = [
             {"role": "system", "content": PERSONA},
@@ -327,7 +328,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         if normalised_source and normalised_reply == normalised_source:
             exact_input_echo += 1
 
-        if len(samples) < 12:
+        # Keep up to three examples per action so the compact report always
+        # exposes rare action behavior instead of showing only the NONE majority.
+        if sampled_actions.get(expected_action, 0) < 3:
             samples.append({
                 "message": source_message[:140],
                 "expected": expected[:180],
@@ -337,6 +340,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 "valid_json": str(payload is not None).lower(),
                 "valid_schema": str(schema_ok).lower(),
             })
+            sampled_actions[expected_action] = sampled_actions.get(expected_action, 0) + 1
 
     denominator = float(len(selected)) if selected else 1.0
     return {
