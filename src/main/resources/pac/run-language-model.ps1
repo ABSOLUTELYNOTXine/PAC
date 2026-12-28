@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$hostAddress = "127.0.0.1"
-$port = 8080
+$hostAddress = if ($env:PAC_LANGUAGE_HOST) { $env:PAC_LANGUAGE_HOST } else { "127.0.0.1" }
+$port = if ($env:PAC_LANGUAGE_PORT) { [int]$env:PAC_LANGUAGE_PORT } else { 8080 }
 $healthUri = "http://$($hostAddress):$($port)/health"
 $model = "bartowski/Qwen_Qwen3-1.7B-GGUF:Q4_K_M"
 
