@@ -10,8 +10,8 @@ public final class PACSocialContact {
     }
 
     /**
-     * Creative and spectator players remain perceptible, but are not targets for
-     * autonomous social approach or proactive conversation.
+     * Creative and spectator players remain perceptible, but are excluded from
+     * social approach, incoming chat and face-to-face conversation.
      */
     public static boolean isEligibleConversationPlayer(
             boolean sameLevel, boolean alive, boolean spectator, boolean creative
