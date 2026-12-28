@@ -534,6 +534,11 @@ public final class PACSubjectEntity extends PathfinderMob {
         return inventory.countMaterial(materialSlot);
     }
 
+    public String describeNearestVisibleCollectible() {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return "none";
+        return behaviorController.describeNearestVisibleCollectible(this, serverLevel);
+    }
+
     public String describeInventory() {
         return inventory.describeContents();
     }
