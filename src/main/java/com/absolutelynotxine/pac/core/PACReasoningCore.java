@@ -610,6 +610,16 @@ public final class PACReasoningCore {
     }
 
     public static PACReasoningCore load(CompoundTag root, UUID subjectId) {
+        return load(root, subjectId, null);
+    }
+
+    /**
+     * Restores cognitive state and migrates legacy surface positions to the
+     * dimension where this subject is being loaded.
+     */
+    public static PACReasoningCore load(
+            CompoundTag root, UUID subjectId, String currentDimension
+    ) {
         PACReasoningCore core = new PACReasoningCore(subjectId);
         if (root == null || root.isEmpty()) return core;
         core.lastReasoningTick = root.getLong("lastReasoningTick");
@@ -618,24 +628,31 @@ public final class PACReasoningCore {
         ListTag relations = root.getList("worldRelations", Tag.TAG_COMPOUND);
         for (int i = 0; i < relations.size() && core.worldRelations.size() < MAX_WORLD_RELATIONS; i++) {
             CompoundTag item = relations.getCompound(i);
-            String s = item.getString("subject");
+            String savedSubject = item.getString("subject");
+            String s = namespaceLegacySurfaceSubject(savedSubject, currentDimension);
             String p = item.getString("predicate");
             String o = item.getString("object");
             if (s.isBlank() || p.isBlank() || o.isBlank()) continue;
             WorldRelation relation = new WorldRelation(s, p, o, item.getBoolean("positive"),
                     evidenceQuality(item.getDouble("confidence")), item.getString("provenance"),
                     item.getString("evidenceId"), item.getLong("occurredAt"));
-            core.worldRelations.put(propositionKey(s, p, o) + "|" + relation.positive(), relation);
+            String relationKey = propositionKey(s, p, o) + "|" + relation.positive();
+            WorldRelation existing = core.worldRelations.get(relationKey);
+            if (existing == null || relation.occurredAt() >= existing.occurredAt()) {
+                core.worldRelations.put(relationKey, relation);
+            }
         }
 
         ListTag beliefList = root.getList("beliefs", Tag.TAG_COMPOUND);
         for (int i = 0; i < beliefList.size() && core.beliefs.size() < MAX_BELIEFS; i++) {
             CompoundTag item = beliefList.getCompound(i);
-            String s = item.getString("subject");
+            String s = namespaceLegacySurfaceSubject(item.getString("subject"), currentDimension);
             String p = item.getString("predicate");
             String o = item.getString("object");
             if (s.isBlank() || p.isBlank() || o.isBlank()) continue;
-            BeliefState belief = new BeliefState(s, p, o);
+            String beliefKey = propositionKey(s, p, o);
+            BeliefState belief = core.beliefs.computeIfAbsent(
+                    beliefKey, ignored -> new BeliefState(s, p, o));
             ListTag evidenceList = item.getList("evidence", Tag.TAG_COMPOUND);
             for (int j = 0; j < evidenceList.size(); j++) {
                 CompoundTag evidence = evidenceList.getCompound(j);
@@ -645,7 +662,7 @@ public final class PACReasoningCore {
                         evidence.getBoolean("positive"), evidenceQuality(evidence.getDouble("confidence")),
                         evidence.getLong("occurredAt"), evidence.getBoolean("inferred")));
             }
-            if (!belief.evidence.isEmpty()) core.beliefs.put(propositionKey(s, p, o), belief);
+            if (belief.evidence.isEmpty()) core.beliefs.remove(beliefKey);
         }
 
         ListTag hypothesisList = root.getList("hypotheses", Tag.TAG_COMPOUND);
@@ -735,6 +752,26 @@ public final class PACReasoningCore {
 
     private static String goalId(GoalKind kind, String target) {
         return stableId("goal", kind.name() + "|" + target.strip().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Legacy PAC surface subjects were stored as "surface:<packed position>".
+     * The dimension-qualified format is "surface:<dimension>|<packed position>".
+     */
+    static String namespaceLegacySurfaceSubject(String subject, String currentDimension) {
+        if (subject == null || !subject.startsWith("surface:")
+                || currentDimension == null || currentDimension.isBlank()) {
+            return subject;
+        }
+        String packedPosition = subject.substring("surface:".length()).strip();
+        if (packedPosition.isEmpty() || packedPosition.contains("|")) return subject;
+        try {
+            long position = Long.parseLong(packedPosition);
+            return "surface:" + currentDimension.strip() + "|"
+                    + Long.toUnsignedString(position);
+        } catch (NumberFormatException notLegacyPackedPosition) {
+            return subject;
+        }
     }
 
     private static String propositionKey(String subject, String predicate, String object) {
