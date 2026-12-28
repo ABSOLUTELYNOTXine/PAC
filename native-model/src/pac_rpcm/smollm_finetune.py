@@ -74,9 +74,9 @@ def is_valid_payload_schema(payload: dict[str, object]) -> bool:
     sentiment = payload.get("report_sentiment")
     if not isinstance(reply, str) or not reply.strip():
         return False
-    if action not in ALLOWED_ACTIONS:
+    if not isinstance(action, str) or action not in ALLOWED_ACTIONS:
         return False
-    if not isinstance(person, str) or sentiment not in {"neutral", "negative"}:
+    if not isinstance(person, str) or not isinstance(sentiment, str) or sentiment not in {"neutral", "negative"}:
         return False
     if sentiment == "negative" and not person.strip():
         return False
@@ -107,11 +107,14 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not isinstance(payload.get("reply"), str):
             raise ValueError(f"invalid reply target at corpus line {line_number}")
-        if not payload["reply"].strip() or payload.get("action") not in ALLOWED_ACTIONS:
+        action = payload.get("action")
+        sentiment = payload.get("report_sentiment")
+        if (not payload["reply"].strip() or not isinstance(action, str)
+                or action not in ALLOWED_ACTIONS):
             raise ValueError(f"invalid reply/action at corpus line {line_number}")
         if not isinstance(payload.get("report_person"), str):
             raise ValueError(f"report_person must be text at corpus line {line_number}")
-        if payload.get("report_sentiment") not in {"neutral", "negative"}:
+        if not isinstance(sentiment, str) or sentiment not in {"neutral", "negative"}:
             raise ValueError(f"invalid report_sentiment at corpus line {line_number}")
         if payload["report_sentiment"] == "negative" and not payload["report_person"].strip():
             raise ValueError(f"negative reports must name a person at corpus line {line_number}")
@@ -211,7 +214,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             valid_json += 1
             reply = payload.get("reply")
             action = payload.get("action")
-            if action in ALLOWED_ACTIONS:
+            if isinstance(action, str) and action in ALLOWED_ACTIONS:
                 valid_action += 1
             if isinstance(reply, str) and reply.strip():
                 candidate_reply = reply.strip()
