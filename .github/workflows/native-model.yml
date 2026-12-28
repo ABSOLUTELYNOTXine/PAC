@@ -244,10 +244,10 @@ jobs:
 
           for case in smoke_cases:
               user_prompt = (
-                  "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nLANGUAGE=English\\n"
-                  "STYLE=Speak like a real tribe member.\\n"
-                  f"VISIBLE_COLLECTIBLE_ITEM={case['visible_item']}\\n"
-                  f"MESSAGE={case['message']}\\n"
+                  "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nLANGUAGE=English\n"
+                  "STYLE=Speak like a real tribe member.\n"
+                  f"VISIBLE_COLLECTIBLE_ITEM={case['visible_item']}\n"
+                  f"MESSAGE={case['message']}\n"
                   f"{OUTPUT_CONTRACT}"
               )
               messages = [
