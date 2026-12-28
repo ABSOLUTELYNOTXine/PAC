@@ -39,7 +39,7 @@ PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
   --manifest artifacts/pac_language_step.json
 ```
 
-The exporter checks ONNX graph validity and numerical parity with PyTorch across successive recurrent calls. The Forge loader validates PAC language metadata and tensor dimensions before generation. Copy `pac_language_step.onnx` into `config/pac/pac_language_step.onnx`, then use `/pac language load`.
+The exporter checks ONNX graph validity and numerical parity with PyTorch across successive recurrent calls. The combined Forge workflow embeds `pac_language_step.onnx` in the mod JAR. The Java loader extracts it to `config/pac` on first use, validates its metadata and tensor dimensions, and then runs generation in-process.
 
 A successful training run proves only that optimization ran. A successful ONNX parity check proves only that inference matches the trained PyTorch graph. Dialogue quality, intent accuracy, relationship-sensitive responses, compositional instructions and multi-turn conversational quality still require held-out evaluation and live Minecraft testing. Do not call this seed model a finished conversational system.
 
