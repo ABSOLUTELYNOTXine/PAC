@@ -288,7 +288,7 @@ public final class PACLanguageRuntime {
                 .append("QUESTIONS=").append(shorten(
                         subject.mind().reasoningCore().languageGoals(3), 70)).append('\n')
                 .append("RECENT_CONVERSATION=").append(shorten(
-                        subject.conversationState().promptContext(), 520)).append('\n')
+                        subject.conversationState().promptContextExcluding(heard.messageId()), 520)).append('\n')
                 .append("MESSAGE=").append(shorten(heard.content(), 140)).append('\n');
         return new Prompt(context.toString(), "");
     }
