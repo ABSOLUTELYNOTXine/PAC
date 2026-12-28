@@ -123,10 +123,12 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("A PAC subject may generate replies only for its addressed messages."));
         }
+        // Remember the utterance immediately on the server thread, even if
+        // generation later fails or the worker queue is temporarily full.
+        subject.conversationState().record(heard.speakerName(), heard.content());
         return submit(subject.getUUID(), buildTurnPrompt(subject, heard))
                 .thenApply(PACLanguageRuntime::parseLanguageTurn)
                 .thenApply(turn -> {
-                    subject.conversationState().record(heard.speakerName(), heard.content());
                     if (!turn.reply().isBlank() && !SILENCE.equals(turn.reply())) {
                         subject.conversationState().record(
                                 subject.getDisplayName().getString(), turn.reply());
