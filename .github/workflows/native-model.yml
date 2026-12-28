@@ -39,7 +39,7 @@ on:
         type: string
 
 concurrency:
-  group: pac-brain-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
+  group: pac-brain-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
   cancel-in-progress: true
 
 permissions:
