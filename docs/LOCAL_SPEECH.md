@@ -1,4 +1,4 @@
-# Local speech and PAC-native language
+# Local speech and embedded language generation
 
 PAC speech is not a global server announcement.
 
@@ -9,18 +9,21 @@ LocalSpeech.deliver sends a line only to players who satisfy both conditions:
 
 This is a local text channel rendered in the player's chat HUD, not positional audio. Underground players do not receive it. A later audio implementation can reuse the same recipient filter.
 
-## Language generation
+## Compact dialogue model
 
-The old Qwen/llama.cpp language-server path has been removed. PAC dialogue now uses the language model trained inside `native-model/`, with a PAC-authored byte tokenizer and recurrent architecture initialized from random weights. No external model endpoint or pre-trained weights are used.
+Live in-game dialogue uses SmolLM2-135M-Instruct as a small pretrained base, fine-tuned by PAC with LoRA on original tribe dialogue. The merged PAC-adapted weights are exported to INT4 CPU ONNX Runtime GenAI format. The base model's Apache-2.0 license and attribution are included in the bundle. The earlier PAC byte-GRU remains an experimental from-scratch language research model, not the live production dialogue backend.
 
-The current seed corpus is deliberately small and the model is an early research baseline. It must not be mistaken for a finished natural conversational intelligence. Model loading and ONNX parity are technical checks; dialogue quality and semantic understanding require separate evaluation.
+The model is embedded in the Forge JAR and runs locally through ONNX Runtime GenAI. The pinned Java API and Windows native libraries are built into the same artifact. There is no localhost language server, hosted API or separate background program. On first use, `/pac language load` extracts the model to `config/pac/smollm2-135m-instruct-int4-cpu`. A complete model directory already present there is respected as a local override.
 
-The exported model is `pac_language_step.onnx`. The Forge JAR contains it and extracts it to `config/pac` automatically. Run:
+The fine-tune targets informal conversational English from a tribe member, not assistant-style lectures or customer-support replies. Its original corpus covers camp plans, scouting, resources, food, weather, ordinary daily life, disagreements, uncertainty, requests, warnings and apologies. The current seed corpus is still small, so robust open-domain understanding and long multi-turn conversation remain unproven.
 
-- `/pac language status`
-- `/pac language load`
-- `/pac language test`
+## Individual context and memory
 
-Dialogue generation runs in the mod through ONNX Runtime. The subject-specific prompt is built from that subject's own current activity, personal memories, explicit beliefs and active questions, tribal plan summary, inventory and relationship with the speaker. These private memories are not copied into another subject's context by the language bridge.
+Each prompt is built from that subject's own current activity, personal memories, evidence-based beliefs, active questions, tribal-plan summary, inventory and relationship with the speaker. Each subject also stores the last eight dialogue turns in its own entity NBT. This conversational history is separate for Ash, Flint and every other subject; it is not copied automatically between tribe members. A claim heard from a player remains a report to evaluate, not an automatically trusted fact.
 
-The UTF-8 byte vocabulary can represent any Unicode input, but generated in-game dialogue is intentionally English-only. All current training examples and output evaluation target English.
+The runtime supports:
+- `/pac language status` to inspect the local model;
+- `/pac language load` to load the embedded model;
+- `/pac language test` to check structured generation.
+
+Generated in-game dialogue is English-only in this model configuration. Names, UI text and item labels also remain English.
