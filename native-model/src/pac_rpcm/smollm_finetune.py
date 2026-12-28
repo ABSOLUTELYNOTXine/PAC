@@ -39,6 +39,7 @@ OUTPUT=Return exactly one JSON object with exactly these four string keys:
 {"reply":"one or two short natural spoken sentences","action":"NONE","report_person":"","report_sentiment":"neutral"}
 The action value must be exactly NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.
 Use NONE unless the message gives an explicit reason for an action and the target is visible in the supplied context. Never invent another action label.
+Use COLLECT_VISIBLE_ITEM only when VISIBLE_COLLECTIBLE_ITEM names an available visible item; otherwise use NONE.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Use report_sentiment=negative only for a grounded warning about that named person. Otherwise use report_sentiment=neutral and an empty report_person.
 Do not add Markdown, commentary, explanations or any text before or after the JSON object."""
@@ -47,6 +48,8 @@ Do not add Markdown, commentary, explanations or any text before or after the JS
 def training_prompt(prompt: str) -> str:
     """Make training and held-out prompts carry the same output contract as the game runtime."""
     prefix = prompt.strip()
+    if "VISIBLE_COLLECTIBLE_ITEM=" not in prefix:
+        prefix += "\\nVISIBLE_COLLECTIBLE_ITEM=not reported in this example"
     if "TASK=reply-json" in prefix:
         prefix = prefix.split("TASK=reply-json", 1)[0].rstrip()
     return f"{prefix}\n{OUTPUT_CONTRACT}"
