@@ -80,6 +80,20 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void placeholderRepliesAreSuppressedWithoutDroppingTheirAction() {
+        for (String placeholder : new String[]{"undefined", "null", "n/a", "TBD", "placeholder"}) {
+            PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                    "{\"action\":\"STOP\",\"report_person\":\","
+                            + "\"report_sentiment\":\"neutral\",\"reply\":\""
+                            + placeholder + "\"}");
+
+            assertFalse(turn.shouldSpeak(), placeholder);
+            assertTrue(turn.hasAction(), placeholder);
+            assertEquals(PACLanguageRuntime.ActionIntent.STOP, turn.action(), placeholder);
+        }
+    }
+
+    @Test
     void truncatedStructuredOutputKeepsTheActionGeneratedBeforeTheReply() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
                 "{\"action\":\"FOLLOW_SPEAKER\",\"report_person\":\"\","
