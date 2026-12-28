@@ -378,10 +378,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
             for _, target in examples
         )
         self.assertGreaterEqual(concise_none_replies, 35)
+        def is_initiative_prompt(prompt: str) -> bool:
+            message_section = prompt.split("MESSAGE=", 1)[1]
+            message = message_section.split("\nTASK=", 1)[0].strip()
+            return message.startswith("Speak to ")
+
         initiative_examples = [
             (prompt, target) for prompt, target in examples
-            if (prompt.split("MESSAGE=", 1)[1].split("\nTASK=", 1)[0].strip()
-                    .startswith("Speak to ")
+            if is_initiative_prompt(prompt)
         ]
         self.assertGreaterEqual(len(initiative_examples), 36)
         initiative_silences = sum(
