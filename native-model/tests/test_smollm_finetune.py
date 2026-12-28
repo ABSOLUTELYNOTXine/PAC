@@ -26,8 +26,14 @@ class FakeChatTokenizer:
         return [11, 12, 13, 14, 15, 21, 22, 23, 2]
 
     def encode(self, text, add_special_tokens=False):
-        if text in {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}:
-            return [21, 22]
+        action_ids = {
+            "NONE": [21],
+            "FOLLOW_SPEAKER": [22],
+            "STOP": [23],
+            "COLLECT_VISIBLE_ITEM": [24, 25],
+        }
+        if text in action_ids:
+            return action_ids[text]
         return [31, 32]
 
 
@@ -413,12 +419,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 "report_person": "", "report_sentiment": "neutral",
             })),
         ]
-        encoded = [
-            ([11, 21, 22], [-100, 21, 22], 1.0)
-            for _ in examples
-        ]
+        tokenizer = FakeChatTokenizer()
+        encoded = []
+        for _, completion in examples:
+            action = json.loads(completion)["action"]
+            action_ids = tokenizer.encode(action, add_special_tokens=False)
+            encoded.append(([11, *action_ids], [-100, *action_ids], 1.0))
 
-        coverage = validate_action_token_coverage(FakeChatTokenizer(), examples, encoded)
+        coverage = validate_action_token_coverage(tokenizer, examples, encoded)
 
         self.assertEqual(coverage, {
             "NONE": 1,
