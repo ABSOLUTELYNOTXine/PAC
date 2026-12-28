@@ -165,7 +165,8 @@ public final class PACLanguageRuntime {
                 Do not invent a person, incident, memory or action. Use empty report_person and neutral
                 report_sentiment for ordinary dialogue. The reply must be concise and in the requested language.
                 """;
-        return new Prompt(base.system() + "\n" + instruction, "");
+        return new Prompt(base.system() + "\n" + instruction
+                + "\nTASK=reply-json\nOUTPUT=", "");
     }
 
     private static CompletableFuture<String> submit(UUID subjectId, Prompt prompt) {
@@ -260,7 +261,7 @@ public final class PACLanguageRuntime {
                         subject.mind().reasoningCore().languageContext(5), 320)).append('\n')
                 .append("MESSAGE=Speak to ").append(peerName)
                 .append(" only when you have something useful to discuss.\n")
-                .append("TASK=reply-json\n");
+                .append("TASK=reply-json\nOUTPUT=");
         return new Prompt(context.toString(), "");
     }
 
