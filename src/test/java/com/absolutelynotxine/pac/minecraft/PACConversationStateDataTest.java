@@ -199,6 +199,28 @@ class PACConversationStateDataTest {
     }
 
     @Test
+    void transportedMessageIdsRemainQueryableAfterSaveLoadAndTextEviction() {
+        java.util.UUID messageId = java.util.UUID.randomUUID();
+        SpeechMessage message = new SpeechMessage(
+                messageId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "The path is clear.", 40L
+        );
+        PACConversationStateData original = new PACConversationStateData();
+        original.recordMessage(message);
+        for (int index = 0; index < 12; index++) original.record("Ash", "Another turn " + index);
+        assertTrue(original.hasRecordedMessageId(messageId));
+
+        CompoundTag tag = new CompoundTag();
+        original.save(tag);
+        PACConversationStateData restored = new PACConversationStateData();
+        restored.load(tag);
+
+        assertTrue(restored.hasRecordedMessageId(messageId));
+        assertFalse(restored.hasRecordedMessageId(java.util.UUID.randomUUID()));
+    }
+
+    @Test
     void differentMessagesWithIdenticalTextRemainSeparateTurns() {
         PACConversationStateData data = new PACConversationStateData();
         java.util.UUID speaker = java.util.UUID.randomUUID();
