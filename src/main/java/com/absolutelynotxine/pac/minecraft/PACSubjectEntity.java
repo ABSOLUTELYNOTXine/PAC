@@ -684,9 +684,9 @@ public final class PACSubjectEntity extends PathfinderMob {
             if (context.isBlank()) continue;
             // Earlier PAC saves did not store a dimension. Attribute those
             // legacy observations to the dimension in which the entity loads.
-            String dimensionId = item.contains("dimension", Tag.TAG_STRING)
-                    ? item.getString("dimension") : currentDimension;
-            if (dimensionId.isBlank()) dimensionId = currentDimension;
+            String dimensionId = resolveSavedSurfaceDimension(
+                    item.contains("dimension", Tag.TAG_STRING) ? item.getString("dimension") : null,
+                    currentDimension);
             long position = item.getLong("position");
             lastSeenSurfaces.put(surfaceMemoryKey(dimensionId, position),
                     new SeenSurface(dimensionId, position, context, item.getLong("lastSeenAt")));
@@ -831,6 +831,14 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     UUID visibleSubjectId() {
         return visibleSubjectId;
+    }
+
+    static String resolveSavedSurfaceDimension(String storedDimension, String currentDimension) {
+        if (currentDimension == null || currentDimension.isBlank()) {
+            throw new IllegalArgumentException("current surface-memory dimension must not be blank");
+        }
+        return storedDimension == null || storedDimension.isBlank()
+                ? currentDimension.strip() : storedDimension.strip();
     }
 
     static String surfaceMemoryKey(String dimensionId, long position) {
