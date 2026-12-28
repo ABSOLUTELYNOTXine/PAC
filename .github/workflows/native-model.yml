@@ -282,12 +282,17 @@ jobs:
           $languageModel = $entries | Where-Object { $_ -eq "assets/pac/models/smollm2-135m-instruct-int4-cpu/model.onnx" }
           $modelManifest = $entries | Where-Object { $_ -eq "assets/pac/models/smollm2-135m-instruct-int4-cpu/pac-model-manifest.txt" }
           $genaiClasses = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/Model.class" }
-          if ($null -eq $languageModel -or $null -eq $modelManifest -or $null -eq $genaiClasses) {
-            throw "The PAC JAR is missing the SmolLM2 model, extraction manifest or GenAI Java classes."
+          $genaiNative = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/native/win-x64/onnxruntime-genai.dll" }
+          $genaiJni = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/native/win-x64/onnxruntime-genai-jni.dll" }
+          if ($null -eq $languageModel -or $null -eq $modelManifest -or $null -eq $genaiClasses
+              -or $null -eq $genaiNative -or $null -eq $genaiJni) {
+            throw "The PAC JAR is missing SmolLM2 model data, GenAI Java classes or the required Windows native DLLs."
           }
           Write-Host "Found bundled runtime: $bundledRuntime"
           Write-Host "Found embedded SmolLM2 model: $languageModel"
           Write-Host "Found ONNX Runtime GenAI Java API: $genaiClasses"
+          Write-Host "Found ONNX Runtime GenAI native library: $genaiNative"
+          Write-Host "Found ONNX Runtime GenAI JNI library: $genaiJni"
       - uses: actions/upload-artifact@v4
         with:
           name: pac-forge-1.20.1
