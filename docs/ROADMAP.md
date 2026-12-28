@@ -155,7 +155,7 @@
 - [ ] PACBrain action-schema v3 for selecting all nine hotbar slots and using offhand directly
 - [x] Learn supported 2x2 recipes from successful player crafting events that each subject can directly perceive; store each observation in private memory
 - [x] Consume ingredients from subject inventory and preserve recipe remainders on craft
-- [x] Return unconsumed grid items to the subject when the workbench closes
+- [x] Keep the legacy crafting-menu cleanup path transaction-safe; normal subject interaction does not open a player-facing inventory screen
 - [x] Record visible player crafting demonstrations as subject-private recipe memories
 - [x] Execute only a recipe personally demonstrated to that subject, using a server-validated 2x2 ingredient assignment
 - [x] Plan ingredients, result and remainders before committing an inventory change
