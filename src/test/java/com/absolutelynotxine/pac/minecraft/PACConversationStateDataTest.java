@@ -131,6 +131,74 @@ class PACConversationStateDataTest {
     }
 
     @Test
+    void retryRemainsDeduplicatedAfterItsTurnLeavesTheEightTurnWindow() {
+        java.util.UUID messageId = java.util.UUID.randomUUID();
+        SpeechMessage message = new SpeechMessage(
+                messageId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "The water is east.", 25L
+        );
+        PACConversationStateData data = new PACConversationStateData();
+        data.recordMessage(message);
+        for (int index = 0; index < 12; index++) data.record("Ash", "Other turn " + index);
+
+        data.recordMessage(message);
+
+        assertEquals(8, data.snapshot().size());
+        assertTrue(data.snapshot().stream().noneMatch(turn -> messageId.equals(turn.messageId())));
+        assertFalse(data.promptContext().contains("The water is east."));
+    }
+
+    @Test
+    void retryIdsRemainDeduplicatedAfterSaveLoadAndWindowEviction() {
+        java.util.UUID messageId = java.util.UUID.randomUUID();
+        SpeechMessage message = new SpeechMessage(
+                messageId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "There is a safe cave.", 26L
+        );
+        PACConversationStateData original = new PACConversationStateData();
+        original.recordMessage(message);
+        for (int index = 0; index < 12; index++) original.record("Flint", "Later turn " + index);
+        CompoundTag tag = new CompoundTag();
+        original.save(tag);
+
+        PACConversationStateData restored = new PACConversationStateData();
+        restored.load(tag);
+        restored.recordMessage(message);
+
+        assertEquals(8, restored.snapshot().size());
+        assertTrue(restored.snapshot().stream().noneMatch(turn -> messageId.equals(turn.messageId())));
+    }
+
+    @Test
+    void schemaTwoTurnIdsMigrateIntoTheIndependentRetryLedger() {
+        java.util.UUID messageId = java.util.UUID.randomUUID();
+        CompoundTag legacyRoot = new CompoundTag();
+        CompoundTag legacyState = new CompoundTag();
+        legacyState.putInt("schema", 2);
+        ListTag legacyTurns = new ListTag();
+        CompoundTag oldTurn = new CompoundTag();
+        oldTurn.putString("speaker", "Player");
+        oldTurn.putString("text", "Follow me to the river.");
+        oldTurn.putUUID("messageId", messageId);
+        legacyTurns.add(oldTurn);
+        legacyState.put("turns", legacyTurns);
+        legacyRoot.put("pac_conversation_state", legacyState);
+
+        PACConversationStateData restored = new PACConversationStateData();
+        restored.load(legacyRoot);
+        SpeechMessage retry = new SpeechMessage(
+                messageId, java.util.UUID.randomUUID(), "Player",
+                java.util.UUID.randomUUID(), SpeechAct.STATEMENT,
+                "Follow me to the river.", 27L
+        );
+        restored.recordMessage(retry);
+
+        assertEquals(1, restored.snapshot().size());
+    }
+
+    @Test
     void differentMessagesWithIdenticalTextRemainSeparateTurns() {
         PACConversationStateData data = new PACConversationStateData();
         java.util.UUID speaker = java.util.UUID.randomUUID();
