@@ -184,6 +184,68 @@ jobs:
             --execution_provider cpu \
             --precision int4 \
             --output artifacts/smollm2-135m-instruct-int4-cpu
+      - name: Run CPU smoke generation with ONNX Runtime GenAI
+        working-directory: native-model
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          import onnxruntime_genai as og
+          from pac_rpcm.smollm_finetune import is_valid_payload_schema, parse_structured_output
+
+          model_path = Path("artifacts/smollm2-135m-instruct-int4-cpu")
+          for required in ("genai_config.json", "model.onnx", "tokenizer.json", "tokenizer_config.json"):
+              if not (model_path / required).is_file():
+                  raise SystemExit(f"INT4 model is missing required file: {required}")
+
+          model = og.Model(str(model_path))
+          tokenizer = og.Tokenizer(model)
+          messages = [
+              {
+                  "role": "system",
+                  "content": "You are Ash, a member of a small Minecraft tribe. Speak naturally and briefly.",
+              },
+              {
+                  "role": "user",
+                  "content": (
+                      "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nLANGUAGE=English\\n"
+                      "STYLE=Speak like a real tribe member.\\n"
+                      "VISIBLE_COLLECTIBLE_ITEM=none\\n"
+                      "MESSAGE=Where is the dry path?\\nTASK=reply-json\\nOUTPUT="
+                  ),
+              },
+          ]
+          prompt = tokenizer.apply_chat_template(
+              messages=json.dumps(messages),
+              tools="",
+              add_generation_prompt=True,
+              template_str="",
+          )
+          input_tokens = tokenizer.encode(prompt)
+          params = og.GeneratorParams(model)
+          params.set_search_options(
+              batch_size=1,
+              max_length=len(input_tokens) + 192,
+              do_sample=False,
+          )
+          generator = og.Generator(model, params)
+          generator.append_tokens(input_tokens)
+          generated_tokens = []
+          while not generator.is_done():
+              generator.generate_next_token()
+              generated_tokens.extend(generator.get_next_tokens())
+          generated_text = tokenizer.decode(
+              generated_tokens, skip_special_tokens=True
+          ).strip()
+          print("SmolLM2 INT4 CPU smoke reply:", generated_text)
+          payload = parse_structured_output(generated_text)
+          if not is_valid_payload_schema(payload):
+              raise SystemExit("INT4 CPU generation did not produce a valid PAC language-turn object.")
+          print("ONNX Runtime GenAI CPU model load and structured generation succeeded.")
+          PY
       - name: Add model attribution, Apache license and extraction manifest
         working-directory: native-model
         shell: bash
