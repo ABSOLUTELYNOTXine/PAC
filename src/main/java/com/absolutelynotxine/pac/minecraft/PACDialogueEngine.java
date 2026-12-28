@@ -37,9 +37,9 @@ public final class PACDialogueEngine {
                             ? "Hello again, " + heard.speakerName() + ". I remember you."
                             : "Hello, " + heard.speakerName() + ".");
             case CURRENT_ACTION -> new Reply(
-                    SpeechAct.STATEMENT, subject.describeCurrentAction(false));
+                    SpeechAct.STATEMENT, subject.describeCurrentAction());
             case CURRENT_DESTINATION -> new Reply(
-                    SpeechAct.STATEMENT, subject.describeCurrentDestination(false));
+                    SpeechAct.STATEMENT, subject.describeCurrentDestination());
             case WARNING -> new Reply(SpeechAct.STATEMENT,
                     "I heard a threat. I will remember it, but I cannot judge intent from words alone.");
             case OFFER -> new Reply(SpeechAct.STATEMENT,
