@@ -224,7 +224,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_committed_corpus_has_unique_dialogues_and_all_supported_actions(self):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 300)
+        self.assertGreaterEqual(len(examples), 340)
         self.assertEqual(len({prompt for prompt, _ in examples}), len(examples))
         action_counts: dict[str, int] = {}
         for _, target in examples:
