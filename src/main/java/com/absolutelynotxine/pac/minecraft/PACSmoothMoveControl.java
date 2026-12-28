@@ -32,6 +32,7 @@ public final class PACSmoothMoveControl extends MoveControl {
     }
 
     static float limitYawDelta(float delta) {
+        if (!Float.isFinite(delta)) return 0.0F;
         return Mth.clamp(
                 Mth.wrapDegrees(delta),
                 -MAX_BODY_YAW_CHANGE_PER_TICK,
