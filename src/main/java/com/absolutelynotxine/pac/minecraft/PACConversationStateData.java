@@ -54,6 +54,10 @@ public final class PACConversationStateData {
         return true;
     }
 
+    public synchronized boolean hasRecordedMessageId(UUID messageId) {
+        return messageId != null && recordedMessageIds.contains(messageId);
+    }
+
     private void rememberMessageId(UUID messageId) {
         if (messageId == null || recordedMessageIds.contains(messageId)) return;
         recordedMessageIds.addLast(messageId);
