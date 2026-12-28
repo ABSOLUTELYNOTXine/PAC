@@ -327,8 +327,10 @@ public final class PACSpeechNetwork {
                     // motor controller validates it against current perception and contact.
                     // Apply a validated action even when the model deliberately chose silence:
                     // [SILENCE] suppresses speech, not the action field that came first.
-                    subject.applyLanguageIntent(heard.speakerId(), turn.action());
-                    if (turn.reply().isBlank() || turn.reply().equalsIgnoreCase("[SILENCE]")) {
+                    if (turn.hasAction()) {
+                        subject.applyLanguageIntent(heard.speakerId(), turn.action());
+                    }
+                    if (!turn.shouldSpeak()) {
                         return;
                     }
                     SpeechMessage response = SpeechMessage.create(
