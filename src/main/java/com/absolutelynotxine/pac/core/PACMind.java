@@ -55,6 +55,16 @@ public final class PACMind {
             case QUESTION -> 0.40D;
             default -> 0.20D;
         };
+        double novelty = switch (message.act()) {
+            case STATEMENT -> 0.68D;
+            case QUESTION -> 0.66D;
+            case WARNING -> 0.78D;
+            case DISAGREEMENT -> 0.64D;
+            case APOLOGY -> 0.55D;
+            case OFFER -> 0.42D;
+            case REQUEST -> 0.40D;
+            case GREETING, FAREWELL -> 0.10D;
+        };
         double warmth = switch (message.act()) {
             case GREETING -> 0.65D;
             case APOLOGY -> 0.80D;
@@ -73,7 +83,7 @@ public final class PACMind {
                 Map.of(
                         "personal_relevance", personalRelevance,
                         "urgency", urgency,
-                        "novelty", 0.2D,
+                        "novelty", novelty,
                         "warmth", warmth,
                         "reliability", 0.5D
                 )
