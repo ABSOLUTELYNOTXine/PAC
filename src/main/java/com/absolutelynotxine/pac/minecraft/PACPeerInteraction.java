@@ -90,9 +90,6 @@ public final class PACPeerInteraction {
                             || !PACSpeechNetwork.hasMutualContact(subject, peer)) {
                         return;
                     }
-                    // Proactive dialogue carries the same grounded social evidence
-                    // as a reply to an addressed message.
-                    PACSpeechNetwork.shareGroundedSocialReport(subject, peerId, turn, level);
                     SpeechMessage utterance = SpeechMessage.create(
                             subjectId,
                             subject.getDisplayName().getString(),
@@ -101,7 +98,13 @@ public final class PACPeerInteraction {
                             turn.reply(),
                             level.getGameTime()
                     );
-                    PACSpeechNetwork.speak(level, subject, subject.mind(), utterance);
+                    int delivered = PACSpeechNetwork.speak(
+                            level, subject, subject.mind(), utterance);
+                    if (delivered > 0) {
+                        // Only a line that reached the peer may carry second-hand
+                        // social evidence into that peer's private memory.
+                        PACSpeechNetwork.shareGroundedSocialReport(subject, peerId, turn, level);
+                    }
                 })
         );
     }
