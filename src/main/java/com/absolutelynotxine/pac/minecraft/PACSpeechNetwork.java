@@ -323,6 +323,7 @@ public final class PACSpeechNetwork {
                     // A language output is a proposal, not authority. The subject's
                     // motor controller validates it against current perception and contact.
                     subject.applyLanguageIntent(heard.speakerId(), turn.action());
+                    shareGroundedSocialReport(subject, heard.speakerId(), turn, level);
                     SpeechMessage response = SpeechMessage.create(
                             subjectId,
                             subject.getDisplayName().getString(),
@@ -333,6 +334,54 @@ public final class PACSpeechNetwork {
                     );
                     speak(level, subject, subject.mind(), response);
                 })
+        );
+    }
+
+    /**
+     * A personal grievance spreads only when the subject deliberately mentions
+     * the person in a face-to-face conversation with another tribe member.
+     * The receiving subject stores it as second-hand evidence, not as a direct
+     * encounter. Each later retelling therefore remains lower-confidence.
+     */
+    private static void shareGroundedSocialReport(
+            PACSubjectEntity speaker,
+            java.util.UUID listenerId,
+            PACLanguageRuntime.LanguageTurn turn,
+            ServerLevel level
+    ) {
+        if (speaker == null || listenerId == null || turn == null
+                || !turn.negativeSocialReport() || turn.reportPerson().isBlank()) return;
+        PACSubjectEntity listener = findPeer(speaker, listenerId, level);
+        if (listener == null || listener == speaker
+                || PACTribeData.get(level.getServer()).memberIndex(listenerId) < 0
+                || !turn.reply().toLowerCase(Locale.ROOT)
+                        .contains(turn.reportPerson().toLowerCase(Locale.ROOT))) {
+            return;
+        }
+
+        String reportedName = turn.reportPerson().strip();
+        ServerPlayer reportedPlayer = level.getServer().getPlayerList().getPlayers().stream()
+                .filter(player -> !player.isSpectator()
+                        && player.getName().getString().equalsIgnoreCase(reportedName))
+                .findFirst().orElse(null);
+        if (reportedPlayer == null || reportedPlayer.getUUID().equals(speaker.getUUID())
+                || reportedPlayer.getUUID().equals(listener.getUUID())) {
+            return;
+        }
+
+        String memoryName = reportedPlayer.getName().getString();
+        boolean groundedInDirectExperience = speaker.mind().hasExperienceConceptPrefix(
+                Experience.Kind.THREAT, "was_hit_by:" + memoryName);
+        boolean groundedInPriorReport = speaker.mind().hasExperienceConceptPrefix(
+                Experience.Kind.REFLECTION, "social_report_about:" + memoryName);
+        double hostility = speaker.mind().socialHostilityToward(reportedPlayer.getUUID());
+        if ((!groundedInDirectExperience && !groundedInPriorReport) || hostility < 0.25D) {
+            return;
+        }
+
+        listener.mind().receiveSocialReport(
+                reportedPlayer.getUUID(), memoryName, hostility, 0.55D,
+                speaker.getUUID(), level.getGameTime()
         );
     }
 
