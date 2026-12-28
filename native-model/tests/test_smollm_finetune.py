@@ -151,6 +151,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(_has_recent_conversation_context(contextual))
         self.assertFalse(_has_recent_conversation_context(single_turn))
 
+        empty_history = contextual.replace(
+            "RECENT_CONVERSATION=Flint: The north bank looks firm. | Ash: I have not checked it.",
+            "RECENT_CONVERSATION=No recent dialogue history is remembered.",
+        )
+        self.assertFalse(_has_recent_conversation_context(empty_history))
+        self.assertEqual(dialogue_training_group_key(empty_history, target), "NONE:incoming")
+
     def test_generation_report_measures_contextual_incoming_separately(self):
         contextual_prompt = (
             "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
