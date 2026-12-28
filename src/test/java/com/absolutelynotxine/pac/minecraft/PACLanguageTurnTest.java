@@ -24,7 +24,7 @@ class PACLanguageTurnTest {
     }
 
     @Test
-    void parsesa deliberateNegativeSocialReportOnlyWhenTheModelNamesa person() {
+    void parsesDeliberateNegativeSocialReportOnlyWhenTheModelNamesAPerson() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
                 "{\"reply\":\"Morplin hit me earlier. I do not trust him.\","
                         + "\"action\":\"NONE\","
@@ -32,7 +32,7 @@ class PACLanguageTurnTest {
                         + "\"report_sentiment\":\"negative\"}");
 
         assertEquals("Morplin", turn.reportPerson());
-        assertEquals(true, turn.negativeSocialReport());
+        assertTrue(turn.negativeSocialReport());
     }
 
     @Test
@@ -42,7 +42,7 @@ class PACLanguageTurnTest {
                         + "\"report_person\":\"\",\"report_sentiment\":\"neutral\"}");
 
         assertEquals("", turn.reportPerson());
-        assertEquals(false, turn.negativeSocialReport());
+        assertFalse(turn.negativeSocialReport());
     }
 
     @Test
