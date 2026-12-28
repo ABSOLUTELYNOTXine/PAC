@@ -9,17 +9,41 @@ PAC has two distinct cognitive implementations:
 
 The predictive model is now connected to the live Forge sensory loop: the server captures a subject's own 128-feature observation and the motor command that produced its current body state, runs ONNX inference asynchronously, and commits recurrent/associative state back to the same subject UUID. The Java intention controller still owns movement and interaction; PACBrain outputs do not yet select or execute actions. The subject inventory now has the standard 36 main/hotbar positions plus four armour and one offhand position; these equipment slots mirror to vanilla LivingEntity equipment so normal armour attributes and hand queries can use them. The selected hotbar slot is persisted independently for each subject. The schema-v2 motor contract exposes only three one-hot selection channels, so the model does not yet control all nine hotbar slots.
 
-## Local conversational language model
+## PAC-native conversational language model
 
-Live player and peer dialogue use a separate local Qwen3-1.7B GGUF Q4_K_M model served by llama.cpp. The model is not packed into the mod JAR and is not the PACBrain predictive model. The Java bridge sends compact, subject-specific context to a loopback endpoint only: current activity and destination, carried-item summary, relationship with the speaker and recent personal memories.
+The previous Qwen/llama.cpp integration has been removed. PAC does not use a third-party pretrained language model, external inference server, hosted language API or downloaded weights.
 
-The default endpoint is `http://127.0.0.1:8080/v1/chat/completions`. Settings are created in `config/pac/language.json`. English and Russian output can be selected through `/pac language set English` or `/pac language set Russian`; UI text and entity labels remain English.
+The language faculty is a separate architecture authored in `native-model/src/pac_rpcm/language.py`:
+- a PAC-owned reversible UTF-8 byte tokenizer with 256 byte values and three special tokens;
+- a two-layer recurrent GRU language generator, default hidden size 128;
+- random initialization and training from scratch;
+- an original PAC tribe dialogue seed corpus under `native-model/datasets/language/`;
+- its own held-out-example training and validation path;
+- a stateful ONNX step export, checked against PyTorch and ONNX Runtime over successive recurrent steps.
 
-On Windows, install llama.cpp and run `native-model/run-language-model.ps1`. Keep the server window open while playing. The script serves the quantized model locally on `127.0.0.1:8080`.
+The Java `PACNativeLanguageModel` loads the PAC graph directly from `config/pac/pac_language_step.onnx` and performs token-by-token generation in-process. It does not contact localhost or start another program. `/pac language load`, `/pac language status` and `/pac language test` operate on this native model. English and Russian are supported through the same byte vocabulary; the dialogue examples currently provide a much larger English training base.
 
-Use `/pac language status` to inspect configuration. This command does not prove that the model server is reachable. Use `/pac language test` to send a short probe; a working server should return `PAC_OK`. The Java client forces HTTP/1.1 and retries once with a fresh client after an I/O failure. A failed player utterance is retained for bounded retry instead of being silently consumed.
+The initial committed corpus contains 50 original short situations covering scouting, camp planning, supplies, peer conversation, uncertainty, warnings and apologies. It is a seed corpus, not a large natural-language dataset. A successful training run and numerical ONNX parity do not establish fluent or reliable conversation. The model still needs substantially more varied original dialogue, held-out language evaluation, real in-game latency measurements and grounded multi-turn tests. Do not describe the seed model as a finished open-domain conversational system.
 
-The previous live test recorded repeated `ClosedChannelException` failures from the local language transport. The transport has since been hardened, but the fix still requires a fresh in-game probe on the target machine. The small 1.7B model is a conversational baseline; its response quality, latency, command interpretation and behavior with five subjects still require live evaluation. Its shared pretrained weights are not updated from each subject's individual conversations.
+The shared language weights are an initial common capability. Each subject's own memories, beliefs, questions, inventory summary and relationship estimate are supplied from that subject's private state at generation time. No private memory is copied between subjects by the language runtime. Individual language adaptation and persistent conversational hidden state remain future work.
+
+Training and export:
+
+```bash
+cd native-model
+PYTHONPATH=src python -m pac_rpcm.language_training \
+  --dataset datasets/language/seed_dialogues.jsonl \
+  --output artifacts/pac_language_checkpoint.pt \
+  --epochs 8 --batch-size 8 --sequence-length 256
+PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
+  --checkpoint artifacts/pac_language_checkpoint.pt \
+  --output artifacts/pac_language_step.onnx \
+  --manifest artifacts/pac_language_step.json
+```
+
+Copy `pac_language_step.onnx` to `config/pac/pac_language_step.onnx`, then run `/pac language load`. The GitHub Actions native-model workflow tests, trains and exports this model alongside PACBrain and publishes both checkpoints in its artifact.
+
+PyTorch is used as the tensor/training framework and ONNX Runtime as the local graph executor. Neither supplies PAC with pretrained language weights or a third-party model architecture.
 
 ## PACBrain v0.2
 
