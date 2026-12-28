@@ -19,6 +19,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -147,6 +149,20 @@ public final class PACLanguageRuntime {
                     && !reportPerson.isBlank();
             return new LanguageTurn(sanitizeGeneratedText(reply), action, reportPerson, negativeReport);
         } catch (RuntimeException malformed) {
+            // A token budget may end after a complete reply string but before
+            // the final JSON brace. Preserve the utterance, never the raw JSON.
+            Matcher partialReply = Pattern.compile(
+                    "\\\"reply\\\"\\s*:\\s*\\\"((?:\\\\\\\\.|[^\\\"\\\\\\\\])*)\\\""
+            ).matcher(cleaned);
+            if (partialReply.find()) {
+                try {
+                    String reply = JsonParser.parseString(
+                            "\\\"" + partialReply.group(1) + "\\\"").getAsString();
+                    return new LanguageTurn(sanitizeGeneratedText(reply), ActionIntent.NONE);
+                } catch (RuntimeException ignored) {
+                    // A malformed escape must not leak structured syntax into chat.
+                }
+            }
             LOGGER.warn("PAC language output did not match the structured turn contract.", malformed);
             return new LanguageTurn(SILENCE, ActionIntent.NONE);
         }
