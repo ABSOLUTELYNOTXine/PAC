@@ -30,7 +30,7 @@ repositories { mavenCentral() }
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
 
-    // ONNX Runtime is used only by the optional, explicitly loaded PACBrain service.
+    // ONNX Runtime is used by PACBrain and the embedded SmolLM2 language runtime.
     // minecraftLibrary supplies compile-time classes for ForgeGradle 6.
     // Jar-in-Jar makes the CPU runtime and its native libraries available in a clean client.
     minecraftLibrary 'com.microsoft.onnxruntime:onnxruntime:1.26.0'
@@ -41,6 +41,7 @@ dependencies {
     // GenAI Java API + native resources are flattened into the final Forge JAR by the jar task.
     // CI builds this pinned binding against ONNX Runtime 1.26.0.
     compileOnly files(genaiJar)
+    testRuntimeOnly files(genaiJar)
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
 }
