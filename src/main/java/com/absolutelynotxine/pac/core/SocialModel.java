@@ -7,6 +7,7 @@ import java.util.UUID;
 /** Local social knowledge. Other subjects' private memories are never copied here. */
 public final class SocialModel {
     private final Map<UUID, Relationship> relationships = new HashMap<>();
+    private final Map<UUID, Double> hostility = new HashMap<>();
 
     public synchronized void observeInteraction(UUID other, double warmth, double reliability, long occurredAt) {
         Relationship old = relationships.getOrDefault(other, Relationship.unknown());
@@ -29,6 +30,8 @@ public final class SocialModel {
         Relationship old = relationships.getOrDefault(other, Relationship.unknown());
         if (old.deceased()) return;
         double strength = clamp(severity);
+        hostility.put(other, clamp(hostility.getOrDefault(other, 0.0D)
+                + 0.35D + 0.45D * strength));
         relationships.put(other, new Relationship(
                 approach(old.familiarity(), 1.0D, 0.06D),
                 clamp(old.bond() - 0.10D - 0.18D * strength),
@@ -49,6 +52,7 @@ public final class SocialModel {
                 approach(old.trust(), Math.max(old.trust(), 0.45D), 0.22D),
                 old.sharedEpisodes() + 1L, occurredAt, false
         ));
+        hostility.put(other, clamp(hostility.getOrDefault(other, 0.0D) * 0.38D));
     }
 
     public synchronized void observePresence(UUID other, double familiarity, long occurredAt) {
@@ -62,6 +66,38 @@ public final class SocialModel {
 
     public synchronized Relationship relationshipWith(UUID other) {
         return relationships.getOrDefault(other, Relationship.unknown());
+    }
+
+    public synchronized double hostilityToward(UUID other) {
+        return hostility.getOrDefault(other, 0.0D);
+    }
+
+    /** A personally heard report influences attitude, but with lower weight than direct experience. */
+    public synchronized void receiveReport(UUID other, double reportedHostility,
+                                           double reliability, long occurredAt) {
+        if (other == null) return;
+        Relationship old = relationships.getOrDefault(other, Relationship.unknown());
+        if (old.deceased()) return;
+        double confidence = clamp(reliability) * 0.22D;
+        double current = hostility.getOrDefault(other, 0.0D);
+        double revised = current + (clamp(reportedHostility) - current) * confidence;
+        hostility.put(other, clamp(revised));
+        relationships.put(other, new Relationship(
+                old.familiarity(),
+                clamp(old.bond() - Math.max(0.0D, revised - current) * 0.10D),
+                clamp(old.trust() - Math.max(0.0D, revised - current) * 0.14D),
+                old.sharedEpisodes() + 1L,
+                occurredAt,
+                false
+        ));
+    }
+
+    public synchronized Map<UUID, Double> hostilitySnapshot() {
+        return Map.copyOf(hostility);
+    }
+
+    public synchronized void restoreHostility(UUID other, double value) {
+        if (other != null && Double.isFinite(value)) hostility.put(other, clamp(value));
     }
 
     public synchronized double markDeceased(UUID other) {
