@@ -38,8 +38,10 @@ class PACLanguageRuntimeTest {
     void conversationLanguageIsConfigurableWithoutChangingGameUiLanguage() {
         assertEquals("English", PACLanguageRuntime.normalizeLanguage("en"));
         assertEquals("English", PACLanguageRuntime.normalizeLanguage(" ENGLISH "));
-        assertEquals("Russian", PACLanguageRuntime.normalizeLanguage("ru"));
-        assertEquals("Russian", PACLanguageRuntime.normalizeLanguage("Russian"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PACLanguageRuntime.normalizeLanguage("ru"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PACLanguageRuntime.normalizeLanguage("Russian"));
         assertThrows(IllegalArgumentException.class,
                 () -> PACLanguageRuntime.normalizeLanguage("French"));
     }
