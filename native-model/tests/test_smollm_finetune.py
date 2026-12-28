@@ -115,6 +115,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_rate"], 1.0)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["expected_silence_examples"], 1)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_recall"], 1.0)
+        self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_precision"], 1.0)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["nonempty_reply_rate"], 0.0)
         self.assertEqual(
             {sample["interaction_type"] for sample in metrics["samples"]},
