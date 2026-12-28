@@ -214,7 +214,7 @@ jobs:
               for path in files
           ]
           (root / "pac-model-manifest.txt").write_text(
-              "# SHA-256 followed by relative file path for every embedded model file\n"
+              "# PAC-EMBEDDED-MODEL-MANIFEST-V1\n"
               + "\n".join(entries) + "\n",
               encoding="utf-8",
           )
