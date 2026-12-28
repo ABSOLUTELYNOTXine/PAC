@@ -17,7 +17,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -58,6 +60,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     private final PACMinecraftActionAdapter brainAction = new PACMinecraftActionAdapter();
     private final PACInventory inventory;
     private final PACBehaviorController behaviorController = new PACBehaviorController();
+    private final PACConflictController conflictController = new PACConflictController();
     private int lastObstacleJumpTick = -1000;
     private final Map<UUID, Long> lastPerceivedAt = new HashMap<>();
     private final Map<UUID, Long> lastPeerConversationAt = new HashMap<>();
@@ -76,6 +79,7 @@ public final class PACSubjectEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0D)
+                .add(Attributes.ATTACK_DAMAGE, 2.0D)
                 .add(Attributes.MOVEMENT_SPEED, PACMovementPolicy.PLAYER_EQUIVALENT_MOVEMENT_SPEED)
                 .add(Attributes.FOLLOW_RANGE, PERCEPTION_RANGE);
     }
@@ -89,6 +93,27 @@ public final class PACSubjectEntity extends PathfinderMob {
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean damaged = super.hurt(source, amount);
+        if (damaged && !level().isClientSide
+                && source != null && source.getEntity() instanceof LivingEntity attacker
+                && attacker != this && attacker.isAlive()) {
+            if (!(attacker instanceof ServerPlayer player) || !player.isSpectator()) {
+                long now = level() instanceof ServerLevel serverLevel
+                        ? serverLevel.getGameTime() : tickCount;
+                conflictController.observeAttack(this, attacker, amount, now);
+            }
+        }
+        return damaged;
+    }
+
+    /** Accepts an apology only from the individual currently involved in the confrontation. */
+    public boolean acceptApology(UUID speakerId) {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return false;
+        return conflictController.acceptApology(this, speakerId, serverLevel.getGameTime());
     }
 
     @Override
@@ -107,7 +132,9 @@ public final class PACSubjectEntity extends PathfinderMob {
         if (tickCount % 10 == 0) {
             updateVisualPerception(serverLevel);
         }
-        behaviorController.tick(this, serverLevel);
+        if (!conflictController.tick(this, serverLevel)) {
+            behaviorController.tick(this, serverLevel);
+        }
         PACPeerInteraction.tick(this, serverLevel);
         PACBrainInferenceCoordinator.tick(this, serverLevel);
     }
@@ -510,6 +537,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         super.addAdditionalSaveData(tag);
         tag.put("pac_mind", mind.save());
         tag.put("pac_brain_state", brainState.save());
+        tag.put("pac_conflict", conflictController.save());
         inventory.save(tag);
 
         CompoundTag peerConversationTimes = new CompoundTag();
@@ -543,6 +571,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         inventory.load(tag);
         brainState.load(tag.contains("pac_brain_state", Tag.TAG_COMPOUND)
                 ? tag.getCompound("pac_brain_state") : new CompoundTag());
+        conflictController.load(tag.getCompound("pac_conflict"));
 
         lastPeerConversationAt.clear();
         CompoundTag peerConversationTimes = tag.getCompound("pac_peer_conversation_times");
