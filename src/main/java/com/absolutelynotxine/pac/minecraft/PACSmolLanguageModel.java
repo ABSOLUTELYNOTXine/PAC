@@ -249,13 +249,8 @@ public final class PACSmolLanguageModel {
 
         String embeddedManifest = readEmbeddedManifest();
         List<String> manifestLines = embeddedManifest.lines().toList();
-        if (Files.isRegularFile(manifest)) {
-            String installedManifest = Files.readString(manifest, StandardCharsets.UTF_8);
-            if (installedManifest.equals(embeddedManifest)
-                    && allManifestFilesPresent(directory, manifestLines)) {
-                return;
-            }
-        } else if (!Files.exists(extractingMarker)
+        if (isCurrentBundle(directory, embeddedManifest)) return;
+        if (!Files.isRegularFile(manifest) && !Files.exists(extractingMarker)
                 && Files.isRegularFile(config) && Files.isRegularFile(graph)
                 && Files.isRegularFile(tokenizerFile) && Files.isRegularFile(tokenizerConfig)) {
             // Respect a complete user-provided GenAI model directory.
@@ -332,6 +327,18 @@ public final class PACSmolLanguageModel {
                 throw new IOException("Embedded SmolLM2 model manifest is missing from the PAC JAR.");
             }
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    static boolean isCurrentBundle(Path directory, String embeddedManifest) {
+        Path manifest = directory.resolve("pac-model-manifest.txt");
+        if (!Files.isRegularFile(manifest) || embeddedManifest == null) return false;
+        try {
+            String installedManifest = Files.readString(manifest, StandardCharsets.UTF_8);
+            return installedManifest.equals(embeddedManifest)
+                    && allManifestFilesPresent(directory, embeddedManifest.lines().toList());
+        } catch (IOException failure) {
+            return false;
         }
     }
 
