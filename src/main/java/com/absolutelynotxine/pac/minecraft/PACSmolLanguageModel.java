@@ -23,8 +23,10 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -249,6 +251,8 @@ public final class PACSmolLanguageModel {
 
         String embeddedManifest = readEmbeddedManifest();
         List<String> manifestLines = embeddedManifest.lines().toList();
+        List<String> previousManifestLines = Files.isRegularFile(manifest)
+                ? Files.readAllLines(manifest, StandardCharsets.UTF_8) : List.of();
         if (isCurrentBundle(directory, embeddedManifest)) return;
         if (!Files.isRegularFile(manifest) && !Files.exists(extractingMarker)
                 && Files.isRegularFile(config) && Files.isRegularFile(graph)
@@ -261,6 +265,7 @@ public final class PACSmolLanguageModel {
         Files.writeString(extractingMarker, "PAC model extraction is incomplete.",
                 StandardCharsets.UTF_8);
 
+        Set<Path> currentBundleFiles = new HashSet<>();
         for (String line : manifestLines) {
             String manifestLine = line.strip();
             if (manifestLine.isEmpty() || manifestLine.startsWith("#")) continue;
@@ -286,6 +291,7 @@ public final class PACSmolLanguageModel {
             if (!target.startsWith(directory)) {
                 throw new IOException("Model manifest path escapes the model directory.");
             }
+            currentBundleFiles.add(relative);
             String portableName = relative.toString().replace(java.io.File.separatorChar, '/');
             if (Files.isRegularFile(target) && expectedHash.equals(sha256(target))) continue;
 
@@ -311,12 +317,13 @@ public final class PACSmolLanguageModel {
             }
         }
 
-        Files.writeString(manifest, embeddedManifest, StandardCharsets.UTF_8);
         if (!Files.isRegularFile(config) || !Files.isRegularFile(graph)
                 || !Files.isRegularFile(tokenizerFile) || !Files.isRegularFile(tokenizerConfig)
                 || !allManifestFilesPresent(directory, manifestLines)) {
             throw new IOException("Embedded SmolLM2 extraction did not produce a complete GenAI model directory.");
         }
+        removeObsoleteBundleFiles(directory, previousManifestLines, currentBundleFiles);
+        Files.writeString(manifest, embeddedManifest, StandardCharsets.UTF_8);
         Files.deleteIfExists(extractingMarker);
     }
 
@@ -339,6 +346,41 @@ public final class PACSmolLanguageModel {
                     && allManifestFilesPresent(directory, embeddedManifest.lines().toList());
         } catch (IOException failure) {
             return false;
+        }
+    }
+
+    /**
+     * Removes only obsolete files that the previous PAC manifest owned and whose
+     * contents still match its recorded digest. Modified/user-provided files survive.
+     */
+    static void removeObsoleteBundleFiles(
+            Path directory, List<String> previousEntries, Set<Path> currentBundleFiles
+    ) throws IOException {
+        if (directory == null || previousEntries == null || currentBundleFiles == null) return;
+        Path root = directory.toAbsolutePath().normalize();
+        for (String entry : previousEntries) {
+            if (entry == null || entry.isBlank() || entry.strip().startsWith("#")) continue;
+            String line = entry.strip();
+            int separator = line.indexOf(' ');
+            if (separator != 64) continue; // Do not delete entries from legacy path-only manifests.
+            String previousHash = line.substring(0, separator).toLowerCase(java.util.Locale.ROOT);
+            if (!previousHash.matches("[0-9a-f]{64}")) continue;
+            String relativeName = line.substring(separator + 1).strip();
+            if (relativeName.isEmpty()) continue;
+
+            final Path relative;
+            try {
+                relative = Path.of(relativeName).normalize();
+            } catch (RuntimeException invalidPath) {
+                continue;
+            }
+            if (relative.isAbsolute() || relative.startsWith("..")
+                    || currentBundleFiles.contains(relative)) continue;
+            Path obsolete = root.resolve(relative).normalize();
+            if (!obsolete.startsWith(root) || !Files.isRegularFile(obsolete)) continue;
+            if (previousHash.equals(sha256(obsolete))) {
+                Files.deleteIfExists(obsolete);
+            }
         }
     }
 
