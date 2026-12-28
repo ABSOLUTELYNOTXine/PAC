@@ -41,6 +41,15 @@ public final class PACLanguageServerManager {
     private static volatile String lastFailure;
     private static volatile long retryAfterMillis;
 
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            Process current = process;
+            if (current == null || !current.isAlive()) return;
+            current.toHandle().descendants().forEach(ProcessHandle::destroy);
+            current.destroy();
+        }, "PAC-Language-Server-Shutdown"));
+    }
+
     private PACLanguageServerManager() {
     }
 
@@ -117,6 +126,11 @@ public final class PACLanguageServerManager {
                     "powershell.exe", "-NoLogo", "-NoProfile",
                     "-ExecutionPolicy", "Bypass", "-File", script.toString()
             );
+            URI endpointUri = URI.create(endpoint);
+            int endpointPort = endpointUri.getPort() > 0
+                    ? endpointUri.getPort() : ("https".equalsIgnoreCase(endpointUri.getScheme()) ? 443 : 80);
+            builder.environment().put("PAC_LANGUAGE_HOST", "127.0.0.1");
+            builder.environment().put("PAC_LANGUAGE_PORT", Integer.toString(endpointPort));
             builder.directory(directory.toFile());
             builder.redirectErrorStream(true);
             builder.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
