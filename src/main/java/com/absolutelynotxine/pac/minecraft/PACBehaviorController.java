@@ -11,6 +11,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -360,17 +361,19 @@ public final class PACBehaviorController {
                 : candidates;
         List<VisibleGround> assessed = new ArrayList<>(bounded.size());
         if (subject.level() instanceof ServerLevel serverLevel) {
-            PACTribeData tribe = PACTribeData.get(serverLevel.getServer());
+            boolean canContributeToTribalScouting = serverLevel.dimension().equals(Level.OVERWORLD);
+            PACTribeData tribe = canContributeToTribalScouting
+                    ? PACTribeData.get(serverLevel.getServer()) : null;
             for (VisibleGround ground : bounded) {
                 CampResources resources = surveyVisibleResources(subject, serverLevel, ground);
                 double score = resources.score();
-                assessed.add(new VisibleGround(
-                        ground.feet, ground.point, ground.context, score));
-                tribe.considerCampSite(
-                        serverLevel.dimension().location().toString(),
-                        ground.feet, score, subject.getUUID(),
-                        resources.water, resources.wood, resources.food,
-                        resources.stone, serverLevel.getGameTime());
+                assessed.add(new VisibleGround(ground.feet, ground.point, ground.context, score));
+                if (tribe != null && tribe.memberIndex(subject.getUUID()) >= 0) {
+                    tribe.considerCampSite(serverLevel.dimension().location().toString(),
+                            ground.feet, score, subject.getUUID(),
+                            resources.water, resources.wood, resources.food,
+                            resources.stone, serverLevel.getGameTime());
+                }
             }
         } else {
             assessed.addAll(bounded);
