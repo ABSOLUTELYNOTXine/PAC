@@ -88,9 +88,9 @@ class PACLanguageRuntimeTest {
     @Test
     void nestedReplyObjectBecomesSilenceWithoutDroppingTheParsedAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                "{\\"action\\":\\"STOP\\",\\"report_person\\":\\"\\","
-                        + "\\"report_sentiment\\":\\"neutral\\","
-                        + "\\"reply\\":{\\"unexpected\\":\\"nested object\\"}}"
+                "{\"action\":\"STOP\",\"report_person\":\"\","
+                        + "\"report_sentiment\":\"neutral\","
+                        + "\"reply\":{\"unexpected\":\"nested object\"}}"
         );
 
         assertEquals("[SILENCE]", turn.reply());
@@ -102,7 +102,7 @@ class PACLanguageRuntimeTest {
     @Test
     void nestedReplyArrayBecomesSilenceWithoutThrowing() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                "{\\"action\\":\\"FOLLOW_SPEAKER\\",\\"reply\\":[\\"one\\",\\"two\\"]}"
+                "{\"action\":\"FOLLOW_SPEAKER\",\"reply\":[\"one\",\"two\"]}"
         );
 
         assertEquals("[SILENCE]", turn.reply());
@@ -112,8 +112,8 @@ class PACLanguageRuntimeTest {
     @Test
     void nonStringSocialMetadataIsIgnoredWithoutDroppingTheReplyOrAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                "{\\"action\\":\\"STOP\\",\\"report_person\\":{\\"name\\":\\"Ash\\"},"
-                        + "\\"report_sentiment\\":true,\\"reply\\":\\"Wait here.\\"}"
+                "{\"action\":\"STOP\",\"report_person\":{\"name\":\"Ash\"},"
+                        + "\"report_sentiment\":true,\"reply\":\"Wait here.\"}"
         );
 
         assertEquals("Wait here.", turn.reply());
