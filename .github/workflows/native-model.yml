@@ -143,11 +143,19 @@ jobs:
           report = json.loads(report_path.read_text(encoding="utf-8"))
           metrics = report["held_out_generation"]
           print(json.dumps(metrics, indent=2, ensure_ascii=False))
+          action_scores = metrics["action_classification"]
+          per_action = action_scores["per_action"]
           checks = {
               "valid_json_rate": metrics["valid_json_rate"] >= 0.60,
               "valid_schema_rate": metrics["valid_schema_rate"] >= 0.60,
               "nonempty_reply_rate": metrics["nonempty_reply_rate"] >= 0.60,
               "valid_action_rate": metrics["valid_action_rate"] >= 0.60,
+              "action_exact_accuracy": action_scores["accuracy"] >= 0.50,
+              # A constant NONE policy scores about 0.21 macro-F1 on this split.
+              "action_macro_f1": action_scores["macro_f1"] >= 0.23,
+              "follow_action_recall": per_action["FOLLOW_SPEAKER"]["recall"] >= (1.0 / 3.0),
+              "stop_action_recall": per_action["STOP"]["recall"] >= (1.0 / 3.0),
+              "collect_action_recall": per_action["COLLECT_VISIBLE_ITEM"]["recall"] >= (1.0 / 3.0),
               "unique_reply_rate": metrics["unique_reply_rate"] >= 0.50,
               "assistant_style_reply_rate": metrics["assistant_style_reply_rate"] <= 0.25,
               "exact_input_echo_rate": metrics["exact_input_echo_rate"] <= 0.25,
