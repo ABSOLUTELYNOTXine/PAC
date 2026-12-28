@@ -58,6 +58,7 @@ public final class PACSubjectEntity extends PathfinderMob {
 
     private PACMind mind;
     private final PACBrainStateData brainState = new PACBrainStateData();
+    private final PACLanguageStateData languageState = new PACLanguageStateData();
     private final PACMinecraftActionAdapter brainAction = new PACMinecraftActionAdapter();
     private final PACInventory inventory;
     private final PACBehaviorController behaviorController = new PACBehaviorController();
@@ -599,6 +600,7 @@ public final class PACSubjectEntity extends PathfinderMob {
         super.addAdditionalSaveData(tag);
         tag.put("pac_mind", mind.save());
         tag.put("pac_brain_state", brainState.save());
+        languageState.save(tag);
         tag.put("pac_conflict", conflictController.save());
         inventory.save(tag);
 
@@ -633,6 +635,8 @@ public final class PACSubjectEntity extends PathfinderMob {
         inventory.load(tag);
         brainState.load(tag.contains("pac_brain_state", Tag.TAG_COMPOUND)
                 ? tag.getCompound("pac_brain_state") : new CompoundTag());
+        languageState.load(tag.contains("pac_language_state", Tag.TAG_COMPOUND)
+                ? tag.getCompound("pac_language_state") : new CompoundTag());
         conflictController.load(tag.getCompound("pac_conflict"));
 
         lastPeerConversationAt.clear();
@@ -778,6 +782,11 @@ public final class PACSubjectEntity extends PathfinderMob {
     /** Per-subject recurrent and associative state reserved for PACBrain inference. */
     public PACBrainStateData brainState() {
         return brainState;
+    }
+
+    /** Private recurrent context for PAC's conversational language model. */
+    public PACLanguageStateData languageState() {
+        return languageState;
     }
 
     public String describeCurrentAction(boolean russian) {
