@@ -46,10 +46,14 @@ class FakeEvaluationTokenizer:
 
 
 class FakeEvaluationModel:
+    def __init__(self):
+        self.last_generation_kwargs = {}
+
     def eval(self):
         return self
 
     def generate(self, input_ids, **kwargs):
+        self.last_generation_kwargs = kwargs
         marker = torch.ones((1, 1), dtype=torch.long, device=input_ids.device)
         return torch.cat((input_ids, marker), dim=1)
 
@@ -184,6 +188,11 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(contextual["examples"], 1)
         self.assertEqual(contextual["valid_schema_rate"], 1.0)
         self.assertEqual(contextual["nonempty_reply_rate"], 1.0)
+        self.assertTrue(model.last_generation_kwargs["do_sample"])
+        self.assertEqual(model.last_generation_kwargs["temperature"], 0.74)
+        self.assertEqual(model.last_generation_kwargs["top_p"], 0.90)
+        self.assertEqual(model.last_generation_kwargs["top_k"], 32)
+        self.assertEqual(model.last_generation_kwargs["repetition_penalty"], 1.08)
 
     def test_validation_split_is_stable_disjoint_and_action_stratified(self):
         action_counts = {
@@ -606,6 +615,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
             if "\n" in prompt.split("RECENT_CONVERSATION=", 1)[1].split("\nMESSAGE=", 1)[0]
         ]
         self.assertGreaterEqual(len(multi_turn_context_examples), 96)
+        for _, target in examples:
+            self.assertLess(target.index('"action"'), target.index('"reply"'))
         contextual_actions = {
             action: sum(json.loads(target)["action"] == action for _, target in contextual_examples)
             for action in ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
