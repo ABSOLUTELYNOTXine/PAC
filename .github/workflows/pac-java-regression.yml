@@ -1,13 +1,6 @@
 name: PAC Java Regression
 
 on:
-  push:
-    branches:
-      - work/pac-conversation-depth
-    paths:
-      - "src/**"
-      - "build.gradle"
-      - ".github/workflows/pac-java-regression.yml"
   pull_request:
     branches:
       - prototype/cognitive-substrate
