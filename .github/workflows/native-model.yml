@@ -2,7 +2,7 @@ name: PAC Native Models and Forge Build
 
 on:
   push:
-    branches: [ main, "prototype/**" ]
+    branches: [ main ]
     paths:
       - "src/**"
       - "native-model/**"
