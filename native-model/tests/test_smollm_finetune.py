@@ -115,6 +115,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(metrics["interaction_quality"]["incoming"]["nonempty_reply_rate"], 1.0)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["examples"], 1)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_rate"], 1.0)
+        self.assertEqual(metrics["interaction_quality"]["initiative"]["expected_silence_examples"], 1)
+        self.assertEqual(metrics["interaction_quality"]["initiative"]["silence_recall"], 1.0)
         self.assertEqual(metrics["interaction_quality"]["initiative"]["nonempty_reply_rate"], 0.0)
         self.assertEqual(
             {sample["interaction_type"] for sample in metrics["samples"]},
@@ -357,12 +359,12 @@ class PACSmolFineTuneTests(unittest.TestCase):
             (prompt, target) for prompt, target in examples
             if _message_from_prompt(prompt).startswith("Speak to ")
         ]
-        self.assertGreaterEqual(len(initiative_examples), 30)
+        self.assertGreaterEqual(len(initiative_examples), 36)
         initiative_silences = sum(
             json.loads(target)["reply"].strip().casefold() == "[silence]"
             for _, target in initiative_examples
         )
-        self.assertGreaterEqual(initiative_silences, 6)
+        self.assertGreaterEqual(initiative_silences, 12)
         self.assertGreaterEqual(len(initiative_examples) - initiative_silences, 24)
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
