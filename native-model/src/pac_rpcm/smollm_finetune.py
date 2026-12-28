@@ -500,17 +500,18 @@ def weighted_causal_lm_batch_loss(
     logits: torch.Tensor,
     labels: torch.Tensor,
     sample_weights: list[float],
-    gradient_accumulation: int,
+    loss_divisor: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return a per-example weighted causal-LM loss while ignoring padded labels."""
+
     if logits.ndim != 3 or labels.ndim != 2:
         raise ValueError("batched PAC language logits/labels have invalid dimensions")
     if logits.shape[:2] != labels.shape:
         raise ValueError("batched PAC language logits and labels do not align")
     if len(sample_weights) != labels.shape[0]:
         raise ValueError("one PAC loss weight is required per batched dialogue")
-    if gradient_accumulation < 1:
-        raise ValueError("gradient_accumulation must be positive")
+    if loss_divisor < 1:
+        raise ValueError("loss_divisor must be positive")
     if labels.shape[1] < 2:
         raise ValueError("batched PAC dialogue must contain at least two tokens")
 
@@ -529,8 +530,25 @@ def weighted_causal_lm_batch_loss(
         dtype=per_example_losses.dtype,
         device=per_example_losses.device,
     )
-    weighted_loss = torch.sum(per_example_losses * weights) / gradient_accumulation
+    weighted_loss = torch.sum(per_example_losses * weights) / loss_divisor
     return weighted_loss, per_example_losses
+
+
+def accumulation_group_example_count(
+    total_examples: int,
+    micro_batch_size: int,
+    accumulation_batches: int,
+    optimizer_group_index: int,
+) -> int:
+    """Return the actual example count used by one optimizer update."""
+    if total_examples < 1 or micro_batch_size < 1 or accumulation_batches < 1:
+        raise ValueError("dataset and accumulation group dimensions must be positive")
+    if optimizer_group_index < 0:
+        raise ValueError("optimizer_group_index must not be negative")
+    group_start = optimizer_group_index * micro_batch_size * accumulation_batches
+    if group_start >= total_examples:
+        raise ValueError("optimizer group starts beyond the dialogue dataset")
+    return min(micro_batch_size * accumulation_batches, total_examples - group_start)
 
 
 def train(
@@ -634,11 +652,18 @@ def train(
                 attention_mask=attention_mask,
                 use_cache=False,
             )
+            optimizer_group_index = batch_index // accumulation_batches
+            loss_divisor = accumulation_group_example_count(
+                len(encoded_train),
+                micro_batch_size,
+                accumulation_batches,
+                optimizer_group_index,
+            )
             weighted_loss, per_example_losses = weighted_causal_lm_batch_loss(
                 output_values.logits,
                 labels,
                 sample_weights,
-                accumulation,
+                loss_divisor,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
