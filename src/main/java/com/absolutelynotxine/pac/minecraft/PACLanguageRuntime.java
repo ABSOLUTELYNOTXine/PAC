@@ -44,6 +44,14 @@ public final class PACLanguageRuntime {
     private static final Logger LOGGER = LogManager.getLogger();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SILENCE = "[SILENCE]";
+    private static final String GROUNDING_RULES = """
+            Do not assume that an object or structure exists just because it is common in a prehistoric tribe or camp.
+            ACTIVITY describes what you are doing; PLAN describes intentions, not proof that a place or object exists.
+            INVENTORY describes carried items. VISIBLE_COLLECTIBLE_ITEM=none means no pickup target was confirmed, not that the whole scene was scanned.
+            Only state that a nearby object is present when direct recent perception or a clearly first-person memory explicitly confirms it.
+            A player's or peer's statement is a report, not your own observation. Do not turn it into "I saw" or a confirmed fact.
+            If something is unknown, say so or ask where it is. Never invent a campfire, shelter, workbench, cooking place or other familiar prop.
+            """;
     private static final Pattern PARTIAL_REPLY_PATTERN = Pattern.compile(
             "\"reply\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final Pattern PARTIAL_ACTION_PATTERN = Pattern.compile(
@@ -310,6 +318,12 @@ public final class PACLanguageRuntime {
                 experiences. Never invent things you have not observed or been told.
                 Treat a player's claim as a report, not proof. Remember who said it and
                 distinguish what you personally saw from what another person told you.
+                ACTIVITY describes current behaviour and PLAN describes intentions, not proof
+                that objects or places exist. INVENTORY lists carried items; a missing pickup
+                target is not a complete scan of the surroundings. Do not assume campfires,
+                shelters, workbenches or cooking places from the prehistoric setting. When
+                an object is not confirmed by direct perception or clear first-person memory,
+                say you do not know or ask where it is instead of claiming it is present.
                 Think privately before replying, but never reveal hidden reasoning.
                 The user context contains an explicit output schema. Follow it exactly.
                 """;
@@ -342,6 +356,7 @@ public final class PACLanguageRuntime {
                 .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\n')
                 .append("LANGUAGE=").append(settings().language()).append('\n')
                 .append("STYLE=Speak like a real tribe member, not a helpful assistant. Use ordinary spoken words, contractions, varied short turns, direct opinions, uncertainty, humour and natural disagreement. Do not lecture, narrate or offer generic help.\n")
+                .append("GROUNDING_RULES=").append(GROUNDING_RULES.replaceAll("[\\r\\n]+", " ")).append('\n')
                 .append("ACTIVITY=").append(shorten(subject.describeCurrentAction(), 48)).append('\n')
                 .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(), 40)).append('\n')
                 .append("PLAN=").append(shorten(tribePlanContext(subject), 85)).append('\n')
@@ -375,6 +390,7 @@ public final class PACLanguageRuntime {
                 .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\n')
                 .append("LANGUAGE=").append(settings().language()).append('\n')
                 .append("STYLE=Speak like a real tribe member, not a helpful assistant. Use ordinary spoken words, contractions, varied short turns, direct opinions, uncertainty, humour and natural disagreement. Do not lecture, narrate or offer generic help.\n")
+                .append("GROUNDING_RULES=").append(GROUNDING_RULES.replaceAll("[\\r\\n]+", " ")).append('\n')
                 .append("ACTIVITY=").append(shorten(subject.describeCurrentAction(), 90)).append('\n')
                 .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(), 90)).append('\n')
                 .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\n')
@@ -395,6 +411,10 @@ public final class PACLanguageRuntime {
                 .append(" only when you have something useful to discuss.\n")
                 .append(INITIATIVE_OUTPUT_CONTRACT);
         return new Prompt(context.toString(), "");
+    }
+
+    static String groundingRules() {
+        return GROUNDING_RULES;
     }
 
     static String initiativeOutputContract() {
