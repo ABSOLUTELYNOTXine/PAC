@@ -120,6 +120,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
             {sample["interaction_type"] for sample in metrics["samples"]},
             {"incoming", "initiative"},
         )
+        self.assertTrue(any(
+            sample["expected_silence"] == "true"
+            for sample in metrics["samples"]
+        ))
 
     def test_validation_split_is_stable_disjoint_and_action_stratified(self):
         action_counts = {
