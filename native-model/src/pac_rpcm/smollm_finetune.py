@@ -393,10 +393,12 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
 
         # Keep samples for every action and each interaction mode so proactive
         # outputs remain visible in the report beside incoming-message replies.
-        sample_group = f"{expected_action}:{interaction_type}"
+        reply_kind = "silence" if expected_silence else "spoken"
+        sample_group = f"{expected_action}:{interaction_type}:{reply_kind}"
         if sampled_groups.get(sample_group, 0) < 3:
             samples.append({
                 "interaction_type": interaction_type,
+                "expected_silence": str(expected_silence).lower(),
                 "message": source_message[:140],
                 "expected": expected[:180],
                 "generated": candidate_reply[:200],
