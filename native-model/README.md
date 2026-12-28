@@ -1,6 +1,6 @@
 # PAC Native Cognitive Architecture
 
-This package contains PACBrain, the PAC Lab voxel sandbox, and the reproducible training, evaluation and ONNX export pipeline.
+This package contains PACBrain, the PAC-native recurrent language model, the PAC Lab voxel sandbox, and reproducible from-scratch training, evaluation and ONNX export pipelines.
 
 ## PACBrain v0.2
 
