@@ -94,8 +94,7 @@ public final class PACSpeechNetwork {
                     level, speaker.getEyePosition(), listener.getEyePosition()
             );
             if (!LocalSpeech.canHear(distanceSquared, occluders, false)) continue;
-            enqueue(listener, message);
-            subjectsReached++;
+            if (enqueue(listener, message)) subjectsReached++;
         }
 
         int playersReached = 0;
@@ -172,8 +171,7 @@ public final class PACSpeechNetwork {
                 content,
                 level.getGameTime()
         );
-        enqueue(recipient, message);
-        return 1;
+        return enqueue(recipient, message) ? 1 : 0;
     }
 
     private static PACSubjectEntity resolveNamedSubject(
@@ -589,8 +587,8 @@ public final class PACSpeechNetwork {
                 && (!terminalLivingWorldDeath || inLimbo);
     }
 
-    private static void enqueue(LivingEntity listener, SpeechMessage message) {
-        enqueue(listener, message, true);
+    private static boolean enqueue(LivingEntity listener, SpeechMessage message) {
+        return enqueue(listener, message, true);
     }
 
     private static void enqueueRetry(LivingEntity listener, SpeechMessage message) {
@@ -599,22 +597,23 @@ public final class PACSpeechNetwork {
         enqueue(listener, message, false);
     }
 
-    private static void enqueue(
+    private static boolean enqueue(
             LivingEntity listener, SpeechMessage message, boolean recordHearing) {
-        if (listener == null || message == null) return;
+        if (listener == null || message == null) return false;
         CompoundTag data = listener.getPersistentData();
         ListTag inbox = data.getList(INBOX_KEY, Tag.TAG_COMPOUND);
-        if (containsMessageId(inbox, message.messageId())) return;
+        if (containsMessageId(inbox, message.messageId())) return false;
         if (recordHearing && listener instanceof PACSubjectEntity subject) {
             // An in-flight message may already have left the NBT inbox while
             // inference is running. Consult the persistent per-subject ledger
             // as well, but allow enqueueRetry() to requeue that same message.
-            if (subject.conversationState().hasRecordedMessageId(message.messageId())) return;
+            if (subject.conversationState().hasRecordedMessageId(message.messageId())) return false;
             subject.mind().hear(message);
         }
         while (inbox.size() >= MAX_PENDING_MESSAGES) inbox.remove(0);
         inbox.add(message.save());
         data.put(INBOX_KEY, inbox);
+        return true;
     }
 
     static boolean containsMessageId(ListTag inbox, java.util.UUID messageId) {
