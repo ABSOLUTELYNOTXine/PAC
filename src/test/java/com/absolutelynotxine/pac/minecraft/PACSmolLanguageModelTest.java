@@ -76,17 +76,17 @@ class PACSmolLanguageModelTest {
             OrtEnvironment.getEnvironment();
             try (Model model = new Model(modelDirectory.toString());
                  Tokenizer tokenizer = new Tokenizer(model)) {
-                String prompt = "<|im_start|>system\\n"
+                String prompt = "<|im_start|>system\n"
                         + "You are Ash, a member of a small Minecraft tribe. Speak naturally and briefly. "
                         + "Return exactly one JSON object with keys reply, action, report_person, report_sentiment. "
-                        + "Use only the actions NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.\\n"
-                        + "<|im_end|>\\n<|im_start|>user\\n"
-                        + "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nLANGUAGE=English\\n"
-                        + "STYLE=Speak like a real tribe member.\\n"
-                        + "ACTIVITY=checking the path near camp\\n"
-                        + "VISIBLE_COLLECTIBLE_ITEM=none\\n"
-                        + "MESSAGE=Where is the dry path?\\nTASK=reply-json\\nOUTPUT=\\n"
-                        + "<|im_end|>\\n<|im_start|>assistant\\n";
+                        + "Use only the actions NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.\n"
+                        + "<|im_end|>\n<|im_start|>user\n"
+                        + "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nLANGUAGE=English\n"
+                        + "STYLE=Speak like a real tribe member.\n"
+                        + "ACTIVITY=checking the path near camp\n"
+                        + "VISIBLE_COLLECTIBLE_ITEM=none\n"
+                        + "MESSAGE=Where is the dry path?\nTASK=reply-json\nOUTPUT=\n"
+                        + "<|im_end|>\n<|im_start|>assistant\n";
                 try (Sequences encoded = tokenizer.encode(prompt)) {
                     int[] inputTokens = encoded.getSequence(0);
                     assertTrue(inputTokens.length > 0);
