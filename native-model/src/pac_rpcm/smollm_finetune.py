@@ -473,18 +473,17 @@ def train(
                 optimizer_steps += 1
             total_steps += 1
 
+        epoch_loss = running_loss / max(1, len(encoded_train))
         history.append({
             "epoch": float(epoch + 1),
-            "mean_reply_loss": running_loss / max(1, len(encoded_train)),
+            "mean_reply_loss": epoch_loss,
             "optimizer_steps": float(optimizer_steps),
         })
-        model.eval()
-        validation_metrics = evaluate_generation(
-            model, tokenizer, validation_examples, torch.device("cpu")
+        print(
+            f"PAC SmolLM2 epoch {epoch + 1}/{epochs} complete: "
+            f"mean_reply_loss={epoch_loss:.4f}, optimizer_steps={optimizer_steps}",
+            flush=True,
         )
-        history[-1]["valid_json_rate"] = float(validation_metrics["valid_json_rate"])
-        history[-1]["nonempty_reply_rate"] = float(validation_metrics["nonempty_reply_rate"])
-        model.train()
 
     model.eval()
     output.mkdir(parents=True, exist_ok=True)
