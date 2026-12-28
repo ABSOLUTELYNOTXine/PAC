@@ -10,7 +10,7 @@ import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
-/** Registers per-subject sensory listeners and routes local player communication. */
+/** Routes local player communication and records individually observed crafting demonstrations. */
 public final class PACSpeechEvents {
     private static final double CRAFT_DEMONSTRATION_RANGE = 8.0D;
 
