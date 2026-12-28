@@ -60,7 +60,7 @@ class PACLanguageTurnTest {
     @Test
     void malformedStructuredOutputNeverLeaksRawJsonIntoSpeech() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                "{\"reply\":\"unfinished\\\\q\",\"action\":}");
+                "{\"reply\":\"unfinished\\q\",\"action\":}");
 
         assertEquals("[SILENCE]", turn.reply());
         assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
