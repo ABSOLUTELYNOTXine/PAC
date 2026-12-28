@@ -46,38 +46,48 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
     return examples
 
 
-def encode_examples(examples: list[tuple[str, str]]) -> list[list[int]]:
-    sequences: list[list[int]] = []
+def encode_examples(examples: list[tuple[str, str]]) -> list[tuple[list[int], int]]:
+    """Return token sequences and the first input position that predicts a reply byte."""
+    sequences: list[tuple[list[int], int]] = []
     for prompt, completion in examples:
-        encoded = [BOS_TOKEN]
-        encoded.extend(PACByteTokenizer.encode(prompt))
-        encoded.extend(PACByteTokenizer.encode(completion))
-        encoded.append(EOS_TOKEN)
-        sequences.append(encoded)
+        tokens = [BOS_TOKEN]
+        tokens.extend(PACByteTokenizer.encode(prompt))
+        reply_start = len(tokens)
+        tokens.extend(PACByteTokenizer.encode(completion))
+        tokens.append(EOS_TOKEN)
+        sequences.append((tokens, reply_start - 1))
     return sequences
 
 
 class LanguageWindowDataset(Dataset[tuple[Tensor, Tensor]]):
-    def __init__(self, sequences: list[list[int]], sequence_length: int) -> None:
+    def __init__(
+        self, sequences: list[tuple[list[int], int]], sequence_length: int
+    ) -> None:
         if sequence_length < 32:
             raise ValueError("sequence_length must be >=32")
         self.sequence_length = sequence_length
         stride = max(16, sequence_length // 2)
         windows: list[tuple[list[int], list[int]]] = []
-        for sequence in sequences:
+        for sequence, first_reply_input in sequences:
             if len(sequence) < 2:
                 continue
             for start in range(0, max(1, len(sequence) - 1), stride):
                 source = sequence[start:start + sequence_length]
-                target = sequence[start + 1:start + sequence_length + 1]
+                original_targets = sequence[start + 1:start + sequence_length + 1]
+                targets = [
+                    token if start + local_index >= first_reply_input else PAD_TOKEN
+                    for local_index, token in enumerate(original_targets)
+                ]
                 if len(source) < 8:
                     continue
                 missing = sequence_length - len(source)
                 source = source + [PAD_TOKEN] * missing
-                target = target + [PAD_TOKEN] * (sequence_length - len(target))
-                windows.append((source, target))
+                targets = targets + [PAD_TOKEN] * (sequence_length - len(targets))
+                if all(token == PAD_TOKEN for token in targets):
+                    continue
+                windows.append((source, targets))
         if not windows:
-            raise ValueError("PAC language corpus did not produce any usable training windows")
+            raise ValueError("PAC language corpus did not produce any usable reply-training windows")
         self.windows = windows
 
     def __len__(self) -> int:
