@@ -37,7 +37,7 @@ cd native-model
 PYTHONPATH=src python -m pac_rpcm.language_training \
   --dataset datasets/language/seed_dialogues.jsonl \
   --output artifacts/pac_language_checkpoint.pt \
-  --epochs 8 --batch-size 8 --sequence-length 256
+  --epochs 8 --batch-size 8 --sequence-length 1024
 PYTHONPATH=src python -m pac_rpcm.export_language_onnx \
   --checkpoint artifacts/pac_language_checkpoint.pt \
   --output artifacts/pac_language_step.onnx \
