@@ -375,20 +375,36 @@ public final class PACSpeechNetwork {
         boolean groundedInPriorReport = speaker.mind().hasExperienceConceptPrefix(
                 Experience.Kind.REFLECTION, "social_report_about:" + memoryName);
         double hostility = speaker.mind().socialHostilityToward(reportedPlayer.getUUID());
-        if ((!groundedInDirectExperience && !groundedInPriorReport) || hostility < 0.25D) {
+        if (!canRetellSocialReport(groundedInDirectExperience, groundedInPriorReport, hostility)) {
             return;
         }
 
         // A direct encounter starts with stronger evidence. Retelling a rumour
         // deliberately lowers its confidence at every additional hop.
-        double reportReliability = groundedInDirectExperience
-                ? 0.85D
-                : Math.max(0.08D, Math.min(0.55D,
-                        speaker.mind().latestSocialReportReliability(memoryName) * 0.65D));
+        double reportReliability = nextSocialReportReliability(
+                groundedInDirectExperience,
+                speaker.mind().latestSocialReportReliability(memoryName)
+        );
         listener.mind().receiveSocialReport(
                 reportedPlayer.getUUID(), memoryName, hostility, reportReliability,
                 speaker.getUUID(), level.getGameTime()
         );
+    }
+
+    static double nextSocialReportReliability(boolean directExperience, double priorReliability) {
+        if (directExperience) return 0.85D;
+        double boundedPrior = Double.isFinite(priorReliability)
+                ? Math.max(0.0D, Math.min(1.0D, priorReliability)) : 0.0D;
+        return Math.max(0.08D, Math.min(0.55D, boundedPrior * 0.65D));
+    }
+
+    static boolean canRetellSocialReport(
+            boolean directExperience, boolean priorReport, double hostility) {
+        if ((!directExperience && !priorReport) || !Double.isFinite(hostility)) return false;
+        // Second-hand reports are weaker, but can still travel a limited number
+        // of hops. Their reported hostility and confidence both decay each time.
+        double minimumHostility = directExperience ? 0.25D : 0.01D;
+        return hostility >= minimumHostility;
     }
 
     private static String rootMessage(Throwable throwable) {
