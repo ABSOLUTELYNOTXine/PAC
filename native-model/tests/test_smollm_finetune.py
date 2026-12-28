@@ -76,6 +76,41 @@ class PACSmolFineTuneTests(unittest.TestCase):
         train_actions = {json.loads(target)["action"] for _, target in train}
         self.assertEqual(train_actions, set(action_counts))
 
+    def test_validation_split_keeps_proactive_initiative_examples_in_holdout(self):
+        examples = []
+        for index in range(40):
+            examples.append((
+                f"[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nMESSAGE=Where is the river {index}?\\nTASK=reply-json",
+                json.dumps({
+                    "reply": f"It is east of camp, near marker {index}.",
+                    "action": "NONE",
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                }),
+            ))
+        for index in range(20):
+            examples.append((
+                f"[PAC_DIALOGUE_V1]\\nSUBJECT=Flint\\nMESSAGE=Speak to Ash only when you have something useful to discuss.\\nRECENT_CONVERSATION=We checked path {index}.\\nTASK=reply-json",
+                json.dumps({
+                    "reply": f"I found a safer path near marker {index}.",
+                    "action": "NONE",
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                }),
+            ))
+
+        train, validation = split_examples(examples, 0.15, 73)
+        initiative_validation = [
+            prompt for prompt, _ in validation
+            if "MESSAGE=Speak to " in prompt
+        ]
+        initiative_train = [
+            prompt for prompt, _ in train
+            if "MESSAGE=Speak to " in prompt
+        ]
+        self.assertGreaterEqual(len(initiative_validation), 1)
+        self.assertGreaterEqual(len(initiative_train), 1)
+
     def test_validation_split_keeps_singleton_classes_in_training(self):
         examples = [
             ("none-0", '{"reply":"A.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
