@@ -192,22 +192,26 @@ jobs:
             https://www.apache.org/licenses/LICENSE-2.0.txt \
             --output "$MODEL_DIR/LICENSE-APACHE-2.0.txt"
           python - <<'PY'
+          import hashlib
           from pathlib import Path
           root = Path("artifacts/smollm2-135m-instruct-int4-cpu")
-          entries = sorted(
-              path.relative_to(root).as_posix()
-              for path in root.rglob("*")
+          files = sorted(
+              path for path in root.rglob("*")
               if path.is_file() and path.name != "pac-model-manifest.txt"
           )
-          if not entries:
+          if not files:
               raise SystemExit("The exported SmolLM2 model directory is empty.")
+          entries = [
+              f"{hashlib.sha256(path.read_bytes()).hexdigest()} {path.relative_to(root).as_posix()}"
+              for path in files
+          ]
           (root / "pac-model-manifest.txt").write_text(
-              "# Relative file paths embedded in the PAC Forge JAR\n"
-              + "\n".join(entries) + "\n",
+              "# SHA-256 followed by relative file path for every embedded model file\\n"
+              + "\\n".join(entries) + "\\n",
               encoding="utf-8",
           )
-          total = sum((root / name).stat().st_size for name in entries)
-          print(f"SmolLM2 files: {len(entries)}; embedded bytes: {total}")
+          total = sum(path.stat().st_size for path in files)
+          print(f"SmolLM2 files: {len(files)}; embedded bytes: {total}")
           if total > 250 * 1024 * 1024:
               raise SystemExit("Compact SmolLM2 package exceeded the 250 MiB budget.")
           PY
