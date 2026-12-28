@@ -3,7 +3,6 @@ package com.absolutelynotxine.pac.minecraft;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,7 +47,7 @@ class PACNativeLanguageModelTest {
         logits[PACNativeLanguageModel.EOS_TOKEN] = 9.0F;
 
         for (int index = 0; index < 100; index++) {
-            int selected = PACNativeLanguageModel.sampleToken(logits, new HashMap<>());
+            int selected = PACNativeLanguageModel.sampleToken(logits, new byte[0], 0);
             assertNotEquals(PACNativeLanguageModel.PAD_TOKEN, selected);
             assertNotEquals(PACNativeLanguageModel.BOS_TOKEN, selected);
         }
