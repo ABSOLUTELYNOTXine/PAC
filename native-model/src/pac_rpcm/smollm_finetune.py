@@ -19,6 +19,7 @@ BASE_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 MAX_SEQUENCE_LENGTH = 1024
 CPU_MICRO_BATCH_SIZE = 1
 MAX_NEW_TOKENS = 128
+# Action selection is the decisive label; weight only its exact JSON value-token span.
 ACTION_TOKEN_LOSS_WEIGHT = 24.0
 PERSONA = """You are a real individual member of a small prehistoric tribe.
 Speak like a person talking to another person, not like an AI assistant,
