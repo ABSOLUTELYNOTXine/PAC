@@ -293,11 +293,11 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(contextual["examples"], 1)
         self.assertEqual(contextual["valid_schema_rate"], 1.0)
         self.assertEqual(contextual["nonempty_reply_rate"], 1.0)
-        self.assertTrue(model.last_generation_kwargs["do_sample"])
-        self.assertEqual(model.last_generation_kwargs["temperature"], 0.74)
-        self.assertEqual(model.last_generation_kwargs["top_p"], 0.90)
-        self.assertEqual(model.last_generation_kwargs["top_k"], 32)
-        self.assertEqual(model.last_generation_kwargs["repetition_penalty"], 1.08)
+        self.assertFalse(model.last_generation_kwargs["do_sample"])
+        self.assertNotIn("temperature", model.last_generation_kwargs)
+        self.assertNotIn("top_p", model.last_generation_kwargs)
+        self.assertNotIn("top_k", model.last_generation_kwargs)
+        self.assertNotIn("repetition_penalty", model.last_generation_kwargs)
 
     def test_validation_split_is_stable_disjoint_and_action_stratified(self):
         action_counts = {
