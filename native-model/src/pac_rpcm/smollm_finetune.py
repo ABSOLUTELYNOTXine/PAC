@@ -1009,8 +1009,8 @@ def train(
         "action_class_loss_weights": class_loss_weights,
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
-            "equal total contribution per action class and dialogue group; reply-first "
-            "generation conditions the bounded action on the stated decision, while exact "
+            "equal total contribution per action class and dialogue group; action-first "
+            "generation emits the immediate behavior decision before the reply, while exact "
             "action-value tokens receive an 8x token loss weight"
         ),
         "action_token_loss_weight": action_token_loss_weight,

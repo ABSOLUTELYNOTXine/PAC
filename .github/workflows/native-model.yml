@@ -55,7 +55,7 @@ permissions:
 jobs:
   brain-tests-and-training:
     runs-on: ubuntu-22.04
-    # The previous full CPU fine-tune took about 4h40; run the balanced preflight before the full training stages.
+    # Run the full-corpus SmolLM2 fine-tune and validate held-out quality after training.
     # GitHub-hosted runner ceiling is six hours.
     timeout-minutes: 330
     steps:
@@ -77,43 +77,6 @@ jobs:
       - name: Run PACBrain, PAC Lab and PAC language tests
         working-directory: native-model
         run: PYTHONPATH=src python -m unittest discover -s tests -v
-      - name: Run stratified SmolLM2 preflight before full CPU training
-        working-directory: native-model
-        run: |
-          PYTHONPATH=src python -m pac_rpcm.smollm_finetune \
-            --dataset datasets/language/seed_dialogues.jsonl \
-            --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
-            --output artifacts/smollm2-135m-preflight \
-            --epochs 2 --max-training-examples 128 --max-sequence-length 1024 \
-            --gradient-accumulation 8 --learning-rate 0.00004
-      - name: Stop before full training if preflight shows action or silence collapse
-        working-directory: native-model
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          report_path = Path("artifacts/smollm2-135m-preflight/pac-finetune-report.json")
-          metrics = json.loads(report_path.read_text(encoding="utf-8"))["held_out_generation"]
-          actions = metrics["action_classification"]["per_action"]
-          initiative = metrics["interaction_quality"].get("initiative", {})
-          checks = {
-              "preflight_schema_rate": metrics["valid_schema_rate"] >= 0.70,
-              "preflight_action_accuracy": metrics["action_classification"]["accuracy"] >= 0.30,
-              "preflight_action_macro_f1": metrics["action_classification"]["macro_f1"] >= 0.20,
-              "preflight_follow_signal": actions["FOLLOW_SPEAKER"]["recall"] > 0.0,
-              "preflight_stop_signal": actions["STOP"]["recall"] > 0.0,
-              "preflight_collect_signal": actions["COLLECT_VISIBLE_ITEM"]["recall"] > 0.0,
-              "preflight_initiative_silence_recall": initiative.get("silence_recall", 0.0) > 0.0,
-              "preflight_initiative_silence_precision": initiative.get("silence_precision", 0.0) > 0.0,
-              "preflight_initiative_none_action_rate": initiative.get("none_action_rate", 0.0) >= 0.80,
-          }
-          print(json.dumps({"checks": checks, "metrics": metrics}, indent=2, ensure_ascii=False))
-          failed = [name for name, passed in checks.items() if not passed]
-          if failed:
-              raise SystemExit("PAC preflight detected action collapse; the multi-hour training stage was skipped: " + ", ".join(failed))
-          PY
-          rm -rf artifacts/smollm2-135m-preflight
       - name: Download previous PACBrain checkpoint when requested
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_id != '' }}
         uses: actions/download-artifact@v4
