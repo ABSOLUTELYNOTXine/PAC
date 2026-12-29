@@ -54,7 +54,7 @@ class PACLanguageRuntimeTest {
         assertTrue(contract.startsWith("TASK=reply-json"));
         assertTrue(contract.contains("For peer-to-peer initiative, the action field must always be NONE."));
         assertTrue(contract.contains("Use exactly [SILENCE] only when there is no useful grounded information"));
-        assertTrue(contract.contains("personal memory, recent conversation, current activity or current perception"));
+        assertTrue(contract.contains("personal memory, recent conversation, current activity, or current perception"));
         assertTrue(contract.contains("one plain JSON string"));
         assertTrue(contract.contains("grounded warning about a named person"));
         assertTrue(contract.contains("Do not add Markdown"));
