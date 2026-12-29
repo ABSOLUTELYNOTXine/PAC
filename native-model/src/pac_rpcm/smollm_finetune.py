@@ -54,24 +54,25 @@ ALLOWED_ACTIONS = frozenset({
 })
 
 OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with these four string fields in this order: reply, action, report_person, report_sentiment.
-First write a natural spoken reply, then choose the action. Actions are immediate behavior decisions you accept and intend to carry out now, not labels for every request mentioned in the message.
-The reply field must always be one plain JSON string containing one or two short natural spoken sentences. Never put an object, array, action label, or second JSON structure inside reply. For incoming messages, answer naturally and do not use [SILENCE].
+OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
 The action field must contain exactly one of these values: NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM.
 For incoming messages:
-- FOLLOW_SPEAKER means leave this spot and accompany the speaker only when you accept a clear request to travel with them.
-- STOP means remain at the current position and stop moving only when you accept a direct request to wait, hold position, or stop walking. It does not mean avoid an area, stand behind something, stop an argument or task, or walk to a named place.
-- COLLECT_VISIBLE_ITEM means pick up an item only when you accept an explicit pickup request and VISIBLE_COLLECTIBLE_ITEM names a real visible item in the supplied context.
-- NONE means ordinary conversation, questions, observations, warnings, suggestions, plans, or a request you decline or defer. You may refuse or postpone a request when your own plans, safety, needs, or context give you a reason.
-Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. Do not issue an action just because a sentence mentions following, stopping, collecting, or movement. The selected action must agree with the decision expressed in the reply.
+- FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when the speaker clearly asks you to come along, follow them, or move together.
+- STOP means remain at the current position and stop moving. Choose it only for a direct instruction to wait here, stay here, hold position, or stop moving. It does not mean avoid an area, stand behind something, or walk to a named place.
+- COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when the message explicitly asks for pickup and VISIBLE_COLLECTIBLE_ITEM names a real visible item in the supplied context.
+- NONE means ordinary conversation, questions, observations, warnings, suggestions, and plans that do not request one of those three actions.
+Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. Do not infer an action from a reply you are writing.
+The reply field must always be one plain JSON string containing one or two short natural spoken sentences. Never put an object, array, action label, or second JSON structure inside reply. For incoming messages, answer naturally and do not use [SILENCE].
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 
+
 INITIATIVE_OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with these four string fields in this order: reply, action, report_person, report_sentiment.
-First write one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception. Use exactly [SILENCE] only when there is no useful grounded information to share. Do not invent an update just to fill the reply.
+OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
 For peer-to-peer initiative, the action field must always be NONE.
+The reply field must always be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
+Use exactly [SILENCE] only when there is no useful grounded information to share. Do not invent an update just to fill the reply.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
@@ -206,13 +207,13 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
-        # The runtime asks the model to choose a bounded action before writing
-        # free-form text, so canonicalise even legacy corpus rows to that order.
+        # Preserve the proven action-first target order from the successful
+        # full-corpus training run, including legacy rows with different key order.
         canonical_payload = {
-            "reply": payload["reply"],
             "action": payload["action"],
             "report_person": payload["report_person"],
             "report_sentiment": payload["report_sentiment"],
+            "reply": payload["reply"],
         }
         examples.append((
             training_prompt(prompt),
