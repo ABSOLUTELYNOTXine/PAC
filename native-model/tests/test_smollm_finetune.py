@@ -888,7 +888,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
         )
         corpus_actions = {
-            _message_from_prompt(prompt): json.loads(target)["action"]
+            _message_from_prompt(prompt).split("\\nGROUNDING_RULES=", 1)[0]: json.loads(target)["action"]
             for prompt, target in examples
         }
         self.assertEqual(corpus_actions["Can we take a break?"], "STOP")
