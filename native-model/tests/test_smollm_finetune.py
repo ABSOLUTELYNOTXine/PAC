@@ -13,7 +13,8 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss, action_value_token_mask, validate_action_token_coverage,
+    select_stratified_training_subset, weighted_causal_lm_batch_loss,
+    action_value_token_mask, validate_action_token_coverage,
     _has_recent_conversation_context, _message_from_prompt,
     GROUNDING_RULES, training_prompt,
 )
@@ -136,10 +137,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
         self.assertEqual(len(examples), 40)
         canonical = examples[0][1]
-        self.assertLess(canonical.index('"action"'), canonical.index('"reply"'))
+        self.assertLess(canonical.index('"reply"'), canonical.index('"action"'))
         self.assertEqual(
             list(json.loads(canonical)),
-            ["action", "report_person", "report_sentiment", "reply"],
+            ["reply", "action", "report_person", "report_sentiment"],
         )
 
     def test_dataset_rejects_invalid_or_mislabelled_dialogue(self):
@@ -551,8 +552,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
         torch.testing.assert_close(per_example[0], expected)
         torch.testing.assert_close(weighted_loss, expected)
 
-    def test_training_prioritizes_action_tokens_with_a_twentyfourfold_weight(self):
-        self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 24.0)
+    def test_training_prioritizes_action_tokens_with_an_eightfold_weight(self):
+        self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 8.0)
 
     def test_action_token_loss_weight_rejects_invalid_values(self):
         logits = torch.zeros(1, 3, 5)
@@ -624,6 +625,52 @@ class PACSmolFineTuneTests(unittest.TestCase):
             weights["NONE:initiative_speech"],
         )
 
+    def test_stratified_preflight_subset_preserves_each_action_and_dialogue_mode(self):
+        examples = []
+
+        def add(action, mode, index, silence=False):
+            if mode.startswith("initiative"):
+                prompt = (
+                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    "MEMORY=Useful detail " + str(index) + ".\\n"
+                    "MESSAGE=Speak to Flint only when you have something useful to discuss.\\n"
+                    "TASK=reply-json"
+                )
+                reply = "[SILENCE]" if silence else "The path is clear near marker " + str(index) + "."
+            elif mode == "contextual":
+                prompt = (
+                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    "RECENT_CONVERSATION=Flint: Check marker " + str(index) + ". | Ash: I will.\\n"
+                    "MESSAGE=Did you check marker " + str(index) + "?\\nTASK=reply-json"
+                )
+                reply = "I checked marker " + str(index) + "."
+            else:
+                prompt = "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nMESSAGE=Message about marker " + str(index) + ".\\nTASK=reply-json"
+                reply = "I saw marker " + str(index) + "."
+            examples.append((prompt, json.dumps({
+                "reply": reply, "action": action,
+                "report_person": "", "report_sentiment": "neutral",
+            })))
+
+        for index in range(20):
+            add("NONE", "incoming", index)
+            add("NONE", "contextual", index)
+            add("NONE", "initiative_speech", index)
+            add("NONE", "initiative_silence", index, silence=True)
+            for action in ("FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"):
+                add(action, "incoming", index)
+                add(action, "contextual", index)
+
+        selected = select_stratified_training_subset(examples, 100, 73)
+        self.assertEqual(len(selected), 100)
+        self.assertEqual(selected, select_stratified_training_subset(examples, 100, 73))
+        counts = {}
+        for prompt, target in selected:
+            group = dialogue_training_group_key(prompt, target)
+            counts[group] = counts.get(group, 0) + 1
+        self.assertEqual(len(counts), 10)
+        self.assertEqual(set(counts.values()), {10})
+
     def test_action_loss_weights_reject_empty_or_invalid_targets(self):
         with self.assertRaisesRegex(ValueError, "empty"):
             action_class_loss_weights([])
@@ -678,6 +725,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIn("VISIBLE_COLLECTIBLE_ITEM=none", prompt)
         self.assertIn("report_person", prompt)
         self.assertIn("one plain JSON string", prompt)
+        self.assertIn(
+            "four string fields in this order: reply, action, report_person, report_sentiment",
+            prompt,
+        )
+        self.assertIn("Actions are immediate behavior decisions you accept", prompt)
+        self.assertIn("request you decline or defer", prompt)
+        self.assertIn("selected action must agree with the decision expressed in the reply", prompt)
         self.assertNotIn('{"action":', prompt)
         self.assertNotIn('"reply":"one or two short natural spoken sentences', prompt)
         self.assertEqual(prompt.count("TASK=reply-json"), 1)
@@ -833,6 +887,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
             set(action_counts),
             {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
         )
+        corpus_actions = {
+            _message_from_prompt(prompt): json.loads(target)["action"]
+            for prompt, target in examples
+        }
+        self.assertEqual(corpus_actions["Can we take a break?"], "STOP")
+        self.assertEqual(corpus_actions["Can we stop for a while?"], "STOP")
+        self.assertEqual(corpus_actions["Come scout with us."], "NONE")
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",
@@ -869,6 +930,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "stop", "wait", "hold", "pause", "stay", "stand", "keep still",
             "don't move", "do not move", "no more walking", "don't follow",
             "do not follow", "don't go anywhere", "keep this spot",
+            "take a break", "stop for a while",
         )
         current_position_markers = (
             "here", "where you are", "stay put", "hold position",
@@ -963,7 +1025,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         ]
         self.assertGreaterEqual(len(multi_turn_context_examples), 96)
         for _, target in examples:
-            self.assertLess(target.index('"action"'), target.index('"reply"'))
+            self.assertLess(target.index('"reply"'), target.index('"action"'))
         contextual_actions = {
             action: sum(json.loads(target)["action"] == action for _, target in contextual_examples)
             for action in ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
