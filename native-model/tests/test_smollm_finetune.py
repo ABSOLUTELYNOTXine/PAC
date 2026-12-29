@@ -137,10 +137,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
         self.assertEqual(len(examples), 40)
         canonical = examples[0][1]
-        self.assertLess(canonical.index('"reply"'), canonical.index('"action"'))
+        self.assertLess(canonical.index('"action"'), canonical.index('"reply"'))
         self.assertEqual(
             list(json.loads(canonical)),
-            ["reply", "action", "report_person", "report_sentiment"],
+            ["action", "report_person", "report_sentiment", "reply"],
         )
 
     def test_dataset_rejects_invalid_or_mislabelled_dialogue(self):
@@ -728,7 +728,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIn("report_person", prompt)
         self.assertIn("one plain JSON string", prompt)
         self.assertIn(
-            "four string fields in this order: reply, action, report_person, report_sentiment",
+            "four string fields in this order: action, report_person, report_sentiment, reply",
             prompt,
         )
         self.assertIn("Actions are immediate behavior decisions you accept", prompt)
@@ -1027,7 +1027,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         ]
         self.assertGreaterEqual(len(multi_turn_context_examples), 96)
         for _, target in examples:
-            self.assertLess(target.index('"reply"'), target.index('"action"'))
+            self.assertLess(target.index('"action"'), target.index('"reply"'))
         contextual_actions = {
             action: sum(json.loads(target)["action"] == action for _, target in contextual_examples)
             for action in ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
