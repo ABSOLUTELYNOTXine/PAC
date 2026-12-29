@@ -208,6 +208,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
             sample["expected_silence"] == "true"
             for sample in metrics["samples"]
         ))
+        self.assertFalse(model.last_generation_kwargs["do_sample"])
+        self.assertNotIn("temperature", model.last_generation_kwargs)
+        self.assertNotIn("top_p", model.last_generation_kwargs)
 
     def test_incoming_context_is_a_separate_training_group(self):
         target = json.dumps({
@@ -548,8 +551,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
         torch.testing.assert_close(per_example[0], expected)
         torch.testing.assert_close(weighted_loss, expected)
 
-    def test_training_prioritizes_action_tokens_with_an_eightfold_weight(self):
-        self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 8.0)
+    def test_training_prioritizes_action_tokens_with_a_twentyfourfold_weight(self):
+        self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 24.0)
 
     def test_action_token_loss_weight_rejects_invalid_values(self):
         logits = torch.zeros(1, 3, 5)
@@ -968,8 +971,20 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(all(count >= 24 for count in contextual_actions.values()))
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
-                self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
-                self.assertNotIn("VISIBLE_COLLECTIBLE_ITEM=none", prompt)
+                visible_item_values = [
+                    line.partition("=")[2].strip()
+                    for line in prompt.splitlines()
+                    if line.startswith("VISIBLE_COLLECTIBLE_ITEM=")
+                ]
+                self.assertEqual(
+                    len(visible_item_values), 1,
+                    "Each pickup example must have exactly one visible-item field.",
+                )
+                self.assertTrue(
+                    visible_item_values[0]
+                    and visible_item_values[0].casefold() != "none",
+                    "A pickup target must be named in the actual visible-item field.",
+                )
 
 
 if __name__ == "__main__":
