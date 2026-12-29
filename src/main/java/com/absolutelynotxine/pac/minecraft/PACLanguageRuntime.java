@@ -61,12 +61,13 @@ public final class PACLanguageRuntime {
             TASK=reply-json
             OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
             The action field must contain exactly one of these values: NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM.
+            Actions are immediate behavior decisions you accept and intend to carry out now, not labels for every request mentioned in the message.
             For incoming messages:
             - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when the speaker clearly asks you to come along, follow them, or move together.
             - STOP means remain at the current position and stop moving. Choose it only for a direct instruction to wait here, stay here, hold position, or stop moving. It does not mean avoid an area, stand behind something, or walk to a named place.
             - COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when the message explicitly asks for pickup and VISIBLE_COLLECTIBLE_ITEM names a real visible item in the supplied context.
-            - NONE means ordinary conversation, questions, observations, warnings, suggestions, and plans that do not request one of those three actions.
-            Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. Do not infer an action from a reply you are writing.
+            - NONE means ordinary conversation, questions, observations, warnings, suggestions, plans, or a request you decline or defer. You may refuse or postpone a request when your own plans, safety, needs, or context give you a reason.
+            Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. The selected action must agree with the decision expressed in the reply. Do not infer an action from a reply you are writing.
             The reply field must always be one plain JSON string containing one or two short natural spoken sentences. Never put an object, array, action label, or second JSON structure inside reply. For incoming messages, answer naturally and do not use [SILENCE].
             Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
             Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
