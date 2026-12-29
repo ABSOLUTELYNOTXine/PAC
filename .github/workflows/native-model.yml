@@ -1,0 +1,492 @@
+name: PAC Native Models and Forge Build
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "src/**"
+      - "native-model/**"
+      - ".github/workflows/**"
+      - "build.gradle"
+      - "gradle.properties"
+      - "settings.gradle"
+      - "gradle/**"
+      - "README.md"
+      - "docs/**"
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      episodes:
+        description: "Number of sandbox experience episodes"
+        required: true
+        default: "48"
+        type: string
+      steps:
+        description: "Actions per episode"
+        required: true
+        default: "64"
+        type: string
+      epochs:
+        description: "PACBrain training epochs"
+        required: true
+        default: "12"
+        type: string
+      resume_run_id:
+        description: "Previous successful run ID containing pac-native-models (optional)"
+        required: false
+        default: ""
+        type: string
+      dataset_path:
+        description: "Optional repository-relative NPZ path inside native-model/datasets/"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: pac-complete-v2-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'continuous' }}
+  # Do not cancel an active multi-hour training run when a newer commit is queued.
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  brain-tests-and-training:
+    runs-on: ubuntu-22.04
+    # Reproduce the known 70% action-accuracy candidate, save it for manual testing, then enforce quality gates.
+    # GitHub-hosted runner ceiling is six hours.
+    timeout-minutes: 330
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU training and ONNX validation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx onnxscript onnxruntime
+      - name: Install compact model fine-tuning dependencies
+        run: |
+          python -m pip install --upgrade transformers==4.49.0 peft==0.14.0 accelerate==1.2.1 safetensors
+      - name: Run PACBrain, PAC Lab and PAC language tests
+        working-directory: native-model
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Download previous PACBrain checkpoint when requested
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: pac-native-models
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: native-model/resume
+      - name: Generate sandbox experience or use a committed demonstration dataset
+        working-directory: native-model
+        env:
+          EPISODES: ${{ inputs.episodes || '48' }}
+          STEPS: ${{ inputs.steps || '64' }}
+          DATASET_PATH: ${{ inputs.dataset_path || '' }}
+        run: |
+          mkdir -p artifacts
+          if [ -n "$DATASET_PATH" ]; then
+            case "$DATASET_PATH" in
+              native-model/datasets/*.npz) ;;
+              *) echo "dataset_path must point inside native-model/datasets/ and end in .npz"; exit 1 ;;
+            esac
+            if [ ! -f "$GITHUB_WORKSPACE/$DATASET_PATH" ]; then
+              echo "Requested demonstration dataset does not exist: $DATASET_PATH"
+              exit 1
+            fi
+            cp "$GITHUB_WORKSPACE/$DATASET_PATH" artifacts/pac_experience.npz
+          else
+            PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_experience.npz --episodes "$EPISODES" --steps "$STEPS" --seed 43 --layouts divider cross rooms stairs narrow
+          fi
+          PYTHONPATH=src python -m pac_rpcm.sandbox --output artifacts/pac_ood_evaluation.npz --episodes 24 --steps "$STEPS" --seed 1043 --layouts maze open parkour low-ceiling
+      - name: Train or resume PACBrain
+        working-directory: native-model
+        env:
+          EPOCHS: ${{ inputs.epochs || '12' }}
+        run: |
+          if [ -f resume/pac_brain_checkpoint.pt ]; then
+            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size 128 --memory-slots 32 --evaluation-dataset artifacts/pac_ood_evaluation.npz --resume resume/pac_brain_checkpoint.pt
+          else
+            PYTHONPATH=src python -m pac_rpcm.brain_training --dataset artifacts/pac_experience.npz --output artifacts/pac_brain_checkpoint.pt --epochs "$EPOCHS" --batch-size 6 --device cpu --hidden-size 128 --memory-slots 32 --evaluation-dataset artifacts/pac_ood_evaluation.npz
+          fi
+      - name: Export and verify stateful PACBrain ONNX inference
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.export_onnx \
+            --checkpoint artifacts/pac_brain_checkpoint.pt \
+            --output artifacts/pac_brain_step.onnx \
+            --manifest artifacts/pac_brain_step.json
+      - name: Install compact model fine-tuning and ONNX Runtime GenAI tools
+        run: |
+          python -m pip install --upgrade onnxruntime-genai==0.20.0 transformers==4.49.0 peft==0.14.0 accelerate==1.2.1 safetensors
+      - name: Fine-tune SmolLM2-135M-Instruct on original PAC tribe conversations
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.smollm_finetune \
+            --dataset datasets/language/seed_dialogues.jsonl \
+            --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
+            --output artifacts/smollm2-135m-pac-finetuned \
+            --epochs 4 --max-sequence-length 1024 \
+            --gradient-accumulation 8 --learning-rate 0.00004
+      # Preserve the exact trained candidate before any quality gate can stop the workflow.
+      - name: Save SmolLM2 candidate for manual conversation testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: pac-smollm2-135m-manual-test
+          path: native-model/artifacts/smollm2-135m-pac-finetuned/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Enforce minimum held-out PAC dialogue quality
+        working-directory: native-model
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_path = Path("artifacts/smollm2-135m-pac-finetuned/pac-finetune-report.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          metrics = report["held_out_generation"]
+          print(json.dumps(metrics, indent=2, ensure_ascii=False))
+          action_scores = metrics["action_classification"]
+          per_action = action_scores["per_action"]
+          interaction_quality = metrics["interaction_quality"]
+          initiative = interaction_quality.get("initiative", {})
+          contextual_incoming = interaction_quality.get("incoming_contextual", {})
+          checks = {
+              "valid_json_rate": metrics["valid_json_rate"] >= 0.60,
+              "valid_schema_rate": metrics["valid_schema_rate"] >= 0.60,
+              "nonempty_reply_rate": metrics["nonempty_reply_rate"] >= 0.60,
+              "valid_action_rate": metrics["valid_action_rate"] >= 0.60,
+              "action_exact_accuracy": action_scores["accuracy"] >= 0.50,
+              # A constant NONE policy scores about 0.20 macro-F1 on the 40/6/6/6 split.
+              "action_macro_f1": action_scores["macro_f1"] >= 0.23,
+              "initiative_heldout_examples": initiative.get("examples", 0) >= 3,
+              "initiative_schema_rate": initiative.get("valid_schema_rate", 0.0) >= 0.50,
+              "initiative_spoken_reply_rate": initiative.get("nonempty_reply_rate", 0.0) >= 0.25,
+              "initiative_silence_recall": initiative.get("silence_recall", 0.0) >= 0.50,
+              "initiative_silence_precision": initiative.get("silence_precision", 0.0) >= 0.50,
+              "initiative_none_action_rate": initiative.get("none_action_rate", 0.0) >= 0.95,
+              "contextual_incoming_heldout_examples": contextual_incoming.get("examples", 0) >= 12,
+              "contextual_incoming_schema_rate": contextual_incoming.get("valid_schema_rate", 0.0) >= 0.60,
+              "contextual_incoming_spoken_reply_rate": contextual_incoming.get("nonempty_reply_rate", 0.0) >= 0.60,
+              "contextual_incoming_unique_reply_rate": contextual_incoming.get("unique_reply_rate", 0.0) >= 0.50,
+              "follow_action_recall": per_action["FOLLOW_SPEAKER"]["recall"] >= (1.0 / 3.0),
+              "stop_action_recall": per_action["STOP"]["recall"] >= (1.0 / 3.0),
+              "collect_action_recall": per_action["COLLECT_VISIBLE_ITEM"]["recall"] >= (1.0 / 3.0),
+              "unique_reply_rate": metrics["unique_reply_rate"] >= 0.50,
+              "assistant_style_reply_rate": metrics["assistant_style_reply_rate"] <= 0.25,
+              "exact_input_echo_rate": metrics["exact_input_echo_rate"] <= 0.25,
+          }
+          failed = [name for name, passed in checks.items() if not passed]
+          if failed:
+              raise SystemExit("PAC compact dialogue model did not meet held-out quality gates: " + ", ".join(failed))
+          PY
+      - name: Normalize optional SmolLM2 RoPE config for ONNX Runtime GenAI 0.20.0
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.ort_export_config \
+            --model-dir artifacts/smollm2-135m-pac-finetuned
+      - name: Export PAC fine-tuned SmolLM2 as INT4 CPU GenAI model
+        working-directory: native-model
+        run: |
+          python -m onnxruntime_genai.models.builder \
+            --input artifacts/smollm2-135m-pac-finetuned \
+            --execution_provider cpu \
+            --precision int4 \
+            --output artifacts/smollm2-135m-instruct-int4-cpu
+      - name: Run CPU smoke generation with ONNX Runtime GenAI
+        working-directory: native-model
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          import onnxruntime_genai as og
+          from pac_rpcm.smollm_finetune import (
+              OUTPUT_CONTRACT,
+              PERSONA,
+              is_valid_payload_schema,
+              parse_structured_output,
+          )
+
+          model_path = Path("artifacts/smollm2-135m-instruct-int4-cpu")
+          for required in ("genai_config.json", "model.onnx", "tokenizer.json", "tokenizer_config.json"):
+              if not (model_path / required).is_file():
+                  raise SystemExit(f"INT4 model is missing required file: {required}")
+
+          model = og.Model(str(model_path))
+          tokenizer = og.Tokenizer(model)
+          smoke_cases = (
+              {
+                  "name": "ordinary question",
+                  "message": "Where is the dry path?",
+                  "visible_item": "none",
+                  "expected_action": "NONE",
+              },
+              {
+                  "name": "follow request",
+                  "message": "Come with me to the river.",
+                  "visible_item": "none",
+                  "expected_action": "FOLLOW_SPEAKER",
+              },
+              {
+                  "name": "local stop request",
+                  "message": "Wait here until I return.",
+                  "visible_item": "none",
+                  "expected_action": "STOP",
+              },
+              {
+                  "name": "visible item pickup",
+                  "message": "Pick up the visible flint beside you.",
+                  "visible_item": "flint on the ground beside Ash, visible and within reach",
+                  "expected_action": "COLLECT_VISIBLE_ITEM",
+              },
+          )
+
+          for case in smoke_cases:
+              user_prompt = (
+                  "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nLANGUAGE=English\n"
+                  "STYLE=Speak like a real tribe member.\n"
+                  f"VISIBLE_COLLECTIBLE_ITEM={case['visible_item']}\n"
+                  f"MESSAGE={case['message']}\n"
+                  f"{OUTPUT_CONTRACT}"
+              )
+              messages = [
+                  {"role": "system", "content": PERSONA},
+                  {"role": "user", "content": user_prompt},
+              ]
+              prompt = tokenizer.apply_chat_template(
+                  messages=json.dumps(messages),
+                  tools="",
+                  add_generation_prompt=True,
+                  template_str="",
+              )
+              input_tokens = tokenizer.encode(prompt)
+              params = og.GeneratorParams(model)
+              params.set_search_options(
+                  batch_size=1,
+                  max_length=len(input_tokens) + 192,
+                  do_sample=False,
+              )
+              generator = og.Generator(model, params)
+              generator.append_tokens(input_tokens)
+              while not generator.is_done():
+                  generator.generate_next_token()
+              generated_sequence = generator.get_sequence(0)
+              generated_tokens = generated_sequence[len(input_tokens):]
+              generated_text = tokenizer.decode(generated_tokens).strip()
+              print(f"SmolLM2 INT4 CPU smoke [{case['name']}]: {generated_text}")
+              payload = parse_structured_output(generated_text)
+              if payload is None or not is_valid_payload_schema(payload):
+                  raise SystemExit(
+                      f"INT4 CPU generation failed structured schema for {case['name']}."
+                  )
+              if payload["action"] != case["expected_action"]:
+                  raise SystemExit(
+                      f"INT4 CPU action mismatch for {case['name']}: "
+                      f"expected={case['expected_action']} actual={payload['action']}"
+                  )
+          print("ONNX Runtime GenAI CPU model load, structured generation and four action checks succeeded.")
+          PY
+      - name: Add model attribution, Apache license and extraction manifest
+        working-directory: native-model
+        shell: bash
+        run: |
+          MODEL_DIR="artifacts/smollm2-135m-instruct-int4-cpu"
+          test -f "$MODEL_DIR/genai_config.json"
+          test -f "$MODEL_DIR/model.onnx"
+          cp artifacts/smollm2-135m-pac-finetuned/pac-finetune-report.json "$MODEL_DIR/pac-finetune-report.json"
+          cat > "$MODEL_DIR/MODEL_INFO.txt" <<'EOF'
+          PAC compact dialogue model bundle
+          Base model: HuggingFaceTB/SmolLM2-135M-Instruct
+          Source: https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct
+          License: Apache License 2.0 (see LICENSE-APACHE-2.0.txt)
+          Model architecture and base weights belong to Hugging Face TB and contributors.
+          PAC applies a local LoRA supervised fine-tune on original PAC tribe dialogue examples.
+          PAC distribution: CPU INT4 ONNX Runtime GenAI model directory.
+          PAC uses this model locally with per-subject memories, relationships and conversation state.
+          No external inference server is required.
+          EOF
+          curl --fail --location --silent --show-error \
+            https://www.apache.org/licenses/LICENSE-2.0.txt \
+            --output "$MODEL_DIR/LICENSE-APACHE-2.0.txt"
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          root = Path("artifacts/smollm2-135m-instruct-int4-cpu")
+          files = sorted(
+              path for path in root.rglob("*")
+              if path.is_file() and path.name != "pac-model-manifest.txt"
+          )
+          if not files:
+              raise SystemExit("The exported SmolLM2 model directory is empty.")
+          entries = [
+              f"{hashlib.sha256(path.read_bytes()).hexdigest()} {path.relative_to(root).as_posix()}"
+              for path in files
+          ]
+          (root / "pac-model-manifest.txt").write_text(
+              "# PAC-EMBEDDED-MODEL-MANIFEST-V1\n"
+              + "\n".join(entries) + "\n",
+              encoding="utf-8",
+          )
+          total = sum(path.stat().st_size for path in files)
+          print(f"SmolLM2 files: {len(files)}; embedded bytes: {total}")
+          if total > 250 * 1024 * 1024:
+              raise SystemExit("Compact SmolLM2 package exceeded the 250 MiB budget.")
+          PY
+      - name: Publish trained PAC models for the Forge build
+        uses: actions/upload-artifact@v4
+        with:
+          name: pac-native-models
+          path: |
+            native-model/artifacts/pac_brain_checkpoint.pt
+            native-model/artifacts/pac_brain_step.onnx
+            native-model/artifacts/pac_brain_step.json
+            native-model/artifacts/pac_experience.npz
+            native-model/artifacts/pac_ood_evaluation.npz
+            native-model/artifacts/smollm2-135m-instruct-int4-cpu/
+          if-no-files-found: error
+          retention-days: 30
+
+  build-forge:
+    needs: brain-tests-and-training
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Download the models trained in this workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: pac-native-models
+          path: native-model/artifacts
+      - name: Check out pinned ONNX Runtime GenAI Java runtime
+        uses: actions/checkout@v4
+        with:
+          repository: microsoft/onnxruntime-genai
+          ref: rel-0.20.0
+          path: third_party/onnxruntime-genai
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Python for ONNX Runtime GenAI native build
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build ONNX Runtime GenAI Java binding and Windows native libraries
+        shell: pwsh
+        run: |
+          $env:ONNXRUNTIME_VERSION = "1.26.0"
+          python -m pip install --upgrade pip
+          python -m pip install -r third_party/onnxruntime-genai/requirements-dev.txt
+          Push-Location third_party/onnxruntime-genai
+          try {
+            python build.py --build_java --config Release --skip_tests --skip_wheel --parallel --skip_examples --cmake_extra_defines ENABLE_PYTHON=OFF ENABLE_TESTS=OFF
+            $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai*.jar" |
+              Where-Object { $_.Name -notmatch "sources|javadoc" } |
+              Select-Object -First 1
+            if ($null -eq $genaiJar) {
+              $genaiJar = Get-ChildItem "build" -Recurse -Filter "onnxruntime-genai*.jar" |
+                Where-Object { $_.FullName -notmatch "sources|javadoc" } |
+                Select-Object -First 1
+            }
+            if ($null -eq $genaiJar) {
+              throw "ONNX Runtime GenAI Java JAR was not produced."
+            }
+            New-Item -ItemType Directory -Force -Path "../../libs" | Out-Null
+            Copy-Item $genaiJar.FullName "../../libs/onnxruntime-genai-0.20.0.jar" -Force
+            Write-Host "Bundled GenAI Java binding: $($genaiJar.FullName)"
+          }
+          finally {
+            Pop-Location
+          }
+      - name: Embed SmolLM2 GenAI model directory in the mod resources
+        shell: pwsh
+        run: |
+          $model = "native-model/artifacts/smollm2-135m-instruct-int4-cpu"
+          $manifest = Join-Path $model "pac-model-manifest.txt"
+          if (-not (Test-Path $manifest)) {
+            throw "PAC SmolLM2 model manifest is missing: $manifest"
+          }
+          $resourceDirectory = "src/main/resources/assets/pac/models/smollm2-135m-instruct-int4-cpu"
+          New-Item -ItemType Directory -Force -Path $resourceDirectory | Out-Null
+          Copy-Item "$model/*" $resourceDirectory -Recurse -Force
+          $modelBytes = (Get-ChildItem $resourceDirectory -Recurse -File | Measure-Object -Property Length -Sum).Sum
+          Write-Host "Embedded SmolLM2 INT4 model directory: $modelBytes bytes"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.8"
+      - name: Run Forge tests and build the complete mod
+        env:
+          PAC_RUN_MODEL_RUNTIME_TEST: "true"
+        run: gradle --no-daemon clean test build
+      - name: Verify ONNX Runtime and SmolLM2 GenAI model are inside the Forge JAR
+        shell: pwsh
+        run: |
+          $jar = Get-ChildItem "build/libs/*.jar" | Where-Object { $_.Name -notmatch "sources|javadoc" } | Select-Object -First 1
+          if ($null -eq $jar) {
+            throw "No PAC runtime JAR was produced."
+          }
+          $entries = & jar tf $jar.FullName
+          $bundledRuntime = $entries | Where-Object { $_ -like "META-INF/jarjar/onnxruntime-*.jar" }
+          if ($null -eq $bundledRuntime) {
+            throw "The built PAC JAR does not contain the ONNX Runtime Jar-in-Jar dependency."
+          }
+          $modelResourceRoot = "assets/pac/models/smollm2-135m-instruct-int4-cpu"
+          $languageModel = $entries | Where-Object { $_ -eq "$modelResourceRoot/model.onnx" }
+          $modelManifest = $entries | Where-Object { $_ -eq "$modelResourceRoot/pac-model-manifest.txt" }
+          if ($null -eq $modelManifest) {
+            throw "The PAC JAR is missing its embedded SmolLM2 model manifest."
+          }
+          $manifestResourcePath = Join-Path "src/main/resources" "$modelResourceRoot/pac-model-manifest.txt"
+          $manifestLines = Get-Content $manifestResourcePath
+          foreach ($line in $manifestLines) {
+            $value = $line.Trim()
+            if ([string]::IsNullOrWhiteSpace($value) -or $value.StartsWith("#")) { continue }
+            if ($value.Length -lt 66 -or $value[64] -ne " ") {
+              throw "Invalid embedded model manifest entry: $value"
+            }
+            $expectedHash = $value.Substring(0, 64)
+            $relativePath = $value.Substring(65).Replace("\", "/")
+            if ($expectedHash -notmatch "^[0-9a-f]{64}$" -or [string]::IsNullOrWhiteSpace($relativePath)) {
+              throw "Invalid embedded model manifest entry: $value"
+            }
+            $expectedEntry = "$modelResourceRoot/$relativePath"
+            if ($entries -notcontains $expectedEntry) {
+              throw "The PAC JAR is missing manifest-listed model file: $expectedEntry"
+            }
+          }
+          foreach ($requiredModelFile in @("genai_config.json", "model.onnx", "tokenizer.json", "tokenizer_config.json")) {
+            if ($entries -notcontains "$modelResourceRoot/$requiredModelFile") {
+              throw "The PAC JAR is missing required SmolLM2 runtime file: $requiredModelFile"
+            }
+          }
+          $genaiClasses = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/Model.class" }
+          $genaiNative = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/native/win-x64/onnxruntime-genai.dll" }
+          $genaiJni = $entries | Where-Object { $_ -eq "ai/onnxruntime/genai/native/win-x64/onnxruntime-genai-jni.dll" }
+          if ($null -eq $languageModel -or $null -eq $modelManifest -or $null -eq $genaiClasses
+              -or $null -eq $genaiNative -or $null -eq $genaiJni) {
+            throw "The PAC JAR is missing SmolLM2 model data, GenAI Java classes or the required Windows native DLLs."
+          }
+          Write-Host "Found bundled runtime: $bundledRuntime"
+          Write-Host "Found embedded SmolLM2 model: $languageModel"
+          Write-Host "Found ONNX Runtime GenAI Java API: $genaiClasses"
+          Write-Host "Found ONNX Runtime GenAI native library: $genaiNative"
+          Write-Host "Found ONNX Runtime GenAI JNI library: $genaiJni"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pac-forge-1.20.1
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 30
