@@ -19,11 +19,7 @@ BASE_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 MAX_SEQUENCE_LENGTH = 1024
 CPU_MICRO_BATCH_SIZE = 1
 MAX_NEW_TOKENS = 128
-GENERATION_TEMPERATURE = 0.74
-GENERATION_TOP_P = 0.90
-GENERATION_TOP_K = 32
-GENERATION_REPETITION_PENALTY = 1.08
-ACTION_TOKEN_LOSS_WEIGHT = 8.0
+ACTION_TOKEN_LOSS_WEIGHT = 24.0
 PERSONA = """You are a real individual member of a small prehistoric tribe.
 Speak like a person talking to another person, not like an AI assistant,
 customer-support agent, narrator or lecturer. Use ordinary spoken English,
@@ -573,11 +569,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 input_ids=input_tensor,
                 attention_mask=attention,
                 max_new_tokens=MAX_NEW_TOKENS,
-                do_sample=True,
-                temperature=GENERATION_TEMPERATURE,
-                top_p=GENERATION_TOP_P,
-                top_k=GENERATION_TOP_K,
-                repetition_penalty=GENERATION_REPETITION_PENALTY,
+                do_sample=False,
                 use_cache=True,
                 pad_token_id=tokenizer.pad_token_id,
                 eos_token_id=tokenizer.eos_token_id,
@@ -963,7 +955,7 @@ def train(
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
             "equal total contribution per action class and dialogue group; action-label "
-            "tokens receive an 8x token loss weight so the bounded decision is not drowned "
+            "tokens receive a 24x token loss weight so the bounded decision is not drowned "
             "out by the longer natural-language reply"
         ),
         "action_token_loss_weight": action_token_loss_weight,
