@@ -20,6 +20,7 @@ import java.util.UUID;
 public final class PACConversationStateData {
     private static final int SCHEMA_VERSION = 3;
     private static final int MAX_TURNS = 8;
+    static final int LANGUAGE_CONTEXT_MAX_CHARS = 520;
     private static final int MAX_TRACKED_MESSAGE_IDS = 64;
     private static final int MAX_SPEAKER_CHARS = 48;
     private static final int MAX_TEXT_CHARS = 320;
@@ -74,6 +75,10 @@ public final class PACConversationStateData {
         return promptContextExcluding(null);
     }
 
+    public synchronized String promptContext(int maxCharacters) {
+        return promptContextExcluding(null, maxCharacters);
+    }
+
     /** Excludes the current incoming message because it is supplied separately in the prompt. */
     public synchronized String promptContextExcluding(UUID excludedMessageId) {
         StringBuilder result = new StringBuilder();
@@ -84,6 +89,38 @@ public final class PACConversationStateData {
         }
         String context = result.toString().strip();
         return context.isEmpty() ? "No recent dialogue history is remembered." : context;
+    }
+
+    /**
+     * Keeps the newest complete turns that fit the language-model context budget,
+     * while rendering those turns in their original chronological order.
+     */
+    public synchronized String promptContextExcluding(UUID excludedMessageId, int maxCharacters) {
+        if (maxCharacters <= 0) {
+            return "No recent dialogue history is remembered.";
+        }
+        java.util.ArrayList<Turn> newestFirst = new java.util.ArrayList<>();
+        int usedCharacters = 0;
+        var iterator = turns.descendingIterator();
+        while (iterator.hasNext()) {
+            Turn turn = iterator.next();
+            if (excludedMessageId != null && excludedMessageId.equals(turn.messageId())) continue;
+            int entryLength = turn.speaker().length() + 2 + turn.text().length();
+            int separatorLength = newestFirst.isEmpty() ? 0 : 1;
+            if (usedCharacters + separatorLength + entryLength > maxCharacters) break;
+            newestFirst.add(turn);
+            usedCharacters += separatorLength + entryLength;
+        }
+        if (newestFirst.isEmpty()) {
+            return "No recent dialogue history is remembered.";
+        }
+        StringBuilder result = new StringBuilder(usedCharacters);
+        for (int index = newestFirst.size() - 1; index >= 0; index--) {
+            if (result.length() > 0) result.append('\n');
+            Turn turn = newestFirst.get(index);
+            result.append(turn.speaker()).append(": ").append(turn.text());
+        }
+        return result.toString();
     }
 
     public synchronized void save(CompoundTag parent) {

@@ -71,4 +71,26 @@ class PACSpeechNetworkTest {
     void pendingMessageLifetimeIsBoundedToOneMinute() {
         assertEquals(1200L, PACSpeechNetwork.MAX_PENDING_MESSAGE_AGE_TICKS);
     }
+
+    @Test
+    void recipeDemonstrationRequiresAVisibleLiveSubjectAndSupportedOutput() {
+        assertTrue(PACSpeechEvents.shouldLearnCraftingRecipe(
+                true, true, true, true, false
+        ));
+        assertFalse(PACSpeechEvents.shouldLearnCraftingRecipe(
+                false, true, true, true, false
+        ));
+        assertFalse(PACSpeechEvents.shouldLearnCraftingRecipe(
+                true, false, true, true, false
+        ));
+        assertFalse(PACSpeechEvents.shouldLearnCraftingRecipe(
+                true, true, false, true, false
+        ));
+        assertFalse(PACSpeechEvents.shouldLearnCraftingRecipe(
+                true, true, true, false, false
+        ));
+        assertFalse(PACSpeechEvents.shouldLearnCraftingRecipe(
+                true, true, true, true, true
+        ));
+    }
 }

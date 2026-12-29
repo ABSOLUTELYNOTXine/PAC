@@ -9,8 +9,8 @@ class PACSurfaceMemoryKeyTest {
     void identicalCoordinatesInDifferentDimensionsRemainSeparate() {
         long position = 12_345_678L;
 
-        String overworld = PACSubjectEntity.surfaceMemoryKey("minecraft:overworld", position);
-        String nether = PACSubjectEntity.surfaceMemoryKey("minecraft:the_nether", position);
+        String overworld = PACSurfaceMemoryKey.create("minecraft:overworld", position);
+        String nether = PACSurfaceMemoryKey.create("minecraft:the_nether", position);
 
         assertNotEquals(overworld, nether);
     }
@@ -20,32 +20,32 @@ class PACSurfaceMemoryKeyTest {
         long position = -7_654_321L;
 
         assertEquals(
-                PACSubjectEntity.surfaceMemoryKey("minecraft:the_end", position),
-                PACSubjectEntity.surfaceMemoryKey("minecraft:the_end", position)
+                PACSurfaceMemoryKey.create("minecraft:the_end", position),
+                PACSurfaceMemoryKey.create("minecraft:the_end", position)
         );
     }
 
     @Test
     void legacySurfaceEntriesUseTheDimensionWhereTheSubjectLoads() {
         assertEquals("minecraft:the_nether",
-                PACSubjectEntity.resolveSavedSurfaceDimension(null, "minecraft:the_nether"));
+                PACSurfaceMemoryKey.resolveSavedDimension(null, "minecraft:the_nether"));
         assertEquals("minecraft:the_nether",
-                PACSubjectEntity.resolveSavedSurfaceDimension("", "minecraft:the_nether"));
+                PACSurfaceMemoryKey.resolveSavedDimension("", "minecraft:the_nether"));
         assertEquals("minecraft:the_end",
-                PACSubjectEntity.resolveSavedSurfaceDimension("minecraft:the_end", "minecraft:the_nether"));
+                PACSurfaceMemoryKey.resolveSavedDimension("minecraft:the_end", "minecraft:the_nether"));
     }
 
     @Test
     void savedSurfaceDimensionRequiresAValidCurrentDimensionForMigration() {
         assertThrows(IllegalArgumentException.class,
-                () -> PACSubjectEntity.resolveSavedSurfaceDimension(null, " "));
+                () -> PACSurfaceMemoryKey.resolveSavedDimension(null, " "));
     }
 
     @Test
     void surfaceMemoryKeyRejectsMissingDimensionIdentity() {
         assertThrows(IllegalArgumentException.class,
-                () -> PACSubjectEntity.surfaceMemoryKey(null, 1L));
+                () -> PACSurfaceMemoryKey.create(null, 1L));
         assertThrows(IllegalArgumentException.class,
-                () -> PACSubjectEntity.surfaceMemoryKey(" ", 1L));
+                () -> PACSurfaceMemoryKey.create(" ", 1L));
     }
 }

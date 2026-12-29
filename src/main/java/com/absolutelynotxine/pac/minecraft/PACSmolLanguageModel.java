@@ -57,8 +57,8 @@ public final class PACSmolLanguageModel {
     private static final int MAX_TOTAL_TOKENS = 4096;
     private static final double TEMPERATURE = 0.74D;
     private static final double TOP_P = 0.90D;
-    private static final double REPETITION_PENALTY = 1.08D;
     private static final int TOP_K = 32;
+    private static final double REPETITION_PENALTY = 1.08D;
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(runnable -> {
@@ -179,6 +179,7 @@ public final class PACSmolLanguageModel {
 
             try (GeneratorParams parameters = new GeneratorParams(currentModel)) {
                 parameters.setSearchOption("max_length", (double) (inputTokens.length + outputBudget));
+                // Match the sampling policy used by fine-tuning and held-out evaluation.
                 parameters.setSearchOption("temperature", TEMPERATURE);
                 parameters.setSearchOption("top_p", TOP_P);
                 parameters.setSearchOption("top_k", (double) TOP_K);

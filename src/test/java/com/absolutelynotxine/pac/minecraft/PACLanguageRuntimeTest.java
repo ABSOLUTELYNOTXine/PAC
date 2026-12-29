@@ -51,11 +51,40 @@ class PACLanguageRuntimeTest {
     void proactiveDialogueHasAnExplicitTrainingAlignedOutputContract() {
         String contract = PACLanguageRuntime.initiativeOutputContract();
 
-        assertTrue(contract.contains("\"reply\":\"one or two short natural spoken sentences, or [SILENCE]\""));
-        assertTrue(contract.contains("\"action\":\"NONE\""));
-        assertTrue(contract.contains("only when you have no useful information grounded in personal memory or current perception"));
+        assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("For peer-to-peer initiative, the action field must always be NONE."));
+        assertTrue(contract.contains("Use exactly [SILENCE] only when there is no useful grounded information"));
+        assertTrue(contract.contains("personal memory, recent conversation, current activity, or current perception"));
+        assertTrue(contract.contains("one plain JSON string"));
         assertTrue(contract.contains("grounded warning about a named person"));
         assertTrue(contract.contains("Do not add Markdown"));
+        assertFalse(contract.contains("\"reply\":\"one or two short natural spoken sentences"));
+    }
+
+    @Test
+    void incomingDialogueContractMatchesActionFirstTrainingAndRejectsSilence() {
+        String contract = PACLanguageRuntime.turnOutputContract();
+
+        assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("FOLLOW_SPEAKER means leave this spot and accompany the speaker"));
+        assertTrue(contract.contains("STOP means remain at the current position and stop moving"));
+        assertTrue(contract.contains("COLLECT_VISIBLE_ITEM means pick up an item"));
+        assertTrue(contract.contains("For incoming messages, answer naturally and do not use [SILENCE]."));
+        assertTrue(contract.contains("Never put an object, array, action label, or second JSON structure inside reply."));
+        assertTrue(contract.contains("Use NONE when the request is ambiguous"));
+        assertFalse(contract.contains("\"reply\":\"one or two short natural spoken sentences"));
+        assertTrue(contract.contains("grounded warning about a named person"));
+    }
+
+    @Test
+    void groundingRulesDoNotTreatPlansOrTheCampSettingAsProofOfNearbyObjects() {
+        String rules = PACLanguageRuntime.groundingRules();
+
+        assertTrue(rules.contains("PLAN describes intentions, not proof"));
+        assertTrue(rules.contains("VISIBLE_COLLECTIBLE_ITEM=none means no pickup target"));
+        assertTrue(rules.contains("A player's or peer's statement is a report"));
+        assertTrue(rules.contains("Never invent a campfire"));
+        assertTrue(rules.contains("ask where it is"));
     }
 
     @Test
@@ -65,6 +94,62 @@ class PACLanguageRuntimeTest {
                         + "\"report_person\":\"\",\"report_sentiment\":\"neutral\"}");
         assertEquals("I can come with you.", turn.reply());
         assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+    }
+
+    @Test
+    void placeholderRepliesAreSuppressedWithoutDroppingTheirAction() {
+        for (String placeholder : new String[]{"undefined", "null", "n/a", "TBD", "placeholder"}) {
+            PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                    "{\"action\":\"STOP\",\"report_person\":\"\","
+                            + "\"report_sentiment\":\"neutral\",\"reply\":\""
+                            + placeholder + "\"}");
+
+            assertFalse(turn.shouldSpeak(), placeholder);
+            assertTrue(turn.hasAction(), placeholder);
+            assertEquals(PACLanguageRuntime.ActionIntent.STOP, turn.action(), placeholder);
+        }
+    }
+
+    @Test
+    void truncatedStructuredOutputKeepsTheActionGeneratedBeforeTheReply() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"action\":\"FOLLOW_SPEAKER\",\"report_person\":\"\","
+                        + "\"report_sentiment\":\"neutral\",\"reply\":\"I'm coming.\"");
+
+        assertEquals("I'm coming.", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+    }
+
+    @Test
+    void truncatedOutputWithoutACompleteReplyStillKeepsItsBoundedAction() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"action\":\"STOP\",\"report_person\":\"\","
+                        + "\"report_sentiment\":\"neutral\",\"reply\":\"");
+
+        assertEquals("[SILENCE]", turn.reply());
+        assertEquals(PACLanguageRuntime.ActionIntent.STOP, turn.action());
+    }
+
+    @Test
+    void outputContractDescribesTheActionBeforeFreeFormReplyWithoutAnExamplePayload() {
+        String prompt = PACLanguageRuntime.initiativeOutputContract();
+
+        assertTrue(prompt.startsWith("TASK=reply-json"));
+        assertTrue(prompt.contains("For peer-to-peer initiative, the action field must always be NONE."));
+        assertTrue(prompt.contains("The reply field must always be one plain JSON string"));
+        assertFalse(prompt.contains("\"reply\":\"one or two short natural spoken sentences"));
+    }
+
+    @Test
+    void silenceSuppressesSpeechWithoutSuppressingTheAction() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"action\":\"STOP\",\"report_person\":\"\","
+                        + "\"report_sentiment\":\"neutral\",\"reply\":\"[SILENCE]\"}"
+        );
+
+        assertFalse(turn.shouldSpeak());
+        assertTrue(turn.hasAction());
+        assertEquals(PACLanguageRuntime.ActionIntent.STOP, turn.action());
     }
 
     @Test

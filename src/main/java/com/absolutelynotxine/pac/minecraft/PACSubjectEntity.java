@@ -16,7 +16,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -24,8 +23,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.inventory.ChestMenu;
-import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.sounds.SoundEvents;
@@ -360,8 +357,17 @@ public final class PACSubjectEntity extends PathfinderMob {
     }
 
     public void applyLanguageIntent(UUID speakerId, PACLanguageRuntime.ActionIntent action) {
+        applyLanguageIntent(speakerId, action, null);
+    }
+
+    public void applyLanguageIntent(
+            UUID speakerId,
+            PACLanguageRuntime.ActionIntent action,
+            UUID visibleItemTargetId
+    ) {
         if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return;
-        behaviorController.applyLanguageIntent(this, serverLevel, speakerId, action);
+        behaviorController.applyLanguageIntent(
+                this, serverLevel, speakerId, action, visibleItemTargetId);
     }
 
     /**
@@ -540,9 +546,14 @@ public final class PACSubjectEntity extends PathfinderMob {
         return inventory.countMaterial(materialSlot);
     }
 
+    public PACBehaviorController.VisibleCollectibleItem nearestVisibleCollectible() {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return null;
+        return behaviorController.nearestVisibleCollectible(this, serverLevel);
+    }
+
     public String describeNearestVisibleCollectible() {
-        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return "none";
-        return behaviorController.describeNearestVisibleCollectible(this, serverLevel);
+        PACBehaviorController.VisibleCollectibleItem item = nearestVisibleCollectible();
+        return item == null ? "none" : item.description();
     }
 
     public String describeInventory() {
@@ -819,12 +830,12 @@ public final class PACSubjectEntity extends PathfinderMob {
         return conversationState;
     }
 
-    public String describeCurrentAction(boolean russian) {
-        return behaviorController.describeCurrentAction(russian);
+    public String describeCurrentAction() {
+        return behaviorController.describeCurrentAction();
     }
 
-    public String describeCurrentDestination(boolean russian) {
-        return behaviorController.describeCurrentDestination(this, russian);
+    public String describeCurrentDestination() {
+        return behaviorController.describeCurrentDestination(this);
     }
 
     UUID visiblePlayerId() {
@@ -836,18 +847,11 @@ public final class PACSubjectEntity extends PathfinderMob {
     }
 
     static String resolveSavedSurfaceDimension(String storedDimension, String currentDimension) {
-        if (currentDimension == null || currentDimension.isBlank()) {
-            throw new IllegalArgumentException("current surface-memory dimension must not be blank");
-        }
-        return storedDimension == null || storedDimension.isBlank()
-                ? currentDimension.strip() : storedDimension.strip();
+        return PACSurfaceMemoryKey.resolveSavedDimension(storedDimension, currentDimension);
     }
 
     static String surfaceMemoryKey(String dimensionId, long position) {
-        if (dimensionId == null || dimensionId.isBlank()) {
-            throw new IllegalArgumentException("surface memory dimension must not be blank");
-        }
-        return dimensionId.strip() + "|" + Long.toUnsignedString(position);
+        return PACSurfaceMemoryKey.create(dimensionId, position);
     }
 
     private record SeenSurface(

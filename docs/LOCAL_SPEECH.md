@@ -1,29 +1,37 @@
 # Local speech and embedded language generation
 
-PAC speech is not a global server announcement.
+PAC speech is local, dimension-scoped and attenuated by distance and solid-block occlusion. It is not a global server announcement.
 
-LocalSpeech.deliver sends a line only to players who satisfy both conditions:
+## Speech delivery
 
-- same server level as the speaker;
-- within 50 blocks and able to see the sky from their current block position.
-
-This is a local text channel rendered in the player's chat HUD, not positional audio. Underground players do not receive it. A later audio implementation can reuse the same recipient filter.
+- PAC-to-player and PAC-to-PAC speech is limited to the same server level.
+- The nominal speech radius is 50 blocks. Distance reduces signal strength, and each solid collision obstruction along the direct sound ray reduces it further.
+- Sky visibility is not required. Underground and indoor players can receive speech when the distance and occlusion estimate is sufficient.
+- Spectators are excluded from speech participation.
+- Directed replies are delivered only to the addressed player in close face-to-face range.
+- Speech is rendered as text in the player's chat HUD, not positional audio. The audibility calculation is a gameplay estimate, not a physical sound simulation.
 
 ## Compact dialogue model
 
-Live in-game dialogue uses SmolLM2-135M-Instruct as a small pretrained base, fine-tuned by PAC with LoRA on original tribe dialogue. The merged PAC-adapted weights are exported to INT4 CPU ONNX Runtime GenAI format. The base model's Apache-2.0 license and attribution are included in the bundle. The earlier PAC byte-GRU remains an experimental from-scratch language research model, not the live production dialogue backend.
+Live in-game dialogue uses SmolLM2-135M-Instruct as a compact pretrained base model. PAC fine-tunes it with LoRA on the original tribe-dialogue corpus and exports the merged weights as an INT4 CPU ONNX Runtime GenAI model. The corpus currently contains 529 authored situations: 337 `NONE`, 64 `FOLLOW_SPEAKER`, 64 `STOP` and 64 `COLLECT_VISIBLE_ITEM`. It includes 96 incoming multi-turn contexts, balanced at 24 per action, plus 48 grounded proactive openers and 36 deliberate `[SILENCE]` examples. The dataset and evaluation gates are still small-scale evidence, not a guarantee of broad language understanding.
 
-The model is embedded in the Forge JAR and runs locally through ONNX Runtime GenAI. The pinned Java API and Windows native libraries are built into the same artifact. There is no localhost language server, hosted API or separate background program. On first use, `/pac language load` extracts the model to `config/pac/smollm2-135m-instruct-int4-cpu`. A complete model directory already present there is respected as a local override.
+The base model is Apache-2.0; its attribution and license are included in the embedded model bundle. The earlier PAC byte-GRU remains a separate from-scratch research experiment, not the live dialogue backend.
 
-The fine-tune targets informal conversational English from a tribe member, not assistant-style lectures or customer-support replies. Its original corpus covers camp plans, scouting, resources, food, weather, ordinary daily life, disagreements, uncertainty, requests, warnings and apologies. The current seed corpus contains 385 situations. It has 263 NONE examples and 40-42 examples per action-bearing class; that is a better training floor, but still an imbalanced small corpus, so robust open-domain understanding and long multi-turn conversation remain unproven. Forty new everyday exchanges add concise, varied peer speech; the corpus now also contains 24 grounded proactive conversation openers and 12 [SILENCE] examples for times when there is nothing useful to add. Incoming replies, proactive speech and proactive silence are kept separate in held-out evaluation. Training also divides the NONE-class loss equally across those three modes so the ordinary incoming corpus cannot swamp initiative behaviour.
+The model is embedded in the Forge JAR and runs inside the Minecraft process through ONNX Runtime GenAI. Its pinned Java API and Windows native libraries are built into the same Forge artifact. There is no localhost language server, hosted API, Python installation or separate background program. On first use, `/pac language load` extracts the model to `config/pac/smollm2-135m-instruct-int4-cpu`. A complete model directory already present there is respected as a local override.
+
+Use:
+- `/pac language status` to inspect whether the embedded model is loaded;
+- `/pac language load` to load or extract the model;
+- `/pac language test` to run a structured generation diagnostic.
+
+Generated in-game dialogue, PAC-authored names, UI labels and item labels are English-only.
 
 ## Individual context and memory
 
-Each prompt is built from that subject's own current activity, personal memories, evidence-based beliefs, active questions, tribal-plan summary, inventory and relationship with the speaker. Each subject stores the last eight dialogue turns and a separate bounded ledger of the last 64 transported message UUIDs in its own entity NBT. Retried or duplicated inbox messages do not create another hearing/social-memory event. An outgoing line enters the personal dialogue history and SPOKE experience only after at least one intended recipient actually receives it. This conversational history is separate for Ash, Flint and every other subject; it is not copied automatically between tribe members. A claim heard from a player remains a report to evaluate, not an automatically trusted fact.
+Each subject's prompt is built from that subject's current activity, personal memories, evidence-based beliefs, active questions, tribal-plan evidence, carried inventory and relationship with the speaker. Each subject stores its own recent dialogue turns and a bounded ledger of transported message UUIDs in entity NBT. Retried or duplicated inbox messages do not create another hearing/social-memory event. An outgoing line enters personal dialogue history and the subject's spoken experience only after at least one intended recipient actually receives it. Ash's conversational history is not automatically copied to Flint or any other subject. A claim heard from a player remains a report to evaluate, not an automatically trusted fact.
 
-The runtime supports:
-- `/pac language status` to inspect the local model;
-- `/pac language load` to load the embedded model;
-- `/pac language test` to check structured generation.
+## Current limitations
 
-Generated in-game dialogue is English-only in this model configuration. Names, UI text and item labels also remain English.
+The embedded model can generate open-domain conversational text, but that is not the same as grounded semantic understanding. Reference resolution, unfamiliar instructions, hallucination resistance and multi-turn coherence still require live Forge evaluation. The bounded action vocabulary is limited to following the actual speaker, stopping, collecting one currently visible dropped item, or taking no action. It does not yet provide unrestricted planning or arbitrary inventory interaction.
+
+The local speech channel is a text-HUD gameplay system with a simple distance-and-occlusion estimate. It is not a voice/audio implementation.

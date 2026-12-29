@@ -465,6 +465,16 @@ public final class PACBehaviorController {
             UUID speakerId,
             PACLanguageRuntime.ActionIntent action
     ) {
+        applyLanguageIntent(subject, level, speakerId, action, null);
+    }
+
+    public void applyLanguageIntent(
+            PACSubjectEntity subject,
+            ServerLevel level,
+            UUID speakerId,
+            PACLanguageRuntime.ActionIntent action,
+            UUID visibleItemTargetId
+    ) {
         if (action == null || action == PACLanguageRuntime.ActionIntent.NONE
                 || subject == null || level == null || speakerId == null) return;
         LivingEntity speaker = resolveLanguageSpeaker(subject, level, speakerId);
@@ -493,7 +503,9 @@ public final class PACBehaviorController {
                 // A language proposal is not permission to cancel another task.
                 // Revalidate visibility and inventory capacity first; if the
                 // target disappeared, leave the current intention untouched.
-                ItemEntity item = currentlyVisibleItem(subject, level);
+                // The model may only act on the exact entity captured in its
+                // sensory prompt. Never substitute a different nearby item.
+                ItemEntity item = currentlyVisibleItem(subject, level, visibleItemTargetId);
                 if (item != null) {
                     interruptCurrentIntent(subject);
                     followingSpeakerId = null;
@@ -725,32 +737,43 @@ public final class PACBehaviorController {
         );
     }
 
-    /** Describes only the nearest item that passes the same visibility and capacity checks as collection. */
-    public String describeNearestVisibleCollectible(PACSubjectEntity subject, ServerLevel level) {
-        if (subject == null || level == null || subject.level() != level) return "none";
+    /** Captures the exact nearest item that is visible and storable at prompt time. */
+    public VisibleCollectibleItem nearestVisibleCollectible(
+            PACSubjectEntity subject, ServerLevel level) {
+        if (subject == null || level == null || subject.level() != level) return null;
         ItemEntity item = currentlyVisibleItem(subject, level);
-        if (item == null) return "none";
+        if (item == null) return null;
         net.minecraft.world.item.ItemStack stack = item.getItem();
         net.minecraft.resources.ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        if (itemId == null || stack.isEmpty()) return "none";
+        if (itemId == null || stack.isEmpty()) return null;
         double distance = Math.sqrt(subject.distanceToSqr(item));
-        return itemId + " x" + stack.getCount()
+        String description = itemId + " x" + stack.getCount()
                 + " (" + String.format(Locale.ROOT, "%.1f blocks away", distance) + ")";
+        return new VisibleCollectibleItem(item.getUUID(), description);
+    }
+
+    /** Describes the same prompt-time item snapshot returned by nearestVisibleCollectible. */
+    public String describeNearestVisibleCollectible(PACSubjectEntity subject, ServerLevel level) {
+        VisibleCollectibleItem item = nearestVisibleCollectible(subject, level);
+        return item == null ? "none" : item.description();
+    }
+
+    private ItemEntity currentlyVisibleItem(
+            PACSubjectEntity subject, ServerLevel level, UUID requiredEntityId) {
+        if (requiredEntityId == null
+                || !(level.getEntity(requiredEntityId) instanceof ItemEntity item)
+                || !isCurrentlyVisibleCollectible(subject, level, item)) {
+            return null;
+        }
+        return item;
     }
 
     private ItemEntity currentlyVisibleItem(PACSubjectEntity subject, ServerLevel level) {
         AABB area = subject.getBoundingBox().inflate(ITEM_PERCEPTION_RANGE);
         ItemEntity nearest = null;
         double nearestDistance = Double.MAX_VALUE;
-        for (ItemEntity candidate : level.getEntitiesOfClass(
-                ItemEntity.class, area,
-                item -> !item.getItem().isEmpty() && subject.canStoreItem(item.getItem()))) {
-            Vec3 point = candidate.getBoundingBox().getCenter();
-            if (subject.distanceToSqr(point) > ITEM_PERCEPTION_RANGE * ITEM_PERCEPTION_RANGE
-                    || !PACPerspective.isInsideVisualRange(subject, point, ITEM_PERCEPTION_RANGE)
-                    || !PACPerspective.hasClearLineOfSight(level, subject, point)) {
-                continue;
-            }
+        for (ItemEntity candidate : level.getEntitiesOfClass(ItemEntity.class, area)) {
+            if (!isCurrentlyVisibleCollectible(subject, level, candidate)) continue;
             double distance = subject.distanceToSqr(candidate);
             if (distance < nearestDistance) {
                 nearest = candidate;
@@ -758,6 +781,27 @@ public final class PACBehaviorController {
             }
         }
         return nearest;
+    }
+
+    private boolean isCurrentlyVisibleCollectible(
+            PACSubjectEntity subject, ServerLevel level, ItemEntity item) {
+        if (subject == null || level == null || item == null || item.isRemoved()
+                || item.level() != level || item.getItem().isEmpty()
+                || !subject.canStoreItem(item.getItem())) {
+            return false;
+        }
+        Vec3 point = item.getBoundingBox().getCenter();
+        return subject.distanceToSqr(point) <= ITEM_PERCEPTION_RANGE * ITEM_PERCEPTION_RANGE
+                && PACPerspective.isInsideVisualRange(subject, point, ITEM_PERCEPTION_RANGE)
+                && PACPerspective.hasClearLineOfSight(level, subject, point);
+    }
+
+    public record VisibleCollectibleItem(UUID entityId, String description) {
+        public VisibleCollectibleItem {
+            if (entityId == null || description == null || description.isBlank()) {
+                throw new IllegalArgumentException("A visible collectible needs an entity ID and description.");
+            }
+        }
     }
 
     private void beginItemCollection(PACSubjectEntity subject, ItemEntity item) {
@@ -905,53 +949,35 @@ public final class PACBehaviorController {
     }
 
     /** Describes only the currently selected intention, not a hidden route plan. */
-    public String describeCurrentAction(boolean russian) {
+    public String describeCurrentAction() {
         return switch (intent) {
-            case NONE -> russian
-                    ? "Сейчас у меня нет активного действия. Я осматриваю то, что находится вокруг."
-                    : "I do not have an active action right now. I am looking around at what is nearby.";
-            case EXPLORE_VISIBLE_SURFACE -> russian
-                    ? "Я исследую участок поверхности, который сейчас вижу."
-                    : "I am exploring a patch of ground that I can currently see.";
-            case APPROACH_VISIBLE_PLAYER -> russian
-                    ? "Я приближаюсь к игроку, которого сейчас вижу."
-                    : "I am approaching a player that I can currently see.";
-            case COLLECT_VISIBLE_ITEM -> russian
-                    ? "Я пытаюсь подобрать предмет, который заметил рядом."
-                    : "I am trying to collect an item that I noticed nearby.";
+            case NONE -> "I do not have an active action right now. I am looking around at what is nearby.";
+            case EXPLORE_VISIBLE_SURFACE -> "I am exploring a patch of ground that I can currently see.";
+            case APPROACH_VISIBLE_PLAYER -> "I am approaching a player that I can currently see.";
+            case COLLECT_VISIBLE_ITEM -> "I am trying to collect an item that I noticed nearby.";
         };
     }
 
     /** Gives a coarse direction from the live visible target, never a remembered remote coordinate. */
-    public String describeCurrentDestination(PACSubjectEntity subject, boolean russian) {
+    public String describeCurrentDestination(PACSubjectEntity subject) {
         return switch (intent) {
-            case EXPLORE_VISIBLE_SURFACE -> {
-                String direction = coarseTargetDirection(subject);
-                yield russian
-                        ? "Я направляюсь к видимому участку " + direction + "."
-                        : "I am heading toward a visible patch " + direction + ".";
-            }
-            case APPROACH_VISIBLE_PLAYER -> russian
-                    ? "Я иду к игроку, которого сейчас вижу."
-                    : "I am moving toward the player I can currently see.";
-            case COLLECT_VISIBLE_ITEM -> russian
-                    ? "Я направляюсь к предмету, который сейчас вижу."
-                    : "I am heading toward an item I can currently see.";
-            case NONE -> russian
-                    ? "Пока я никуда конкретно не направляюсь. Я осматриваюсь и выбираю, что исследовать."
-                    : "I am not heading anywhere specific. I am looking around and deciding what to explore.";
+            case EXPLORE_VISIBLE_SURFACE ->
+                    "I am heading toward a visible patch " + coarseTargetDirection(subject) + ".";
+            case APPROACH_VISIBLE_PLAYER -> "I am moving toward the player I can currently see.";
+            case COLLECT_VISIBLE_ITEM -> "I am heading toward an item I can currently see.";
+            case NONE -> "I am not heading anywhere specific. I am looking around and deciding what to explore.";
         };
     }
 
     private String coarseTargetDirection(PACSubjectEntity subject) {
-        if (destinationPoint == null || subject == null) return "перед собой";
+        if (destinationPoint == null || subject == null) return "ahead";
         double dx = destinationPoint.x - subject.getX();
         double dz = destinationPoint.z - subject.getZ();
         double yawToTarget = Math.toDegrees(Math.atan2(-dx, dz));
         double relativeYaw = net.minecraft.util.Mth.wrapDegrees(yawToTarget - subject.getYHeadRot());
-        if (Math.abs(relativeYaw) < 35.0D) return "впереди";
-        if (relativeYaw > 0.0D) return "правее";
-        return "левее";
+        if (Math.abs(relativeYaw) < 35.0D) return "ahead";
+        if (relativeYaw > 0.0D) return "to the right";
+        return "to the left";
     }
 
     private void updateIdleAttention(PACSubjectEntity subject, ServerPlayer visiblePlayer) {
