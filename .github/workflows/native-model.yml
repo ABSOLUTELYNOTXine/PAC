@@ -55,7 +55,7 @@ permissions:
 jobs:
   brain-tests-and-training:
     runs-on: ubuntu-22.04
-    # Run the full-corpus SmolLM2 fine-tune and validate held-out quality after training.
+    # Reproduce the known 70% action-accuracy candidate, save it for manual testing, then enforce quality gates.
     # GitHub-hosted runner ceiling is six hours.
     timeout-minutes: 330
     steps:
@@ -136,6 +136,14 @@ jobs:
             --output artifacts/smollm2-135m-pac-finetuned \
             --epochs 4 --max-sequence-length 1024 \
             --gradient-accumulation 8 --learning-rate 0.00004
+      # Preserve the exact trained candidate before any quality gate can stop the workflow.
+      - name: Save SmolLM2 candidate for manual conversation testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: pac-smollm2-135m-manual-test
+          path: native-model/artifacts/smollm2-135m-pac-finetuned/
+          if-no-files-found: error
+          retention-days: 30
       - name: Enforce minimum held-out PAC dialogue quality
         working-directory: native-model
         run: |

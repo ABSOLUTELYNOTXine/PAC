@@ -1,0 +1,36 @@
+# Manual SmolLM2 candidate test
+
+The training workflow publishes the merged PAC fine-tuned model as the
+`pac-smollm2-135m-manual-test` artifact immediately after training and before
+the held-out quality gate. A failed gate therefore does not discard the model.
+
+## Download and extract
+
+1. Open the PAC Native Models Training run in GitHub Actions.
+2. Download the artifact named `pac-smollm2-135m-manual-test`.
+3. Extract it into `native-model/artifacts/smollm2-135m-pac-finetuned/`.
+   The model folder must contain `config.json`, tokenizer files and
+   `model.safetensors` (or its sharded equivalents).
+
+## Install and start the chat on Windows
+
+From the repository's `native-model` directory:
+
+```powershell
+py -3.11 -m venv .venv-chat
+.\.venv-chat\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install torch transformers==4.49.0 peft==0.14.0 accelerate==1.2.1 safetensors
+$env:PYTHONPATH = "src"
+python scripts/test_smollm2_chat.py --model-dir artifacts/smollm2-135m-pac-finetuned --device auto
+```
+
+The script uses CUDA when the installed PyTorch build supports it, otherwise CPU.
+Type in English to match the model's training language. Use `/reset` to clear
+the conversation and `/quit` to exit.
+
+Each response displays both the natural-language reply and the selected PAC
+action. This is a direct model conversation harness, not a claim that the model
+has autonomous memory or live Minecraft perception. The test chat retains only
+the last eight user/NPC turns and supplies a fixed, explicitly limited camp
+context.

@@ -23,7 +23,6 @@ GENERATION_TEMPERATURE = 0.74
 GENERATION_TOP_P = 0.90
 GENERATION_TOP_K = 32
 GENERATION_REPETITION_PENALTY = 1.08
-# Action selection is the decisive label; weight only its exact JSON value-token span.
 ACTION_TOKEN_LOSS_WEIGHT = 8.0
 PERSONA = """You are a real individual member of a small prehistoric tribe.
 Speak like a person talking to another person, not like an AI assistant,
@@ -37,16 +36,6 @@ resources, food, water, shelter, scouting, group work and shared experiences.
 Never invent observations. Treat a player's claim as a report, not proof.
 Return only the structured reply requested by the user context."""
 
-GROUNDING_RULES = (
-    "Use explicit evidence only. ACTIVITY describes current behaviour and PLAN describes intentions, "
-    "not proof that a place or object exists. INVENTORY describes carried items. "
-    "VISIBLE_COLLECTIBLE_ITEM=none means no pickup target was confirmed, not that the whole scene was scanned. "
-    "Only claim that a nearby object exists when direct recent perception or a clearly first-person memory "
-    "explicitly confirms it. A player's or peer's statement is a report, not your own observation. "
-    "Do not turn reports into 'I saw' or confirmed facts. If something is unknown, say so or ask where it is. "
-    "Never infer campfires, shelters, workbenches, cooking places or other familiar props from the tribe/camp setting."
-)
-
 
 
 ALLOWED_ACTIONS = frozenset({
@@ -56,13 +45,12 @@ ALLOWED_ACTIONS = frozenset({
 OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
 The action field must contain exactly one of these values: NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM.
-Actions are immediate behavior decisions you accept and intend to carry out now, not labels for every request mentioned in the message.
 For incoming messages:
 - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when the speaker clearly asks you to come along, follow them, or move together.
 - STOP means remain at the current position and stop moving. Choose it only for a direct instruction to wait here, stay here, hold position, or stop moving. It does not mean avoid an area, stand behind something, or walk to a named place.
 - COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when the message explicitly asks for pickup and VISIBLE_COLLECTIBLE_ITEM names a real visible item in the supplied context.
-- NONE means ordinary conversation, questions, observations, warnings, suggestions, plans, or a request you decline or defer. You may refuse or postpone a request when your own plans, safety, needs, or context give you a reason.
-Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. The selected action must agree with the decision expressed in the reply. Do not infer an action from a reply you are writing.
+- NONE means ordinary conversation, questions, observations, warnings, suggestions, and plans that do not request one of those three actions.
+Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. Do not infer an action from a reply you are writing.
 The reply field must always be one plain JSON string containing one or two short natural spoken sentences. Never put an object, array, action label, or second JSON structure inside reply. For incoming messages, answer naturally and do not use [SILENCE].
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
@@ -90,17 +78,6 @@ def training_prompt(prompt: str) -> str:
             )
         else:
             prefix += f"\n{visible_item_line}"
-
-    grounding_line = f"GROUNDING_RULES={GROUNDING_RULES}"
-    if "GROUNDING_RULES=" not in prefix:
-        if "\nTASK=reply-json" in prefix:
-            prefix = prefix.replace(
-                "\nTASK=reply-json",
-                f"\n{grounding_line}\nTASK=reply-json",
-                1,
-            )
-        else:
-            prefix += f"\n{grounding_line}"
 
     message = _message_from_prompt(prefix)
     contract = (
@@ -208,8 +185,8 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
-        # Preserve the proven action-first target order from the successful
-        # full-corpus training run, including legacy rows with different key order.
+        # The runtime asks the model to choose a bounded action before writing
+        # free-form text, so canonicalise even legacy corpus rows to that order.
         canonical_payload = {
             "action": payload["action"],
             "report_person": payload["report_person"],
@@ -359,41 +336,6 @@ def dialogue_training_group_loss_weights(
         for group, count in group_counts.items()
     }
 
-
-
-def select_stratified_training_subset(
-    examples: list[tuple[str, str]], maximum_examples: int, seed: int
-) -> list[tuple[str, str]]:
-    """Choose a deterministic, round-robin subset across action/dialogue groups."""
-    if maximum_examples < 1:
-        raise ValueError("maximum_examples must be positive")
-    if maximum_examples >= len(examples):
-        return list(examples)
-    grouped_indices: dict[str, list[int]] = {}
-    for index, (prompt, completion) in enumerate(examples):
-        group = dialogue_training_group_key(prompt, completion)
-        grouped_indices.setdefault(group, []).append(index)
-    if maximum_examples < len(grouped_indices):
-        raise ValueError("maximum_examples must cover every represented dialogue group")
-    rng = random.Random(seed)
-    for indices in grouped_indices.values():
-        rng.shuffle(indices)
-    selected: set[int] = set()
-    group_names = sorted(grouped_indices)
-    round_index = 0
-    while len(selected) < maximum_examples:
-        added = False
-        for group in group_names:
-            indices = grouped_indices[group]
-            if round_index < len(indices):
-                selected.add(indices[round_index])
-                added = True
-                if len(selected) == maximum_examples:
-                    break
-        if not added:
-            break
-        round_index += 1
-    return [example for index, example in enumerate(examples) if index in selected]
 
 def score_action_predictions(
     expected_actions: list[str], predicted_actions: list[str | None]
@@ -820,21 +762,13 @@ def train(
     max_sequence_length: int = MAX_SEQUENCE_LENGTH,
     gradient_accumulation: int = 8,
     seed: int = 73,
-    max_training_examples: int | None = None,
 ) -> dict[str, object]:
     if epochs < 1 or learning_rate <= 0 or gradient_accumulation < 1:
         raise ValueError("epochs, learning rate and gradient accumulation must be positive")
-    if max_training_examples is not None and max_training_examples < 1:
-        raise ValueError("max_training_examples must be positive when supplied")
     torch.manual_seed(seed)
     random.seed(seed)
     torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
     train_examples, validation_examples = split_examples(load_examples(dataset), 0.15, seed)
-    available_training_examples = len(train_examples)
-    if max_training_examples is not None:
-        train_examples = select_stratified_training_subset(
-            train_examples, max_training_examples, seed
-        )
 
     tokenizer = AutoTokenizer.from_pretrained(base_model, use_fast=True)
     if tokenizer.pad_token_id is None:
@@ -1001,17 +935,15 @@ def train(
         "base_model": base_model,
         "fine_tuning": "LoRA r=8 alpha=16, merged into local model weights",
         "pretrained_base_used": True,
-        "PAC_examples": available_training_examples + len(validation_examples),
-        "available_training_examples": available_training_examples,
+        "PAC_examples": len(train_examples) + len(validation_examples),
         "training_examples": len(train_examples),
-        "training_example_limit": max_training_examples,
         "validation_examples": len(validation_examples),
         "action_class_loss_weights": class_loss_weights,
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
-            "equal total contribution per action class and dialogue group; action-first "
-            "generation emits the immediate behavior decision before the reply, while exact "
-            "action-value tokens receive an 8x token loss weight"
+            "equal total contribution per action class and dialogue group; action-label "
+            "tokens receive an 8x token loss weight so the bounded decision is not drowned "
+            "out by the longer natural-language reply"
         ),
         "action_token_loss_weight": action_token_loss_weight,
         "action_priority_token_count": sum(action_token_span_coverage.values()),
@@ -1042,14 +974,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--max-sequence-length", type=int, default=MAX_SEQUENCE_LENGTH)
     parser.add_argument("--gradient-accumulation", type=int, default=8)
     parser.add_argument("--seed", type=int, default=73)
-    parser.add_argument("--max-training-examples", type=int, default=None,
-                        help="Use a deterministic stratified subset for a short preflight run.")
     args = parser.parse_args(argv)
     report = train(
         args.dataset, args.output, base_model=args.base_model, epochs=args.epochs,
         learning_rate=args.learning_rate, max_sequence_length=args.max_sequence_length,
         gradient_accumulation=args.gradient_accumulation, seed=args.seed,
-        max_training_examples=args.max_training_examples,
     )
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0

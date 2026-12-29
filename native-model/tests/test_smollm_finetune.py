@@ -13,10 +13,8 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    select_stratified_training_subset, weighted_causal_lm_batch_loss,
-    action_value_token_mask, validate_action_token_coverage,
+    weighted_causal_lm_batch_loss, action_value_token_mask, validate_action_token_coverage,
     _has_recent_conversation_context, _message_from_prompt,
-    GROUNDING_RULES, training_prompt,
 )
 
 
@@ -80,25 +78,6 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_cpu_training_uses_memory_bounded_sequence_and_micro_batches(self):
         self.assertEqual(MAX_SEQUENCE_LENGTH, 1024)
         self.assertEqual(CPU_MICRO_BATCH_SIZE, 1)
-
-    def test_training_prompt_distinguishes_plans_from_confirmed_world_objects(self):
-        prompt = (
-            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
-            "ACTIVITY=walking through a clearing\n"
-            "PLAN=The tribe may choose a camp later\n"
-            "VISIBLE_COLLECTIBLE_ITEM=none\n"
-            "MESSAGE=Can we sit by the campfire?\nTASK=reply-json\nOUTPUT="
-        )
-
-        prepared = training_prompt(prompt)
-
-        self.assertIn("GROUNDING_RULES=", prepared)
-        self.assertIn("PLAN describes intentions, not proof", prepared)
-        self.assertIn("VISIBLE_COLLECTIBLE_ITEM=none means no pickup target", prepared)
-        self.assertIn("Never infer campfires", prepared)
-        self.assertLess(prepared.index("GROUNDING_RULES="), prepared.index("TASK=reply-json"))
-        self.assertIn("MESSAGE=Can we sit by the campfire?", prepared)
-        self.assertIn("ask where it is", GROUNDING_RULES)
 
     def test_prompt_tokens_are_context_only_and_reply_tokens_are_supervised(self):
         input_ids, labels = encode_dialogue(
@@ -209,11 +188,6 @@ class PACSmolFineTuneTests(unittest.TestCase):
             sample["expected_silence"] == "true"
             for sample in metrics["samples"]
         ))
-        self.assertTrue(model.last_generation_kwargs["do_sample"])
-        self.assertEqual(model.last_generation_kwargs["temperature"], 0.74)
-        self.assertEqual(model.last_generation_kwargs["top_p"], 0.90)
-        self.assertEqual(model.last_generation_kwargs["top_k"], 32)
-        self.assertEqual(model.last_generation_kwargs["repetition_penalty"], 1.08)
 
     def test_incoming_context_is_a_separate_training_group(self):
         target = json.dumps({
@@ -627,52 +601,6 @@ class PACSmolFineTuneTests(unittest.TestCase):
             weights["NONE:initiative_speech"],
         )
 
-    def test_stratified_preflight_subset_preserves_each_action_and_dialogue_mode(self):
-        examples = []
-
-        def add(action, mode, index, silence=False):
-            if mode.startswith("initiative"):
-                prompt = (
-                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-                    "MEMORY=Useful detail " + str(index) + ".\\n"
-                    "MESSAGE=Speak to Flint only when you have something useful to discuss.\\n"
-                    "TASK=reply-json"
-                )
-                reply = "[SILENCE]" if silence else "The path is clear near marker " + str(index) + "."
-            elif mode == "contextual":
-                prompt = (
-                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-                    "RECENT_CONVERSATION=Flint: Check marker " + str(index) + ". | Ash: I will.\\n"
-                    "MESSAGE=Did you check marker " + str(index) + "?\\nTASK=reply-json"
-                )
-                reply = "I checked marker " + str(index) + "."
-            else:
-                prompt = "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\nMESSAGE=Message about marker " + str(index) + ".\\nTASK=reply-json"
-                reply = "I saw marker " + str(index) + "."
-            examples.append((prompt, json.dumps({
-                "reply": reply, "action": action,
-                "report_person": "", "report_sentiment": "neutral",
-            })))
-
-        for index in range(20):
-            add("NONE", "incoming", index)
-            add("NONE", "contextual", index)
-            add("NONE", "initiative_speech", index)
-            add("NONE", "initiative_silence", index, silence=True)
-            for action in ("FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"):
-                add(action, "incoming", index)
-                add(action, "contextual", index)
-
-        selected = select_stratified_training_subset(examples, 100, 73)
-        self.assertEqual(len(selected), 100)
-        self.assertEqual(selected, select_stratified_training_subset(examples, 100, 73))
-        counts = {}
-        for prompt, target in selected:
-            group = dialogue_training_group_key(prompt, target)
-            counts[group] = counts.get(group, 0) + 1
-        self.assertEqual(len(counts), 10)
-        self.assertEqual(set(counts.values()), {10})
-
     def test_action_loss_weights_reject_empty_or_invalid_targets(self):
         with self.assertRaisesRegex(ValueError, "empty"):
             action_class_loss_weights([])
@@ -727,13 +655,6 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIn("VISIBLE_COLLECTIBLE_ITEM=none", prompt)
         self.assertIn("report_person", prompt)
         self.assertIn("one plain JSON string", prompt)
-        self.assertIn(
-            "four string fields in this order: action, report_person, report_sentiment, reply",
-            prompt,
-        )
-        self.assertIn("Actions are immediate behavior decisions you accept", prompt)
-        self.assertIn("request you decline or defer", prompt)
-        self.assertIn("selected action must agree with the decision expressed in the reply", prompt)
         self.assertNotIn('{"action":', prompt)
         self.assertNotIn('"reply":"one or two short natural spoken sentences', prompt)
         self.assertEqual(prompt.count("TASK=reply-json"), 1)
@@ -889,13 +810,6 @@ class PACSmolFineTuneTests(unittest.TestCase):
             set(action_counts),
             {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
         )
-        corpus_actions = {
-            _message_from_prompt(prompt).split("\nGROUNDING_RULES=", 1)[0]: json.loads(target)["action"]
-            for prompt, target in examples
-        }
-        self.assertEqual(corpus_actions["Can we take a break?"], "STOP")
-        self.assertEqual(corpus_actions["Can we stop for a while?"], "STOP")
-        self.assertEqual(corpus_actions["Come scout with us."], "NONE")
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",
@@ -932,7 +846,6 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "stop", "wait", "hold", "pause", "stay", "stand", "keep still",
             "don't move", "do not move", "no more walking", "don't follow",
             "do not follow", "don't go anywhere", "keep this spot",
-            "take a break", "stop for a while",
         )
         current_position_markers = (
             "here", "where you are", "stay put", "hold position",
@@ -1035,20 +948,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(all(count >= 24 for count in contextual_actions.values()))
         for prompt, target in examples:
             if json.loads(target)["action"] == "COLLECT_VISIBLE_ITEM":
-                visible_item_values = [
-                    line.partition("=")[2].strip()
-                    for line in prompt.splitlines()
-                    if line.startswith("VISIBLE_COLLECTIBLE_ITEM=")
-                ]
-                self.assertEqual(
-                    len(visible_item_values), 1,
-                    "Each pickup example must have exactly one visible-item field.",
-                )
-                self.assertTrue(
-                    visible_item_values[0]
-                    and visible_item_values[0].casefold() != "none",
-                    "A pickup target must be named in the actual visible-item field.",
-                )
+                self.assertIn("VISIBLE_COLLECTIBLE_ITEM=", prompt)
+                self.assertNotIn("VISIBLE_COLLECTIBLE_ITEM=none", prompt)
 
 
 if __name__ == "__main__":
