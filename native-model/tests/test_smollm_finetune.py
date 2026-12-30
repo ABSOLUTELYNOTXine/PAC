@@ -9,7 +9,8 @@ import torch
 
 from pac_rpcm.smollm_finetune import (
     ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
-    encode_dialogue, is_valid_payload_schema, load_examples,
+    EXECUTABLE_ACTIONS, encode_dialogue, is_valid_action_label,
+    is_valid_payload_schema, load_examples, normalize_action_label,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
@@ -129,7 +130,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 "prompt": "[PAC_DIALOGUE_V1]\nMESSAGE=Hi\nOUTPUT=",
                 "completion": json.dumps({
                     "reply": "Hello.",
-                    "action": "TELEPORT",
+                    "action": "TELEPORT NOW",
                     "report_person": "",
                     "report_sentiment": "neutral",
                 }),
@@ -137,6 +138,58 @@ class PACSmolFineTuneTests(unittest.TestCase):
             path.write_text(json.dumps(bad) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_examples(path)
+
+    def test_open_intent_labels_are_valid_but_not_assumed_executable(self):
+        payload = {
+            "reply": "I will make a shelter from the materials we have.",
+            "action": "BUILD_SHELTER",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        }
+        self.assertTrue(is_valid_action_label("BUILD_SHELTER"))
+        self.assertTrue(is_valid_action_label("kill"))
+        self.assertEqual(normalize_action_label("kill"), "KILL")
+        self.assertTrue(is_valid_payload_schema(payload))
+        self.assertNotIn("BUILD_SHELTER", EXECUTABLE_ACTIONS)
+        self.assertFalse(is_valid_action_label("build shelter"))
+        self.assertFalse(is_valid_action_label(""))
+
+    def test_action_scoring_tracks_a_new_label_as_its_own_class(self):
+        scores = score_action_predictions(
+            ["NONE", "BUILD_SHELTER"],
+            ["NONE", "BUILD_SHELTER"],
+        )
+        self.assertEqual(scores["accuracy"], 1.0)
+        self.assertIn("BUILD_SHELTER", scores["per_action"])
+
+    def test_held_out_metrics_separate_new_intent_proposals_from_known_actions(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "MESSAGE=Night is coming and we need somewhere dry.\\nTASK=reply-json"
+        )
+        expected = json.dumps({
+            "reply": "I do not know where we can shelter yet.",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        generated = json.dumps({
+            "reply": "We should build a shelter before it gets dark.",
+            "action": "BUILD_SHELTER",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        metrics = evaluate_generation(
+            FakeEvaluationModel(),
+            FakeEvaluationTokenizer([generated]),
+            [(prompt, expected)],
+            torch.device("cpu"),
+        )
+
+        self.assertEqual(metrics["valid_action_rate"], 1.0)
+        self.assertEqual(metrics["known_action_rate"], 0.0)
+        self.assertEqual(metrics["unmapped_intent_rate"], 1.0)
+        self.assertIn("BUILD_SHELTER", metrics["action_classification"]["per_action"])
 
     def test_held_out_report_separates_initiative_silence_from_spoken_replies(self):
         incoming_prompt = (
@@ -605,7 +658,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             action_class_loss_weights([])
         with self.assertRaisesRegex(ValueError, "unsupported action target"):
-            action_class_loss_weights([("bad", '{"action":"UNKNOWN"}')])
+            action_class_loss_weights([("bad", '{"action":"UNKNOWN LABEL"}')])
 
     def test_action_scoring_measures_semantic_match_not_just_valid_labels(self):
         metrics = score_action_predictions(
@@ -620,8 +673,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_action_scoring_rejects_mismatched_or_invalid_targets(self):
         with self.assertRaisesRegex(ValueError, "counts must match"):
             score_action_predictions(["NONE"], [])
-        with self.assertRaisesRegex(ValueError, "action contract"):
-            score_action_predictions(["UNKNOWN"], [None])
+        with self.assertRaisesRegex(ValueError, "intention labels"):
+            score_action_predictions(["UNKNOWN LABEL"], [None])
 
 
     def test_dataset_prompt_receives_the_same_structured_output_contract(self):
@@ -701,12 +754,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
             prompt for prompt, _ in loaded
             if _message_from_prompt(prompt).startswith("Speak to ")
         )
-        self.assertIn("For peer-to-peer initiative, the action field must always be NONE.", initiative_prompt)
-        self.assertIn("Use exactly [SILENCE] only when there is no useful grounded information", initiative_prompt)
+        self.assertIn("any concise uppercase snake-case intention", initiative_prompt)
+        self.assertIn("known Minecraft actions are not an exhaustive vocabulary", initiative_prompt)
+        self.assertIn("Use exactly [SILENCE] when you deliberately choose not to speak", initiative_prompt)
         self.assertNotIn("For incoming messages, answer naturally", initiative_prompt)
         self.assertEqual(initiative_prompt.count("TASK=reply-json"), 1)
 
-    def test_structured_output_requires_exact_keys_and_allowed_action(self):
+    def test_structured_output_requires_exact_keys_and_valid_intent_label(self):
         valid = parse_structured_output(
             '{"reply":"Come with me.","action":"FOLLOW_SPEAKER",'
             '"report_person":"","report_sentiment":"neutral"}'
@@ -715,7 +769,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(is_valid_payload_schema(valid))
 
         invalid_action = parse_structured_output(
-            '{"reply":"Come with me.","action":"yes",'
+            '{"reply":"Come with me.","action":"bad intent",'
             '"report_person":"","report_sentiment":"neutral"}'
         )
         self.assertIsNotNone(invalid_action)
@@ -791,7 +845,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate dialogue prompt"):
                 load_examples(path)
 
-    def test_committed_corpus_has_unique_dialogues_and_all_supported_actions(self):
+    def test_committed_corpus_has_unique_dialogues_and_current_action_examples(self):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
         self.assertGreaterEqual(len(examples), 529)

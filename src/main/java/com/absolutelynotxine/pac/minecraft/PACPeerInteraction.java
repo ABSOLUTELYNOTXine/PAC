@@ -82,12 +82,22 @@ public final class PACPeerInteraction {
                                 subjectId, rootMessage(failure), failure);
                         return;
                     }
-                    if (turn == null || turn.reply().isBlank()
-                            || turn.reply().equalsIgnoreCase("[SILENCE]")
-                            || subject.isRemoved() || !subject.isAlive()
-                            || peer.isRemoved() || !peer.isAlive()
-                            || subject.level() != level || peer.level() != level
+                    if (turn == null || subject.isRemoved() || !subject.isAlive()
+                            || subject.level() != level) {
+                        return;
+                    }
+                    PACSpeechNetwork.rememberUnmappedIntent(subject, peerId, turn, level);
+                    if (peer.isRemoved() || !peer.isAlive()
+                            || peer.level() != level
                             || !PACSpeechNetwork.hasMutualContact(subject, peer)) {
+                        return;
+                    }
+                    if (turn.hasAction()) {
+                        subject.applyLanguageIntent(
+                                peerId, turn.action(), turn.visibleItemTargetId());
+                    }
+                    if (turn.reply().isBlank()
+                            || turn.reply().equalsIgnoreCase("[SILENCE]")) {
                         return;
                     }
                     SpeechMessage utterance = SpeechMessage.create(
@@ -145,8 +155,8 @@ public final class PACPeerInteraction {
         LAST_GLOBAL_UTTERANCE.put(level, now);
         UUID subjectId = subject.getUUID();
         String playerName = player.getName().getString();
-        PACLanguageRuntime.generateInitiative(subject, playerId, playerName)
-                .whenComplete((generated, failure) -> level.getServer().execute(() -> {
+        PACLanguageRuntime.generateInitiativeTurn(subject, playerId, playerName)
+                .whenComplete((turn, failure) -> level.getServer().execute(() -> {
                     if (failure != null) {
                         subject.markPeerConversationAt(playerId,
                                 retryAfterFailedGeneration(level.getGameTime()));
@@ -155,12 +165,22 @@ public final class PACPeerInteraction {
                                 subjectId, rootMessage(failure), failure);
                         return;
                     }
-                    if (generated == null || generated.isBlank()
-                            || generated.equalsIgnoreCase("[SILENCE]")
-                            || subject.isRemoved() || !subject.isAlive()
-                            || player.isRemoved() || !player.isAlive() || player.isSpectator()
+                    if (turn == null || subject.isRemoved() || !subject.isAlive()
+                            || subject.level() != level) {
+                        return;
+                    }
+                    PACSpeechNetwork.rememberUnmappedIntent(subject, playerId, turn, level);
+                    if (player.isRemoved() || !player.isAlive() || player.isSpectator()
                             || player.level() != level
                             || !PACSpeechNetwork.hasMutualContact(subject, player)) {
+                        return;
+                    }
+                    if (turn.hasAction()) {
+                        subject.applyLanguageIntent(
+                                playerId, turn.action(), turn.visibleItemTargetId());
+                    }
+                    String generated = turn.reply();
+                    if (generated.isBlank() || generated.equalsIgnoreCase("[SILENCE]")) {
                         return;
                     }
                     SpeechMessage utterance = SpeechMessage.create(

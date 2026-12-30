@@ -79,7 +79,7 @@ class PACSmolLanguageModelTest {
                 String prompt = "<|im_start|>system\n"
                         + "You are Ash, a member of a small Minecraft tribe. Speak naturally and briefly. "
                         + "Return exactly one JSON object with keys reply, action, report_person, report_sentiment. "
-                        + "Use only the actions NONE, FOLLOW_SPEAKER, STOP or COLLECT_VISIBLE_ITEM.\n"
+                        + "Use a concise uppercase intention label; known actions are not an exhaustive vocabulary.\n"
                         + "<|im_end|>\n<|im_start|>user\n"
                         + "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\nLANGUAGE=English\n"
                         + "STYLE=Speak like a real tribe member.\n"
@@ -110,8 +110,8 @@ class PACSmolLanguageModelTest {
                             assertTrue(payload.get("reply").isJsonPrimitive()
                                     && payload.get("reply").getAsJsonPrimitive().isString());
                             assertFalse(payload.get("reply").getAsString().isBlank());
-                            assertTrue(Set.of("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
-                                    .contains(payload.get("action").getAsString()));
+                            assertTrue(payload.get("action").getAsString()
+                                    .matches("(?i)[A-Z][A-Z0-9_]{0,47}"));
                             assertTrue(payload.get("report_person").isJsonPrimitive()
                                     && payload.get("report_person").getAsJsonPrimitive().isString());
                             assertTrue(payload.get("report_sentiment").isJsonPrimitive()

@@ -29,8 +29,14 @@ The script uses CUDA when the installed PyTorch build supports it, otherwise CPU
 Type in English to match the model's training language. Use `/reset` to clear
 the conversation and `/quit` to exit.
 
-Each response displays both the natural-language reply and the selected PAC
-action. This is a direct model conversation harness, not a claim that the model
-has autonomous memory or live Minecraft perception. The test chat retains only
-the last eight user/NPC turns and supplies a fixed, explicitly limited camp
-context.
+Each response displays the natural-language reply and the model's action label.
+The four currently implemented actions are displayed as ACTION. Any other
+syntactically valid label is displayed as an INTENT PROPOSAL and is not executed
+by this console harness. In the Forge runtime, unimplemented labels are preserved
+in the subject's reflection memory rather than silently converted to NONE.
+
+This is a direct model conversation harness, not a claim that the model has
+autonomous memory or live Minecraft perception. The test chat retains only the
+last eight user/NPC turns and supplies a fixed, explicitly limited camp context.
+A deliberate [SILENCE] is a valid model response; malformed JSON is reported
+separately as INVALID OUTPUT.

@@ -283,6 +283,30 @@ public final class PACSpeechNetwork {
         return consumed;
     }
 
+    static void rememberUnmappedIntent(
+            PACSubjectEntity subject,
+            java.util.UUID contextSubjectId,
+            PACLanguageRuntime.LanguageTurn turn,
+            ServerLevel level
+    ) {
+        if (subject == null || turn == null || !turn.hasUnmappedIntent()
+                || subject.isRemoved() || !subject.isAlive()
+                || level == null || subject.level() != level) {
+            return;
+        }
+        String proposedIntent = turn.unmappedIntent();
+        subject.mind().experience(new Experience(
+                level.getGameTime(),
+                Experience.Kind.REFLECTION,
+                "unmapped_language_intent:" + proposedIntent,
+                contextSubjectId,
+                Map.of("personal_relevance", 0.75D, "novelty", 0.85D)
+        ));
+        LOGGER.info(
+                "PAC subject {} proposed unimplemented intent '{}'; preserved without execution.",
+                subject.getUUID(), proposedIntent);
+    }
+
     private static void requestLanguageReply(
             PACSubjectEntity subject,
             SpeechMessage heard,
@@ -312,6 +336,8 @@ public final class PACSpeechNetwork {
                             || subject.level() != level) {
                         return;
                     }
+
+                    rememberUnmappedIntent(subject, heard.speakerId(), turn, level);
 
                     boolean contactStillExists;
                     ServerPlayer player = level.getServer().getPlayerList().getPlayer(heard.speakerId());

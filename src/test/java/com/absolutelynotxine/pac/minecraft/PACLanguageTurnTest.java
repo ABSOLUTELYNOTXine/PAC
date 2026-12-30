@@ -18,12 +18,25 @@ class PACLanguageTurnTest {
     }
 
     @Test
-    void acceptsOnlyKnownBoundedActions() {
+    void retainsUnknownIntentAsAProposalInsteadOfExecutingIt() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                "{\"reply\":\"I will wait here.\",\"action\":\"wait_forever\"}");
+                "{\"reply\":\"I will make a shelter.\",\"action\":\"BUILD_SHELTER\"}");
 
-        assertEquals("I will wait here.", turn.reply());
+        assertEquals("I will make a shelter.", turn.reply());
         assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+        assertEquals("BUILD_SHELTER", turn.unmappedIntent());
+        assertTrue(turn.hasUnmappedIntent());
+        assertFalse(turn.hasAction());
+    }
+
+    @Test
+    void lowercaseIntentLabelsAreNormalizedButNotExecuted() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"I will back away.\",\"action\":\"retreat\"}");
+
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+        assertEquals("RETREAT", turn.unmappedIntent());
+        assertTrue(turn.hasUnmappedIntent());
     }
 
     @Test
