@@ -52,7 +52,7 @@ class PACLanguageRuntimeTest {
         String contract = PACLanguageRuntime.initiativeOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
-        assertTrue(contract.contains("any concise uppercase snake-case intention"));
+        assertTrue(contract.contains("short, free-form description of an intention"));
         assertTrue(contract.contains("known Minecraft actions are not an exhaustive vocabulary"));
         assertTrue(contract.contains("Use exactly [SILENCE] when you deliberately choose not to speak"));
         assertTrue(contract.contains("personal memory, recent conversation, current activity, or current perception"));
@@ -70,10 +70,10 @@ class PACLanguageRuntimeTest {
         assertTrue(contract.contains("FOLLOW_SPEAKER means leave this spot and accompany the speaker"));
         assertTrue(contract.contains("STOP means remain at the current position and stop moving"));
         assertTrue(contract.contains("COLLECT_VISIBLE_ITEM means pick up an item"));
-        assertTrue(contract.contains("free-form, concise intent label"));
+        assertTrue(contract.contains("short free-form description of your immediate intention"));
         assertTrue(contract.contains("not a closed enumeration"));
         assertTrue(contract.contains("exactly [SILENCE] when you deliberately choose not to speak"));
-        assertTrue(contract.contains("Unknown labels are preserved as proposals"));
+        assertTrue(contract.contains("Any other intention description is preserved for later interpretation"));
         assertTrue(contract.contains("Never put an object, array, action label, or second JSON structure inside reply."));
         assertTrue(contract.contains("Use NONE when you have no immediate action"));
         assertFalse(contract.contains("\"reply\":\"one or two short natural spoken sentences"));
@@ -110,7 +110,7 @@ class PACLanguageRuntimeTest {
 
         assertFalse(turn.shouldSpeak());
         assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
-        assertEquals("RETREAT", turn.unmappedIntent());
+        assertEquals("retreat", turn.unmappedIntent());
         assertTrue(turn.hasUnmappedIntent());
     }
 
@@ -120,7 +120,7 @@ class PACLanguageRuntimeTest {
                 "{\"action\":\"kill\",\"report_person\":\"\","
                         + "\"report_sentiment\":\"neutral\",\"reply\":\"I won't go near them.\"}");
 
-        assertEquals("KILL", turn.unmappedIntent());
+        assertEquals("kill", turn.unmappedIntent());
         assertFalse(turn.hasAction());
     }
 
@@ -163,7 +163,7 @@ class PACLanguageRuntimeTest {
         String prompt = PACLanguageRuntime.initiativeOutputContract();
 
         assertTrue(prompt.startsWith("TASK=reply-json"));
-        assertTrue(prompt.contains("any concise uppercase snake-case intention"));
+        assertTrue(prompt.contains("short, free-form description of an intention"));
         assertTrue(prompt.contains("The reply field must be one plain JSON string"));
         assertFalse(prompt.contains("\"reply\":\"one or two short natural spoken sentences"));
     }

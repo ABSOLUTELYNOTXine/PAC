@@ -43,14 +43,14 @@ EXECUTABLE_ACTIONS = frozenset({
 })
 # Compatibility alias: this set describes the current game adapter, not all valid intentions.
 ALLOWED_ACTIONS = EXECUTABLE_ACTIONS
-ACTION_LABEL_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,47}", re.IGNORECASE | re.ASCII)
+MAX_INTENT_TEXT_CHARS = 256
 
 OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-The action field is a free-form, concise intent label in uppercase snake case, not a closed enumeration.
+The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not require a special naming format.
 Use NONE when you have no immediate action you currently intend to take. FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM are currently implemented Minecraft actions, not a limit on the intentions you may express.
-When another grounded intention better describes your decision, use a new concise label such as APPROACH, RETREAT, CRAFT_ITEM, BUILD_SHELTER or SHARE_INFORMATION. These examples are illustrative, not exhaustive. Do not force a new intention into an unrelated existing label.
-An action label is an intention proposal, not permission to execute an arbitrary game effect. Unknown labels remain valid proposals and are not executed by guessing.
+When another grounded intention better describes your decision, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive. Use your own concise wording.
+An action description is an intention proposal, not permission to execute an arbitrary game effect. Unimplemented intentions remain valid proposals and are not executed by guessing.
 For incoming messages:
 - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when you independently decide to accompany them.
 - STOP means remain at the current position and stop moving. Choose it only when you decide to hold your position.
@@ -66,7 +66,7 @@ Do not add Markdown, explanations, extra fields, or text before or after the JSO
 
 INITIATIVE_OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-The action field may contain any concise uppercase snake-case intention you have independently chosen, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New labels are proposals and are retained without being executed by guesswork.
+The action field may contain a short free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
 The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
 Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Do not invent an update just to fill the reply. Silence does not erase an independently selected intention.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
@@ -109,16 +109,25 @@ def parse_structured_output(text: str) -> dict[str, object] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def is_valid_action_label(value: object) -> bool:
-    """Validate the syntax of an open-vocabulary intention label."""
-    return isinstance(value, str) and ACTION_LABEL_PATTERN.fullmatch(value.strip()) is not None
+def is_valid_intent_text(value: object) -> bool:
+    """Accept concise free-form intention text, not only machine-like action labels."""
+    if not isinstance(value, str):
+        return False
+    normalized = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", value)
+    normalized = " ".join(normalized.split())
+    return 0 < len(normalized) <= MAX_INTENT_TEXT_CHARS
 
 
-def normalize_action_label(value: str) -> str:
-    """Return the canonical label shared by the Java adapter and Python tooling."""
-    if not is_valid_action_label(value):
-        raise ValueError(f"invalid PAC intention label: {value!r}")
-    return value.strip().upper()
+def normalize_intent_text(value: str) -> str:
+    """Collapse whitespace and canonicalize only the executable action names."""
+    if not is_valid_intent_text(value):
+        raise ValueError(f"invalid PAC intention text: {value!r}")
+    normalized = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", value)
+    normalized = " ".join(normalized.split())
+    for action in EXECUTABLE_ACTIONS:
+        if normalized.casefold() == action.casefold():
+            return action
+    return normalized
 
 
 def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
@@ -142,7 +151,7 @@ def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
         reply_text.startswith("[") and reply_text.casefold() != "[silence]"
     ):
         return False
-    if not is_valid_action_label(action):
+    if not is_valid_intent_text(action):
         return False
     if not isinstance(person, str) or not isinstance(sentiment, str) or sentiment not in {"neutral", "negative"}:
         return False
@@ -208,7 +217,7 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         # The runtime asks the model to choose an open-vocabulary intent label
         # before its spoken reply, so canonicalise legacy rows to that order.
         canonical_payload = {
-            "action": normalize_action_label(payload["action"]),
+            "action": normalize_intent_text(payload["action"]),
             "report_person": payload["report_person"],
             "report_sentiment": payload["report_sentiment"],
             "reply": payload["reply"],
@@ -240,7 +249,7 @@ def split_examples(
         except json.JSONDecodeError as error:
             raise ValueError(f"invalid structured target at example {index}") from error
         action = payload.get("action") if isinstance(payload, dict) else None
-        if not is_valid_action_label(action):
+        if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
         message = _message_from_prompt(prompt)
         if message.startswith("Speak to "):
@@ -278,10 +287,16 @@ def split_examples(
 
 
 
+def intention_loss_class(value: str) -> str:
+    """Balance implemented motor commands separately from open-vocabulary proposals."""
+    normalized = normalize_intent_text(value)
+    return normalized if normalized in EXECUTABLE_ACTIONS else "UNMAPPED_INTENT"
+
+
 def action_class_loss_weights(
     examples: list[tuple[str, str]]
 ) -> dict[str, float]:
-    """Give each represented action class equal total loss contribution."""
+    """Balance known actions independently while treating free-form intentions as one open class."""
     if not examples:
         raise ValueError("cannot weight an empty PAC dialogue dataset")
     counts: dict[str, int] = {}
@@ -291,14 +306,15 @@ def action_class_loss_weights(
         except json.JSONDecodeError as error:
             raise ValueError(f"invalid structured target at example {index}") from error
         action = payload.get("action") if isinstance(payload, dict) else None
-        if not is_valid_action_label(action):
+        if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
-        counts[action] = counts.get(action, 0) + 1
+        group = intention_loss_class(action)
+        counts[group] = counts.get(group, 0) + 1
     represented_classes = len(counts)
     total_examples = len(examples)
     return {
-        action: total_examples / (represented_classes * count)
-        for action, count in counts.items()
+        group: total_examples / (represented_classes * count)
+        for group, count in counts.items()
     }
 
 def dialogue_training_group_key(prompt: str, completion: str) -> str:
@@ -307,8 +323,9 @@ def dialogue_training_group_key(prompt: str, completion: str) -> str:
     except json.JSONDecodeError as error:
         raise ValueError("invalid structured target for dialogue loss weighting") from error
     action = payload.get("action") if isinstance(payload, dict) else None
-    if not is_valid_action_label(action):
+    if not is_valid_intent_text(action):
         raise ValueError(f"unsupported action target for dialogue loss weighting: {action!r}")
+    action_group = intention_loss_class(action)
 
     message = _message_from_prompt(prompt)
     if message.startswith("Speak to "):
@@ -322,7 +339,7 @@ def dialogue_training_group_key(prompt: str, completion: str) -> str:
         mode = "incoming_contextual"
     else:
         mode = "incoming"
-    return f"{action}:{mode}"
+    return f"{action_group}:{mode}"
 
 
 def dialogue_training_group_loss_weights(
@@ -337,7 +354,7 @@ def dialogue_training_group_loss_weights(
     group_counts: dict[str, int] = {}
     for prompt, completion in examples:
         payload = json.loads(completion)
-        action = payload["action"]
+        action = intention_loss_class(payload["action"])
         group = dialogue_training_group_key(prompt, completion)
         action_counts[action] = action_counts.get(action, 0) + 1
         group_counts[group] = group_counts.get(group, 0) + 1
@@ -361,13 +378,13 @@ def score_action_predictions(
     expected_actions: list[str], predicted_actions: list[str | None]
 ) -> dict[str, object]:
     if len(expected_actions) != len(predicted_actions):
-        raise ValueError("expected and predicted action counts must match")
-    if any(not is_valid_action_label(action) for action in expected_actions):
-        raise ValueError("expected actions must be valid PAC intention labels")
+        raise ValueError("expected actions and predicted actions counts must match")
+    if any(not is_valid_intent_text(action) for action in expected_actions):
+        raise ValueError("expected actions must be valid PAC intention text")
 
-    expected_actions = [normalize_action_label(action) for action in expected_actions]
+    expected_actions = [normalize_intent_text(action).casefold() for action in expected_actions]
     predicted_actions = [
-        normalize_action_label(action) if is_valid_action_label(action) else None
+        normalize_intent_text(action).casefold() if is_valid_intent_text(action) else None
         for action in predicted_actions
     ]
     labels = set(expected_actions)
@@ -411,7 +428,7 @@ def action_value_token_mask(
 ) -> list[bool]:
     """Mark only the supervised tokens that encode the JSON action value."""
     match = re.search(r'"action"\s*:\s*"([^"]+)"', completion)
-    if match is None or not is_valid_action_label(match.group(1)):
+    if match is None or not is_valid_intent_text(match.group(1)):
         raise ValueError("PAC target is missing a valid PAC intention label")
 
     encoded = tokenizer(
@@ -460,7 +477,7 @@ def validate_action_token_coverage(
     for _, completion in examples:
         payload = json.loads(completion)
         action = payload.get("action") if isinstance(payload, dict) else None
-        if not is_valid_action_label(action):
+        if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target for token coverage: {action!r}")
         expected_actions.add(action)
     coverage = {action: 0 for action in expected_actions}
@@ -472,7 +489,7 @@ def validate_action_token_coverage(
             raise ValueError("PAC action-token mask must align with input IDs and labels")
         payload = json.loads(completion)
         action = payload.get("action") if isinstance(payload, dict) else None
-        if not is_valid_action_label(action):
+        if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target for token coverage: {action!r}")
         positions = [index for index, marked in enumerate(action_mask) if marked]
         if not positions:
@@ -493,7 +510,7 @@ def action_token_span_counts(
     counts: dict[str, int] = {}
     for (_, completion), (_, _, mask, _) in zip(examples, encoded_examples):
         action = json.loads(completion)["action"]
-        if not is_valid_action_label(action):
+        if not is_valid_intent_text(action):
             raise ValueError(f"invalid action label in token-span counts: {action!r}")
         counts[action] = counts.get(action, 0) + sum(mask)
     return counts
@@ -609,7 +626,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         expected_action = (
             expected_payload.get("action") if expected_payload is not None else None
         )
-        if not is_valid_action_label(expected_action):
+        if not is_valid_intent_text(expected_action):
             raise ValueError("held-out PAC example has an invalid expected action label")
         expected_reply = expected_payload.get("reply") if expected_payload is not None else ""
         expected_silence = isinstance(expected_reply, str) and expected_reply.strip().casefold() == "[silence]"
@@ -621,10 +638,10 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             bucket["valid_json"] += 1
             reply = payload.get("reply")
             action = payload.get("action")
-            if is_valid_action_label(action):
+            if is_valid_intent_text(action):
                 valid_action += 1
-                predicted_action = normalize_action_label(action)
-                if predicted_action in EXECUTABLE_ACTIONS:
+                predicted_action = normalize_intent_text(action)
+                if normalize_intent_text(action) in EXECUTABLE_ACTIONS:
                     known_action += 1
                 else:
                     unmapped_intent += 1
@@ -705,6 +722,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "valid_schema_rate": valid_schema / denominator,
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
+        "valid_intent_rate": valid_action / denominator,
         "known_action_rate": known_action / denominator,
         "unmapped_intent_rate": unmapped_intent / denominator,
         "action_classification": score_action_predictions(expected_actions, predicted_actions),

@@ -56,15 +56,15 @@ public final class PACLanguageRuntime {
     private static final Pattern PARTIAL_REPLY_PATTERN = Pattern.compile(
             "\"reply\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final Pattern PARTIAL_ACTION_PATTERN = Pattern.compile(
-            "\"action\"\\s*:\\s*\"([A-Za-z][A-Za-z0-9_]{0,47})\"",
+            "\"action\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\]){1,256})\"",
             Pattern.CASE_INSENSITIVE);
     private static final String TURN_OUTPUT_CONTRACT = """
             TASK=reply-json
             OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-            The action field is a free-form, concise intent label in uppercase snake case, not a closed enumeration.
+            The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not have to use a special naming format.
             Use NONE when you have no immediate action you currently intend to take. The existing Minecraft adapter recognizes FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM. These are implemented capabilities, not a limit on the intentions you may express.
-            When a different grounded intention better describes what you choose, use a new concise label such as APPROACH, RETREAT, CRAFT_ITEM, BUILD_SHELTER or SHARE_INFORMATION. These examples are illustrative, not exhaustive. Do not force a new intention into an unrelated existing label.
-            Actions are proposals expressing your own current decision, not permission to execute arbitrary game effects. The runtime executes only labels with an existing action adapter. Unknown labels are preserved as proposals for later interpretation and are never converted to another action by guessing.
+            When a different grounded intention better describes what you choose, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive. Use your own concise wording rather than forcing a new intention into an unrelated existing label.
+            Intention descriptions are proposals expressing your own current decision, not permission to execute arbitrary game effects. The runtime maps only the already implemented Minecraft capabilities. Any other intention description is preserved for later interpretation and is never converted to another action by guessing.
             For incoming messages:
             - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when you independently decide to accompany them.
             - STOP means remain at the current position and stop moving. Choose it only when you decide to hold your position.
@@ -80,7 +80,7 @@ public final class PACLanguageRuntime {
     private static final String INITIATIVE_OUTPUT_CONTRACT = """
             TASK=reply-json
             OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-            The action field may contain any concise uppercase snake-case intention you have independently chosen, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New labels are proposals and are retained without being executed by guesswork.
+            The action field may contain a short, free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
             The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
             Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Do not invent an update just to fill the reply. Silence does not erase an independently selected intention.
             Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
@@ -172,8 +172,8 @@ public final class PACLanguageRuntime {
                 reply = reply.substring(0, MAX_REPLY_CHARS).stripTrailing();
             }
             action = action == null ? ActionIntent.NONE : action;
-            unmappedIntent = normalizeIntentLabel(unmappedIntent);
-            if (unmappedIntent.equals("NONE") || isExecutableIntent(unmappedIntent)) {
+            unmappedIntent = normalizeIntentText(unmappedIntent);
+            if (unmappedIntent.equalsIgnoreCase("NONE") || isExecutableIntent(unmappedIntent)) {
                 unmappedIntent = "";
             }
             reportPerson = reportPerson == null ? "" : reportPerson.strip();
@@ -246,11 +246,11 @@ public final class PACLanguageRuntime {
                     cleaned.substring(firstBrace, lastBrace + 1)).getAsJsonObject();
             String reply = object.has("reply") && !object.get("reply").isJsonNull()
                     ? object.get("reply").getAsString() : "";
-            String actionLabel = object.has("action") && !object.get("action").isJsonNull()
-                    ? normalizeIntentLabel(object.get("action").getAsString()) : "";
-            ActionIntent action = executableAction(actionLabel);
-            String unmappedIntent = action == ActionIntent.NONE && !actionLabel.isBlank()
-                    && !actionLabel.equals("NONE") ? actionLabel : "";
+            String actionText = object.has("action") && !object.get("action").isJsonNull()
+                    ? normalizeIntentText(object.get("action").getAsString()) : "";
+            ActionIntent action = executableAction(actionText);
+            String unmappedIntent = action == ActionIntent.NONE && !actionText.isBlank()
+                    && !actionText.equalsIgnoreCase("NONE") ? actionText : "";
             String reportPerson = object.has("report_person") && !object.get("report_person").isJsonNull()
                     ? object.get("report_person").getAsString().replaceAll("[\\r\\n]+", " ").strip()
                     : "";
@@ -272,11 +272,17 @@ public final class PACLanguageRuntime {
         String recoveredUnmappedIntent = "";
         Matcher actionMatcher = PARTIAL_ACTION_PATTERN.matcher(generated);
         if (actionMatcher.find()) {
-            String actionLabel = normalizeIntentLabel(actionMatcher.group(1));
-            recoveredAction = executableAction(actionLabel);
-            if (recoveredAction == ActionIntent.NONE && !actionLabel.isBlank()
-                    && !actionLabel.equals("NONE")) {
-                recoveredUnmappedIntent = actionLabel;
+            String actionText;
+            try {
+                actionText = normalizeIntentText(
+                        JsonParser.parseString("\"" + actionMatcher.group(1) + "\"").getAsString());
+            } catch (RuntimeException malformedAction) {
+                actionText = "";
+            }
+            recoveredAction = executableAction(actionText);
+            if (recoveredAction == ActionIntent.NONE && !actionText.isBlank()
+                    && !actionText.equalsIgnoreCase("NONE")) {
+                recoveredUnmappedIntent = actionText;
             }
         }
 
@@ -297,16 +303,22 @@ public final class PACLanguageRuntime {
         }
     }
 
-    private static String normalizeIntentLabel(String value) {
+    private static String normalizeIntentText(String value) {
         if (value == null) return "";
-        String normalized = value.strip().toUpperCase(Locale.ROOT);
-        return normalized.matches("[A-Z][A-Z0-9_]{0,47}") ? normalized : "";
+        String normalized = value.replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("[\\p{Cc}&&[^ ]]", " ")
+                .replaceAll("\\s{2,}", " ")
+                .strip();
+        if (normalized.length() > 256) {
+            normalized = normalized.substring(0, 256).stripTrailing();
+        }
+        return normalized;
     }
 
     private static boolean isExecutableIntent(String value) {
         if (value == null || value.isBlank()) return false;
         try {
-            ActionIntent.valueOf(value);
+            ActionIntent.valueOf(value.strip().toUpperCase(Locale.ROOT));
             return true;
         } catch (IllegalArgumentException unknownIntent) {
             return false;
@@ -316,7 +328,7 @@ public final class PACLanguageRuntime {
     private static ActionIntent executableAction(String value) {
         if (value == null || value.isBlank()) return ActionIntent.NONE;
         try {
-            return ActionIntent.valueOf(value);
+            return ActionIntent.valueOf(value.strip().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException unmapped) {
             return ActionIntent.NONE;
         }

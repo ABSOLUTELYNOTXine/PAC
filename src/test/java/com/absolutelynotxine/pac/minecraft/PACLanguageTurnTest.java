@@ -35,7 +35,19 @@ class PACLanguageTurnTest {
                 "{\"reply\":\"I will back away.\",\"action\":\"retreat\"}");
 
         assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
-        assertEquals("RETREAT", turn.unmappedIntent());
+        assertEquals("retreat", turn.unmappedIntent());
+        assertTrue(turn.hasUnmappedIntent());
+    }
+
+    @Test
+    void keepsNaturalLanguageIntentionDescriptionsVerbatim() {
+        String intention = "move closer and warn Flint about the cave";
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"reply\":\"I should tell Flint.\",\"action\":\""
+                        + intention + "\"}");
+
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+        assertEquals(intention, turn.unmappedIntent());
         assertTrue(turn.hasUnmappedIntent());
     }
 

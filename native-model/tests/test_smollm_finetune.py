@@ -9,8 +9,8 @@ import torch
 
 from pac_rpcm.smollm_finetune import (
     ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
-    EXECUTABLE_ACTIONS, encode_dialogue, is_valid_action_label,
-    is_valid_payload_schema, load_examples, normalize_action_label,
+    EXECUTABLE_ACTIONS, encode_dialogue, is_valid_intent_text,
+    is_valid_payload_schema, load_examples, normalize_intent_text,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
@@ -130,7 +130,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 "prompt": "[PAC_DIALOGUE_V1]\nMESSAGE=Hi\nOUTPUT=",
                 "completion": json.dumps({
                     "reply": "Hello.",
-                    "action": "TELEPORT NOW",
+                    "action": 123,
                     "report_person": "",
                     "report_sentiment": "neutral",
                 }),
@@ -146,14 +146,61 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "report_person": "",
             "report_sentiment": "neutral",
         }
-        self.assertTrue(is_valid_action_label("BUILD_SHELTER"))
-        self.assertTrue(is_valid_action_label("kill"))
-        self.assertEqual(normalize_action_label("kill"), "KILL")
+        self.assertTrue(is_valid_intent_text("BUILD_SHELTER"))
+        self.assertTrue(is_valid_intent_text("kill"))
+        self.assertTrue(is_valid_intent_text("go warn Flint about the cave"))
+        self.assertTrue(is_valid_intent_text("Move closer, then ask where the workbench is."))
+        self.assertEqual(normalize_intent_text("kill"), "kill")
+        self.assertEqual(normalize_intent_text("follow_speaker"), "FOLLOW_SPEAKER")
         self.assertTrue(is_valid_payload_schema(payload))
+        descriptive_payload = dict(payload, action="go warn Flint about the cave")
+        self.assertTrue(is_valid_payload_schema(descriptive_payload))
         self.assertNotIn("BUILD_SHELTER", EXECUTABLE_ACTIONS)
-        self.assertFalse(is_valid_action_label("build shelter"))
-        self.assertFalse(is_valid_action_label("KILLÉ"))
-        self.assertFalse(is_valid_action_label(""))
+        self.assertTrue(is_valid_intent_text("build shelter"))
+        self.assertTrue(is_valid_intent_text("KILLÉ"))
+        self.assertEqual(
+            normalize_intent_text("Move\ncloser\x00to camp"),
+            "Move closer to camp",
+        )
+        self.assertFalse(is_valid_intent_text(""))
+        self.assertFalse(is_valid_intent_text("\x00"))
+        self.assertFalse(is_valid_intent_text("x" * 257))
+        self.assertFalse(is_valid_intent_text(123))
+
+    def test_free_form_intentions_share_one_loss_class_without_losing_their_text(self):
+        examples = [
+            ("MESSAGE=We need to leave this place.\nTASK=reply-json", json.dumps({
+                "reply": "I think we should move closer to camp.",
+                "action": "move closer to camp",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })),
+            ("MESSAGE=Flint should know about the cave.\nTASK=reply-json", json.dumps({
+                "reply": "I'll warn Flint about the cave.",
+                "action": "warn Flint about the cave",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })),
+            ("MESSAGE=Wait here.\nTASK=reply-json", json.dumps({
+                "reply": "I'll stay here.",
+                "action": "STOP",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })),
+        ]
+        class_weights = action_class_loss_weights(examples)
+        self.assertEqual(set(class_weights), {"UNMAPPED_INTENT", "STOP"})
+        self.assertAlmostEqual(
+            class_weights["UNMAPPED_INTENT"] * 2,
+            class_weights["STOP"],
+        )
+        keys = [dialogue_training_group_key(prompt, target) for prompt, target in examples]
+        self.assertEqual(keys[:2], ["UNMAPPED_INTENT:incoming"] * 2)
+        self.assertEqual(keys[2], "STOP:incoming")
+
+        group_weights = dialogue_training_group_loss_weights(examples)
+        self.assertEqual(group_weights[keys[0]], group_weights[keys[1]])
+        self.assertGreater(group_weights[keys[2]], group_weights[keys[0]])
 
     def test_action_scoring_tracks_a_new_label_as_its_own_class(self):
         scores = score_action_predictions(
@@ -161,12 +208,12 @@ class PACSmolFineTuneTests(unittest.TestCase):
             ["NONE", "BUILD_SHELTER"],
         )
         self.assertEqual(scores["accuracy"], 1.0)
-        self.assertIn("BUILD_SHELTER", scores["per_action"])
+        self.assertIn("build_shelter", scores["per_action"])
 
     def test_held_out_metrics_separate_new_intent_proposals_from_known_actions(self):
         prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "MESSAGE=Night is coming and we need somewhere dry.\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "MESSAGE=Night is coming and we need somewhere dry.\nTASK=reply-json"
         )
         expected = json.dumps({
             "reply": "I do not know where we can shelter yet.",
@@ -188,9 +235,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
         )
 
         self.assertEqual(metrics["valid_action_rate"], 1.0)
+        self.assertEqual(metrics["valid_intent_rate"], 1.0)
         self.assertEqual(metrics["known_action_rate"], 0.0)
         self.assertEqual(metrics["unmapped_intent_rate"], 1.0)
-        self.assertIn("BUILD_SHELTER", metrics["action_classification"]["per_action"])
+        self.assertIn("build_shelter", metrics["action_classification"]["per_action"])
 
     def test_held_out_report_separates_initiative_silence_from_spoken_replies(self):
         incoming_prompt = (
@@ -275,7 +323,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_initiative_none_action_metric_detects_an_illegal_motion_action(self):
         initiative_prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
             "MESSAGE=Speak to Flint only when you have something useful to discuss.\\n"
             "TASK=reply-json"
         )
@@ -659,7 +707,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             action_class_loss_weights([])
         with self.assertRaisesRegex(ValueError, "unsupported action target"):
-            action_class_loss_weights([("bad", '{"action":"UNKNOWN LABEL"}')])
+            action_class_loss_weights([("bad", '{"action":123}')])
 
     def test_action_scoring_measures_semantic_match_not_just_valid_labels(self):
         metrics = score_action_predictions(
@@ -668,14 +716,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
         )
         self.assertEqual(metrics["examples"], 4)
         self.assertEqual(metrics["accuracy"], 0.5)
-        self.assertEqual(metrics["per_action"]["FOLLOW_SPEAKER"]["recall"], 0.0)
-        self.assertEqual(metrics["per_action"]["STOP"]["f1"], 1.0)
+        self.assertEqual(metrics["per_action"]["follow_speaker"]["recall"], 0.0)
+        self.assertEqual(metrics["per_action"]["stop"]["f1"], 1.0)
 
     def test_action_scoring_rejects_mismatched_or_invalid_targets(self):
         with self.assertRaisesRegex(ValueError, "counts must match"):
             score_action_predictions(["NONE"], [])
-        with self.assertRaisesRegex(ValueError, "intention labels"):
-            score_action_predictions(["UNKNOWN LABEL"], [None])
+        with self.assertRaisesRegex(ValueError, "intention text"):
+            score_action_predictions([""], [None])
 
 
     def test_dataset_prompt_receives_the_same_structured_output_contract(self):
@@ -755,13 +803,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
             prompt for prompt, _ in loaded
             if _message_from_prompt(prompt).startswith("Speak to ")
         )
-        self.assertIn("any concise uppercase snake-case intention", initiative_prompt)
+        self.assertIn("short, free-form description of an intention", initiative_prompt)
         self.assertIn("known Minecraft actions are not an exhaustive vocabulary", initiative_prompt)
         self.assertIn("Use exactly [SILENCE] when you deliberately choose not to speak", initiative_prompt)
         self.assertNotIn("For incoming messages, answer naturally", initiative_prompt)
         self.assertEqual(initiative_prompt.count("TASK=reply-json"), 1)
 
-    def test_structured_output_requires_exact_keys_and_valid_intent_label(self):
+    def test_structured_output_requires_exact_keys_and_valid_intent_text(self):
         valid = parse_structured_output(
             '{"reply":"Come with me.","action":"FOLLOW_SPEAKER",'
             '"report_person":"","report_sentiment":"neutral"}'
@@ -770,7 +818,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(is_valid_payload_schema(valid))
 
         invalid_action = parse_structured_output(
-            '{"reply":"Come with me.","action":"bad intent",'
+            '{"reply":"Come with me.","action":"",'
             '"report_person":"","report_sentiment":"neutral"}'
         )
         self.assertIsNotNone(invalid_action)
@@ -865,7 +913,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}
             .issubset(set(action_counts))
         )
-        self.assertTrue(all(is_valid_action_label(action) for action in action_counts))
+        self.assertTrue(all(is_valid_intent_text(action) for action in action_counts))
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",

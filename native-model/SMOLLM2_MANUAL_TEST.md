@@ -29,11 +29,12 @@ The script uses CUDA when the installed PyTorch build supports it, otherwise CPU
 Type in English to match the model's training language. Use `/reset` to clear
 the conversation and `/quit` to exit.
 
-Each response displays the natural-language reply and the model's action label.
-The currently implemented labels (`NONE`, `FOLLOW_SPEAKER`, `STOP` and
-syntactically valid label is displayed as an INTENT PROPOSAL and is not executed
-by this console harness. In the Forge runtime, unimplemented labels are preserved
-in the subject's reflection memory rather than silently converted to NONE.
+Each response displays the natural-language reply and the model's intention.
+The currently implemented actions (`NONE`, `FOLLOW_SPEAKER`, `STOP` and
+`COLLECT_VISIBLE_ITEM`) are displayed as ACTION. Any other short, free-form
+intention description is displayed as an INTENT PROPOSAL and is not executed
+by this console harness. In the Forge runtime, unimplemented intentions are
+preserved in the subject's reflection memory rather than silently converted to NONE.
 
 This is a direct model conversation harness, not a claim that the model has
 autonomous memory or live Minecraft perception. The test chat retains only the

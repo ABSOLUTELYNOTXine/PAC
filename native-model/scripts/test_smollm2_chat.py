@@ -16,7 +16,7 @@ from pac_rpcm.smollm_finetune import (
     GENERATION_TOP_P,
     MAX_NEW_TOKENS,
     EXECUTABLE_ACTIONS,
-    normalize_action_label,
+    normalize_intent_text,
     PERSONA,
     is_valid_payload_schema,
     parse_structured_output,
@@ -183,7 +183,7 @@ def main() -> int:
             history.append((SUBJECT, "[previous turn produced no valid structured response]"))
             continue
 
-        action = normalize_action_label(payload["action"])
+        action = normalize_intent_text(payload["action"])
         reply = payload["reply"]
         if action in EXECUTABLE_ACTIONS:
             action_display = f"[ACTION={action}]"
