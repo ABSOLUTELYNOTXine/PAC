@@ -72,7 +72,7 @@ class PACLanguageRuntimeTest {
         assertTrue(contract.contains("COLLECT_VISIBLE_ITEM means pick up an item"));
         assertTrue(contract.contains("free-form, concise intent label"));
         assertTrue(contract.contains("not a closed enumeration"));
-        assertTrue(contract.contains("Use [SILENCE] only when you deliberately choose not to speak"));
+        assertTrue(contract.contains("exactly [SILENCE] when you deliberately choose not to speak"));
         assertTrue(contract.contains("Unknown labels are preserved as proposals"));
         assertTrue(contract.contains("Never put an object, array, action label, or second JSON structure inside reply."));
         assertTrue(contract.contains("Use NONE when you have no immediate action"));
