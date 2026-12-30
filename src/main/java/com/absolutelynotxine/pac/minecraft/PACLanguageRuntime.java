@@ -50,6 +50,7 @@ public final class PACLanguageRuntime {
             INVENTORY describes carried items. VISIBLE_COLLECTIBLE_ITEM=none means no pickup target was confirmed, not that the whole scene was scanned.
             Only state that a nearby object is present when direct recent perception or a clearly first-person memory explicitly confirms it.
             A player's or peer's statement is a report, not your own observation. Do not turn it into "I saw" or a confirmed fact.
+            MEMORY entries named unimplemented_intent_proposal are past proposals, not proof that an action was attempted, completed, possible or accepted by another subject.
             If something is unknown, say so or ask where it is. Never invent a campfire, shelter, workbench, cooking place or other familiar prop.
             """;
     private static final Pattern PARTIAL_REPLY_PATTERN = Pattern.compile(
@@ -141,6 +142,11 @@ public final class PACLanguageRuntime {
                         .withVisibleItemTarget(prompt.visibleItemTargetId()));
     }
 
+    /**
+     * Minecraft actions that currently have executable adapters.
+     * This enum is not the model's intention vocabulary; unmapped proposals
+     * are preserved separately in LanguageTurn.
+     */
     public enum ActionIntent {
         NONE,
         FOLLOW_SPEAKER,

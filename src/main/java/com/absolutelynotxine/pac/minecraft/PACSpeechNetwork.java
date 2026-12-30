@@ -298,9 +298,14 @@ public final class PACSpeechNetwork {
         subject.mind().experience(new Experience(
                 level.getGameTime(),
                 Experience.Kind.REFLECTION,
-                "unmapped_language_intent:" + proposedIntent,
+                "unimplemented_intent_proposal:" + proposedIntent,
                 contextSubjectId,
-                Map.of("personal_relevance", 0.75D, "novelty", 0.85D)
+                Map.of(
+                        "personal_relevance", 0.75D,
+                        "novelty", 0.85D,
+                        "proposal_only", 1.0D,
+                        "executed", 0.0D
+                )
         ));
         LOGGER.info(
                 "PAC subject {} proposed unimplemented intent '{}'; preserved without execution.",

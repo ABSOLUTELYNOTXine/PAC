@@ -152,6 +152,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(is_valid_payload_schema(payload))
         self.assertNotIn("BUILD_SHELTER", EXECUTABLE_ACTIONS)
         self.assertFalse(is_valid_action_label("build shelter"))
+        self.assertFalse(is_valid_action_label("KILLÉ"))
         self.assertFalse(is_valid_action_label(""))
 
     def test_action_scoring_tracks_a_new_label_as_its_own_class(self):
@@ -860,10 +861,11 @@ class PACSmolFineTuneTests(unittest.TestCase):
         for _, target in examples:
             action = json.loads(target)["action"]
             action_counts[action] = action_counts.get(action, 0) + 1
-        self.assertEqual(
-            set(action_counts),
-            {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
+        self.assertTrue(
+            {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}
+            .issubset(set(action_counts))
         )
+        self.assertTrue(all(is_valid_action_label(action) for action in action_counts))
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",

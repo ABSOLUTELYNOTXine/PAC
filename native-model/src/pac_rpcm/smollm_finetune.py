@@ -43,7 +43,7 @@ EXECUTABLE_ACTIONS = frozenset({
 })
 # Compatibility alias: this set describes the current game adapter, not all valid intentions.
 ALLOWED_ACTIONS = EXECUTABLE_ACTIONS
-ACTION_LABEL_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,47}", re.IGNORECASE)
+ACTION_LABEL_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,47}", re.IGNORECASE | re.ASCII)
 
 OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
@@ -205,8 +205,8 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
-        # The runtime asks the model to choose a bounded action before writing
-        # free-form text, so canonicalise even legacy corpus rows to that order.
+        # The runtime asks the model to choose an open-vocabulary intent label
+        # before its spoken reply, so canonicalise legacy rows to that order.
         canonical_payload = {
             "action": normalize_action_label(payload["action"]),
             "report_person": payload["report_person"],

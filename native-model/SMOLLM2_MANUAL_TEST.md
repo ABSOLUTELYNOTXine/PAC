@@ -30,7 +30,7 @@ Type in English to match the model's training language. Use `/reset` to clear
 the conversation and `/quit` to exit.
 
 Each response displays the natural-language reply and the model's action label.
-The four currently implemented actions are displayed as ACTION. Any other
+The currently implemented labels (`NONE`, `FOLLOW_SPEAKER`, `STOP` and
 syntactically valid label is displayed as an INTENT PROPOSAL and is not executed
 by this console harness. In the Forge runtime, unimplemented labels are preserved
 in the subject's reflection memory rather than silently converted to NONE.

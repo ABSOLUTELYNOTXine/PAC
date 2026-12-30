@@ -15,7 +15,7 @@ from pac_rpcm.smollm_finetune import (
     GENERATION_TOP_K,
     GENERATION_TOP_P,
     MAX_NEW_TOKENS,
-    ALLOWED_ACTIONS,
+    EXECUTABLE_ACTIONS,
     normalize_action_label,
     PERSONA,
     is_valid_payload_schema,
@@ -185,7 +185,7 @@ def main() -> int:
 
         action = normalize_action_label(payload["action"])
         reply = payload["reply"]
-        if action in ALLOWED_ACTIONS:
+        if action in EXECUTABLE_ACTIONS:
             action_display = f"[ACTION={action}]"
         else:
             action_display = f"[INTENT PROPOSAL={action}; NOT EXECUTED]"
