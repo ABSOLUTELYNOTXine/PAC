@@ -387,10 +387,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_private_review_can_propose_a_new_goal_without_an_existing_target(self):
         prompt = (
-            "[PAC_DIALOGUE_V1]\\nMODE=private-intention-review\\n"
-            "SUBJECT=Ash\\n"
-            "INTENTIONS=No proposed intentions are currently awaiting review.\\n"
-            "MESSAGE=You have a quiet moment for private deliberation.\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "SUBJECT=Ash\n"
+            "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+            "MESSAGE=You have a quiet moment for private deliberation.\nTASK=reply-json"
         )
         payload = {
             "action": "NONE",
@@ -412,9 +412,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_private_propose_rejects_social_context_missing_text_and_duplicate_goals(self):
         private_prompt = (
-            "[PAC_DIALOGUE_V1]\\nMODE=private-intention-review\\n"
-            "INTENTIONS=No proposed intentions are currently awaiting review.\\n"
-            "MESSAGE=You have a quiet moment.\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+            "MESSAGE=You have a quiet moment.\nTASK=reply-json"
         )
         valid = {
             "action": "NONE",
@@ -427,11 +427,11 @@ class PACSmolFineTuneTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "only valid during private"):
             review_target_status(
-                private_prompt.replace("MODE=private-intention-review\\n", ""),
+                private_prompt.replace("MODE=private-intention-review\n", ""),
                 valid,
             )
         self.assertFalse(is_valid_private_review_payload(
-            private_prompt.replace("MODE=private-intention-review\\n", ""),
+            private_prompt.replace("MODE=private-intention-review\n", ""),
             valid,
         ))
         self.assertFalse(is_valid_review_payload_schema(
@@ -479,10 +479,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
             "compare the trail near the oak trees with the current route",
         )):
             prompt = (
-                "[PAC_DIALOGUE_V1]\\nMODE=private-intention-review\\n"
-                "SUBJECT=Ash\\n"
-                "INTENTIONS=No proposed intentions are currently awaiting review.\\n"
-                "MESSAGE=You have a quiet moment for private deliberation.\\nTASK=reply-json"
+                "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+                "SUBJECT=Ash\n"
+                "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+                "MESSAGE=You have a quiet moment for private deliberation.\nTASK=reply-json"
             )
             payload = {
                 "action": "NONE",
