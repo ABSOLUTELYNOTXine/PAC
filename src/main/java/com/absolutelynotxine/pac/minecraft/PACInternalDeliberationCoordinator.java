@@ -14,7 +14,7 @@ import java.util.UUID;
  */
 public final class PACInternalDeliberationCoordinator {
     private static final Logger LOGGER = LogManager.getLogger();
-    private static final long REVIEW_INTERVAL_TICKS = 600L;
+    private static final long REVIEW_INTERVAL_TICKS = 1_200L;
 
     private PACInternalDeliberationCoordinator() {
     }
