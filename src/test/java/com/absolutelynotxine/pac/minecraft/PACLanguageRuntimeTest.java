@@ -229,6 +229,25 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void dialogueCognitiveContextKeepsTheWholeLongReviewTarget() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        String longIntent = "consider " + "a".repeat(210);
+        mind.experience(new Experience(
+                1L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:" + longIntent,
+                UUID.randomUUID(),
+                Map.of("personal_relevance", 0.75D, "proposal_only", 1.0D, "executed", 0.0D)
+        ));
+        mind.advance(0.05D, 10L);
+
+        String context = PACLanguageRuntime.cognitiveFocusContext(mind);
+
+        assertTrue(context.contains("INTENTIONS=- status=CONSIDERED; intention=" + longIntent));
+        assertTrue(context.length() < 700);
+    }
+
+    @Test
     void dialogueCognitiveContextIncludesCurrentAttentionAndOpenGoals() {
         PACMind mind = new PACMind(UUID.randomUUID());
         mind.experience(new Experience(
