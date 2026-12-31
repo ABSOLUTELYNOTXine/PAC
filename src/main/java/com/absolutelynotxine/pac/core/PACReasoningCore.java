@@ -511,7 +511,9 @@ public final class PACReasoningCore {
                 clamp(priority, 0.0D, 1.0D), shorten(rationale, 300), createdAt));
         while (goals.size() > MAX_GOALS) {
             String weakest = goals.values().stream()
-                    .min(Comparator.comparingDouble((GoalState goal) -> goal.priority)
+                    .min(Comparator.comparingInt((GoalState goal) ->
+                                    goal.status == GoalStatus.ADOPTED ? 2 : goal.isOpen() ? 1 : 0)
+                            .thenComparingDouble(goal -> goal.priority)
                             .thenComparingLong(goal -> goal.updatedAt))
                     .map(goal -> goal.id).orElse(null);
             if (weakest == null) break;
