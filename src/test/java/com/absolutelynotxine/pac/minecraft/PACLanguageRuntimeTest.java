@@ -41,6 +41,33 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void privateReviewSanitizerRemovesUnexpectedSpeechActionsAndSocialReports() {
+        PACLanguageRuntime.LanguageTurn generated = PACLanguageRuntime.parseLanguageTurn(
+                """
+                {"action":"FOLLOW_SPEAKER","intent_decision":"REVISE",
+                 "reviewed_intent":"move closer to the river",
+                 "revised_intent":"watch the river from higher ground",
+                 "report_person":"Flint","report_sentiment":"negative",
+                 "reply":"Come with me. The river is dangerous."}
+                """
+        );
+
+        PACLanguageRuntime.LanguageTurn privateTurn =
+                PACLanguageRuntime.sanitizeInternalReviewTurn(generated);
+
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, privateTurn.action());
+        assertFalse(privateTurn.hasAction());
+        assertFalse(privateTurn.shouldSpeak());
+        assertEquals("[SILENCE]", privateTurn.reply());
+        assertEquals("", privateTurn.reportPerson());
+        assertFalse(privateTurn.negativeSocialReport());
+        assertEquals(PACReasoningCore.IntentionReviewDecision.REVISE,
+                privateTurn.intentionReview().decision());
+        assertEquals("watch the river from higher ground",
+                privateTurn.intentionReview().revisedIntent());
+    }
+
+    @Test
     void privateIntentionReviewContractCannotSpeakOrIssueAnImmediateAction() {
         String contract = PACLanguageRuntime.internalReviewOutputContract();
 
