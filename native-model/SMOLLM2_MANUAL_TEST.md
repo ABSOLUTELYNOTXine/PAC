@@ -35,6 +35,8 @@ The currently implemented actions (`NONE`, `FOLLOW_SPEAKER`, `STOP` and
 intention description is displayed as an INTENT PROPOSAL and is not executed
 by this console harness. In the Forge runtime, unimplemented intentions are
 preserved in the subject's reflection memory rather than silently converted to NONE.
+The intention field accepts concise natural-language text up to 256 characters;
+it does not require a predefined action name.
 
 This is a direct model conversation harness, not a claim that the model has
 autonomous memory or live Minecraft perception. The test chat retains only the
