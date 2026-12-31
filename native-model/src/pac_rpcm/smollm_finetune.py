@@ -553,6 +553,105 @@ def action_value_token_mask(
     return action_mask
 
 
+def review_value_token_mask(
+    tokenizer,
+    completion: str,
+    input_ids: list[int],
+    labels: list[int],
+) -> list[bool]:
+    """Mark explicit review decisions and targets, excluding NONE turns."""
+    try:
+        payload = json.loads(completion)
+    except json.JSONDecodeError as error:
+        raise ValueError("PAC target is not valid JSON") from error
+    if not isinstance(payload, dict) or not is_valid_review_payload_schema(payload):
+        raise ValueError("PAC target has an invalid intention review schema")
+
+    decision = payload["intent_decision"]
+    review_mask = [False] * len(input_ids)
+    if decision == "NONE":
+        return review_mask
+
+    fields = ["intent_decision", "reviewed_intent"]
+    if decision == "REVISE":
+        fields.append("revised_intent")
+    spans: list[tuple[int, int]] = []
+    for field in fields:
+        match = re.search(
+            rf'"{re.escape(field)}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"',
+            completion,
+        )
+        if match is None:
+            raise ValueError(f"PAC target is missing its {field} review field")
+        try:
+            value = json.loads('"' + match.group(1) + '"')
+        except json.JSONDecodeError as error:
+            raise ValueError(f"PAC target has a malformed {field} review field") from error
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"PAC target has an empty {field} review field")
+        spans.append(match.span(1))
+
+    encoded = tokenizer(
+        completion,
+        add_special_tokens=False,
+        return_offsets_mapping=True,
+    )
+    completion_ids = list(encoded["input_ids"])
+    offsets = list(encoded["offset_mapping"])
+    if len(completion_ids) != len(offsets) or not completion_ids:
+        raise ValueError("tokenizer returned invalid review-field offsets")
+
+    supervised_start = next(
+        (index for index, label in enumerate(labels) if label != -100),
+        None,
+    )
+    if supervised_start is None:
+        raise ValueError("PAC target contains no supervised tokens")
+    if input_ids[supervised_start:supervised_start + len(completion_ids)] != completion_ids:
+        raise ValueError("chat-template review tokens do not align with the raw JSON target")
+
+    for token_index, (offset_start, offset_end) in enumerate(offsets):
+        if any(offset_end > span_start and offset_start < span_end
+               for span_start, span_end in spans):
+            absolute_index = supervised_start + token_index
+            if absolute_index >= len(labels) or labels[absolute_index] == -100:
+                raise ValueError("PAC review token is outside the supervised target")
+            review_mask[absolute_index] = True
+
+    if not any(review_mask):
+        raise ValueError("PAC review fields produced no supervised tokenizer positions")
+    return review_mask
+
+
+def validate_review_token_coverage(
+    examples: list[tuple[str, str]],
+    encoded_examples: list[tuple],
+) -> dict[str, int]:
+    """Fail if an explicit review decision is missing from supervised tokens."""
+    if len(examples) != len(encoded_examples):
+        raise ValueError("PAC review-token coverage inputs must have matching lengths")
+    coverage: dict[str, int] = {}
+    for (_, completion), encoded in zip(examples, encoded_examples):
+        if len(encoded) != 6:
+            raise ValueError("PAC review-token coverage requires six-field encoded examples")
+        payload = json.loads(completion)
+        decision = payload.get("intent_decision", "NONE")
+        if decision == "NONE":
+            continue
+        if decision not in INTENTION_REVIEW_DECISIONS:
+            raise ValueError(f"unsupported intention review decision for token coverage: {decision!r}")
+        review_mask = encoded[5]
+        if len(review_mask) != len(encoded[1]):
+            raise ValueError("PAC review-token mask must align with labels")
+        positions = [index for index, marked in enumerate(review_mask) if marked]
+        if not positions:
+            raise ValueError(f"review fields for {decision} have no supervised tokenizer positions")
+        if any(encoded[1][index] == -100 for index in positions):
+            raise ValueError(f"review fields for {decision} include an unsupervised token")
+        coverage[decision] = coverage.get(decision, 0) + len(positions)
+    return coverage
+
+
 def validate_action_token_coverage(
     examples: list[tuple[str, str]],
     encoded_examples: list[tuple],
@@ -569,7 +668,7 @@ def validate_action_token_coverage(
         expected_actions.add(action)
     coverage = {action: 0 for action in expected_actions}
     for (_, completion), encoded in zip(examples, encoded_examples):
-        if len(encoded) not in {4, 5}:
+        if len(encoded) not in {4, 5, 6}:
             raise ValueError("PAC encoded intention example must include its token mask and sample weight")
         input_ids, labels, action_mask, _ = encoded[:4]
         if len(input_ids) != len(labels) or len(action_mask) != len(labels):
@@ -1006,20 +1105,26 @@ def train(
         action_mask = action_value_token_mask(
             tokenizer, completion, input_ids, labels
         )
+        review_mask = review_value_token_mask(
+            tokenizer, completion, input_ids, labels
+        )
         sample_weight = dialogue_group_loss_weights[
             dialogue_training_group_key(prompt, completion)
         ]
         intention = json.loads(completion)["action"]
         priority_weight = intention_token_priority_weight(
-            intention, sum(action_mask)
+            intention, sum(action_mask) + sum(review_mask)
         )
         encoded_train.append((
-            input_ids, labels, action_mask, sample_weight, priority_weight
+            input_ids, labels, action_mask, sample_weight, priority_weight, review_mask
         ))
     action_token_coverage = validate_action_token_coverage(
         train_examples, encoded_train
     )
     action_token_span_coverage = action_token_span_counts(
+        train_examples, encoded_train
+    )
+    review_token_coverage = validate_review_token_coverage(
         train_examples, encoded_train
     )
     priority_weight_values = [row[4] for row in encoded_train]
@@ -1068,13 +1173,17 @@ def train(
             priority_weights: list[float] = []
             for row_index, (
                 input_values, label_values, action_values, action_weight,
-                intention_priority_weight,
+                intention_priority_weight, review_values,
             ) in enumerate(examples):
                 sequence_length = len(input_values)
                 input_ids[row_index, :sequence_length] = torch.tensor(input_values, dtype=torch.long)
                 labels[row_index, :sequence_length] = torch.tensor(label_values, dtype=torch.long)
+                priority_values = [
+                    action_value or review_value
+                    for action_value, review_value in zip(action_values, review_values)
+                ]
                 priority_token_mask[row_index, :sequence_length] = torch.tensor(
-                    action_values, dtype=torch.bool
+                    priority_values, dtype=torch.bool
                 )
                 attention_mask[row_index, :sequence_length] = 1
                 sample_weights.append(action_weight)
@@ -1150,9 +1259,10 @@ def train(
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
             "equal total contribution per implemented motor-action class and the open "
-            "UNMAPPED_INTENT class across dialogue modes; implemented action tokens retain "
-            "the legacy 8x weight, while free-form intention text receives a fixed extra "
-            "loss budget distributed across its complete token span"
+            "UNMAPPED_INTENT class across dialogue modes; action and explicit non-NONE review "
+            "fields share a fixed per-example priority-token budget; implemented action tokens "
+            "retain the legacy 8x weight, while free-form intentions distribute their extra "
+            "loss budget across all prioritized intention and review tokens"
         ),
         "action_token_loss_weight": action_token_loss_weight,
         "open_intent_extra_loss_budget": action_token_loss_weight - 1.0,
@@ -1172,6 +1282,7 @@ def train(
         "action_priority_token_count": sum(action_token_span_coverage.values()),
         "action_token_target_coverage": action_token_coverage,
         "action_token_span_coverage": action_token_span_coverage,
+        "review_token_coverage": review_token_coverage,
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "micro_batch_size": micro_batch_size,
