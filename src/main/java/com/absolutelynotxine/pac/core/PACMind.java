@@ -485,7 +485,7 @@ public final class PACMind {
         CompoundTag root = new CompoundTag();
         root.putUUID("subjectId", subjectId);
         root.putBoolean("alive", alive);
-        root.putInt("mindSchemaVersion", 3);
+        root.putInt("mindSchemaVersion", 4);
         root.putLong("cognitiveClockTicks", cognitiveClockTicks);
         root.putLong("lastInternalIntentionReviewTick", lastInternalIntentionReviewTick);
         // Derived legacy field allows older builds to read a compatible clock.
