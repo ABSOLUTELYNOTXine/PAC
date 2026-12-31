@@ -482,6 +482,56 @@ final class PACReasoningCoreTest {
     }
 
     @Test
+    void privateDeliberationCanProposeANewPersonalGoalWhenNoIntentionsExist() {
+        UUID subjectId = UUID.randomUUID();
+        PACReasoningCore core = new PACReasoningCore(subjectId);
+        assertFalse(core.hasReviewableIntentions());
+
+        assertTrue(core.reviewProposedIntention(
+                "",
+                PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "check the slope for oak logs",
+                null,
+                100L
+        ));
+
+        PACReasoningCore.GoalSnapshot proposal = core.snapshot().activeGoals().stream()
+                .filter(goal -> goal.kind()
+                        == PACReasoningCore.GoalKind.CONSIDER_PROPOSED_INTENTION)
+                .findFirst().orElseThrow();
+        assertEquals("check the slope for oak logs", proposal.target());
+        assertEquals(PACReasoningCore.GoalStatus.ACTIVE, proposal.status());
+        assertTrue(proposal.rationale().contains("private reflection"));
+        assertTrue(proposal.rationale().contains("not been adopted, attempted, or executed"));
+        assertTrue(core.hasReviewableIntentions());
+        assertTrue(core.snapshot().reflections().stream()
+                .anyMatch(reflection -> reflection.kind().equals("intention_self_proposed")
+                        && reflection.explanation().contains("not been attempted or executed")));
+        assertTrue(core.snapshot().reasoningTrace().stream()
+                .anyMatch(step -> step.type().equals("intention_self_proposed")));
+    }
+
+    @Test
+    void privateProposalRejectsSocialContextBlankTextAndDuplicateOpenIntentions() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        UUID speaker = UUID.randomUUID();
+
+        assertFalse(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "ask Flint whether the cave report was firsthand", speaker, 1L));
+        assertFalse(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "", null, 2L));
+        assertTrue(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "ask Flint whether the cave report was firsthand", null, 3L));
+        assertFalse(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "ask Flint whether the cave report was firsthand", null, 4L));
+        assertEquals(1, core.snapshot().activeGoalCount());
+    }
+
+    @Test
     void reportsReviewableIntentionsOnlyWhileConsideredOrAdoptedGoalsRemainOpen() {
         PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
         assertFalse(core.hasReviewableIntentions());
