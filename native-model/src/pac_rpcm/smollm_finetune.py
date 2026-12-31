@@ -38,20 +38,25 @@ Return only the structured reply requested by the user context."""
 
 
 
-ALLOWED_ACTIONS = frozenset({
+EXECUTABLE_ACTIONS = frozenset({
     "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM",
 })
+MAX_INTENT_TEXT_CHARS = 256
 
 OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-The action field must contain exactly one of these values: NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM.
+The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not require a special naming format.
+Use NONE when you have no immediate action you currently intend to take. FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM are currently implemented Minecraft actions, not a limit on the intentions you may express.
+When another grounded intention better describes your decision, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive. Use your own concise wording.
+An action description is an intention proposal, not permission to execute an arbitrary game effect. Unimplemented intentions remain valid proposals and are not executed by guessing.
 For incoming messages:
-- FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when the speaker clearly asks you to come along, follow them, or move together.
-- STOP means remain at the current position and stop moving. Choose it only for a direct instruction to wait here, stay here, hold position, or stop moving. It does not mean avoid an area, stand behind something, or walk to a named place.
-- COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when the message explicitly asks for pickup and VISIBLE_COLLECTIBLE_ITEM names a real visible item in the supplied context.
-- NONE means ordinary conversation, questions, observations, warnings, suggestions, and plans that do not request one of those three actions.
-Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. Do not infer an action from a reply you are writing.
-The reply field must always be one plain JSON string containing one or two short natural spoken sentences. Never put an object, array, action label, or second JSON structure inside reply. For incoming messages, answer naturally and do not use [SILENCE].
+- FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when you independently decide to accompany them.
+- STOP means remain at the current position and stop moving. Choose it only when you decide to hold your position.
+- COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when you decide to collect the real visible item named in the supplied context.
+- NONE means no immediate action intention is being proposed. It does not mean agreement, obedience or acceptance.
+Choose an intention based on the whole context, your current plans, needs, observations and relationships. You may accept, refuse, postpone or reinterpret a request. The selected intention must agree with the decision expressed in the reply. Do not infer an intention merely from a request or from a phrase you are writing.
+The reply field must be one plain JSON string containing one or two short natural spoken sentences, or exactly [SILENCE] when you deliberately choose not to speak. Silence is a valid communicative choice, not a fallback for uncertainty, missing context or malformed output. A silent turn may still carry an independent intention.
+Never put an object, array, action label, or second JSON structure inside reply.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
@@ -59,12 +64,13 @@ Do not add Markdown, explanations, extra fields, or text before or after the JSO
 
 INITIATIVE_OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-For peer-to-peer initiative, the action field must always be NONE.
-The reply field must always be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
-Use exactly [SILENCE] only when there is no useful grounded information to share. Do not invent an update just to fill the reply.
+The action field may contain a short, free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
+The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
+Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Do not invent an update just to fill the reply. Silence does not erase an independently selected intention.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
+
 def training_prompt(prompt: str) -> str:
     """Build a mode-specific prompt matching the in-game output contract."""
     prefix = prompt.strip()
@@ -101,6 +107,27 @@ def parse_structured_output(text: str) -> dict[str, object] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def is_valid_intent_text(value: object) -> bool:
+    """Accept concise free-form intention text, not only machine-like action labels."""
+    if not isinstance(value, str):
+        return False
+    normalized = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", value)
+    normalized = " ".join(normalized.split())
+    return 0 < len(normalized) <= MAX_INTENT_TEXT_CHARS
+
+
+def normalize_intent_text(value: str) -> str:
+    """Collapse whitespace and canonicalize only the executable action names."""
+    if not is_valid_intent_text(value):
+        raise ValueError(f"invalid PAC intention text: {value!r}")
+    normalized = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", value)
+    normalized = " ".join(normalized.split())
+    for action in EXECUTABLE_ACTIONS:
+        if normalized.casefold() == action.casefold():
+            return action
+    return normalized
+
+
 def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
     if not isinstance(payload, dict):
         return False
@@ -122,7 +149,7 @@ def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
         reply_text.startswith("[") and reply_text.casefold() != "[silence]"
     ):
         return False
-    if not isinstance(action, str) or action not in ALLOWED_ACTIONS:
+    if not is_valid_intent_text(action):
         return False
     if not isinstance(person, str) or not isinstance(sentiment, str) or sentiment not in {"neutral", "negative"}:
         return False
@@ -185,10 +212,10 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
-        # The runtime asks the model to choose a bounded action before writing
-        # free-form text, so canonicalise even legacy corpus rows to that order.
+        # The runtime asks the model to choose an open-vocabulary intent label
+        # before its spoken reply, so canonicalise legacy rows to that order.
         canonical_payload = {
-            "action": payload["action"],
+            "action": normalize_intent_text(payload["action"]),
             "report_person": payload["report_person"],
             "report_sentiment": payload["report_sentiment"],
             "reply": payload["reply"],
@@ -210,9 +237,9 @@ def split_examples(
     if not 0.0 < validation_fraction < 1.0:
         raise ValueError("validation_fraction must be between zero and one")
 
-    # Preserve both action labels and the proactive-vs-incoming dialogue mode.
-    # Initiative prompts use a different message shape and must appear in held-out
-    # evaluation instead of disappearing inside the much larger NONE class.
+    # Keep implemented motor actions separate, but treat free-form intent
+    # descriptions as one open class so varied wording can still reach holdout.
+    # Initiative prompts retain their own speech/silence strata.
     grouped_indices: dict[tuple[str, str, str], list[int]] = {}
     for index, (prompt, completion) in enumerate(examples):
         try:
@@ -220,8 +247,9 @@ def split_examples(
         except json.JSONDecodeError as error:
             raise ValueError(f"invalid structured target at example {index}") from error
         action = payload.get("action") if isinstance(payload, dict) else None
-        if action not in ALLOWED_ACTIONS:
+        if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
+        action_group = intention_loss_class(action)
         message = _message_from_prompt(prompt)
         if message.startswith("Speak to "):
             interaction_type = "initiative"
@@ -234,7 +262,7 @@ def split_examples(
             initiative_mode = "silence" if isinstance(reply, str) and reply.strip().casefold() == "[silence]" else "speech"
         else:
             initiative_mode = "standard"
-        grouped_indices.setdefault((action, interaction_type, initiative_mode), []).append(index)
+        grouped_indices.setdefault((action_group, interaction_type, initiative_mode), []).append(index)
 
     rng = random.Random(seed)
     validation_set: set[int] = set()
@@ -258,10 +286,16 @@ def split_examples(
 
 
 
+def intention_loss_class(value: str) -> str:
+    """Balance implemented motor commands separately from open-vocabulary proposals."""
+    normalized = normalize_intent_text(value)
+    return normalized if normalized in EXECUTABLE_ACTIONS else "UNMAPPED_INTENT"
+
+
 def action_class_loss_weights(
     examples: list[tuple[str, str]]
 ) -> dict[str, float]:
-    """Give each represented action class equal total loss contribution."""
+    """Balance known actions independently while treating free-form intentions as one open class."""
     if not examples:
         raise ValueError("cannot weight an empty PAC dialogue dataset")
     counts: dict[str, int] = {}
@@ -271,14 +305,15 @@ def action_class_loss_weights(
         except json.JSONDecodeError as error:
             raise ValueError(f"invalid structured target at example {index}") from error
         action = payload.get("action") if isinstance(payload, dict) else None
-        if action not in ALLOWED_ACTIONS:
+        if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
-        counts[action] = counts.get(action, 0) + 1
+        group = intention_loss_class(action)
+        counts[group] = counts.get(group, 0) + 1
     represented_classes = len(counts)
     total_examples = len(examples)
     return {
-        action: total_examples / (represented_classes * count)
-        for action, count in counts.items()
+        group: total_examples / (represented_classes * count)
+        for group, count in counts.items()
     }
 
 def dialogue_training_group_key(prompt: str, completion: str) -> str:
@@ -287,8 +322,9 @@ def dialogue_training_group_key(prompt: str, completion: str) -> str:
     except json.JSONDecodeError as error:
         raise ValueError("invalid structured target for dialogue loss weighting") from error
     action = payload.get("action") if isinstance(payload, dict) else None
-    if action not in ALLOWED_ACTIONS:
+    if not is_valid_intent_text(action):
         raise ValueError(f"unsupported action target for dialogue loss weighting: {action!r}")
+    action_group = intention_loss_class(action)
 
     message = _message_from_prompt(prompt)
     if message.startswith("Speak to "):
@@ -302,7 +338,7 @@ def dialogue_training_group_key(prompt: str, completion: str) -> str:
         mode = "incoming_contextual"
     else:
         mode = "incoming"
-    return f"{action}:{mode}"
+    return f"{action_group}:{mode}"
 
 
 def dialogue_training_group_loss_weights(
@@ -317,7 +353,7 @@ def dialogue_training_group_loss_weights(
     group_counts: dict[str, int] = {}
     for prompt, completion in examples:
         payload = json.loads(completion)
-        action = payload["action"]
+        action = intention_loss_class(payload["action"])
         group = dialogue_training_group_key(prompt, completion)
         action_counts[action] = action_counts.get(action, 0) + 1
         group_counts[group] = group_counts.get(group, 0) + 1
@@ -341,13 +377,20 @@ def score_action_predictions(
     expected_actions: list[str], predicted_actions: list[str | None]
 ) -> dict[str, object]:
     if len(expected_actions) != len(predicted_actions):
-        raise ValueError("expected and predicted action counts must match")
-    if any(action not in ALLOWED_ACTIONS for action in expected_actions):
-        raise ValueError("expected actions must belong to the PAC action contract")
+        raise ValueError("expected actions and predicted actions counts must match")
+    if any(not is_valid_intent_text(action) for action in expected_actions):
+        raise ValueError("expected actions must be valid PAC intention text")
 
+    expected_actions = [normalize_intent_text(action).casefold() for action in expected_actions]
+    predicted_actions = [
+        normalize_intent_text(action).casefold() if is_valid_intent_text(action) else None
+        for action in predicted_actions
+    ]
+    labels = set(expected_actions)
+    labels.update(action for action in predicted_actions if action is not None)
     per_action: dict[str, dict[str, float | int]] = {}
     f1_scores: list[float] = []
-    for action in sorted(ALLOWED_ACTIONS):
+    for action in sorted(labels):
         support = sum(expected == action for expected in expected_actions)
         predicted = sum(actual == action for actual in predicted_actions)
         true_positive = sum(
@@ -365,8 +408,7 @@ def score_action_predictions(
             "recall": recall,
             "f1": f1,
         }
-        if support:
-            f1_scores.append(f1)
+        f1_scores.append(f1)
 
     correct = sum(expected == actual for expected, actual in zip(expected_actions, predicted_actions))
     count = len(expected_actions)
@@ -377,16 +419,32 @@ def score_action_predictions(
         "per_action": per_action,
     }
 
+def intention_token_priority_weight(intention: str, token_count: int) -> float:
+    """Keep the extra loss budget fixed for free-form intention text."""
+    if token_count < 1:
+        raise ValueError("intention token count must be positive")
+    normalized = normalize_intent_text(intention)
+    if normalized in EXECUTABLE_ACTIONS:
+        return ACTION_TOKEN_LOSS_WEIGHT
+    return 1.0 + (ACTION_TOKEN_LOSS_WEIGHT - 1.0) / token_count
+
+
 def action_value_token_mask(
     tokenizer,
     completion: str,
     input_ids: list[int],
     labels: list[int],
 ) -> list[bool]:
-    """Mark only the supervised tokens that encode the JSON action value."""
-    match = re.search(r'"action"\s*:\s*"([^"]+)"', completion)
-    if match is None or match.group(1) not in ALLOWED_ACTIONS:
-        raise ValueError("PAC target is missing a valid JSON action field")
+    """Mark the complete escaped JSON string that encodes the subject's intention."""
+    match = re.search(r'"action"\s*:\s*"((?:\\.|[^"\\])*)"', completion)
+    if match is None:
+        raise ValueError("PAC target is missing an action intention field")
+    try:
+        action_value = json.loads('"' + match.group(1) + '"')
+    except json.JSONDecodeError as error:
+        raise ValueError("PAC target has a malformed action intention string") from error
+    if not is_valid_intent_text(action_value):
+        raise ValueError("PAC target is missing valid PAC intention text")
 
     encoded = tokenizer(
         completion,
@@ -425,21 +483,28 @@ def action_value_token_mask(
 
 def validate_action_token_coverage(
     examples: list[tuple[str, str]],
-    encoded_examples: list[tuple[list[int], list[int], list[bool], float]],
+    encoded_examples: list[tuple],
 ) -> dict[str, int]:
-    """Fail if an exact action-field span is absent from any supervised example."""
+    """Fail if any intention-text span is absent from its supervised example."""
     if len(examples) != len(encoded_examples):
         raise ValueError("PAC action-token coverage inputs must have matching lengths")
-    coverage = {action: 0 for action in ALLOWED_ACTIONS}
+    expected_actions: set[str] = set()
+    for _, completion in examples:
+        payload = json.loads(completion)
+        action = payload.get("action") if isinstance(payload, dict) else None
+        if not is_valid_intent_text(action):
+            raise ValueError(f"unsupported action target for token coverage: {action!r}")
+        expected_actions.add(action)
+    coverage = {action: 0 for action in expected_actions}
     for (_, completion), encoded in zip(examples, encoded_examples):
-        if len(encoded) != 4:
-            raise ValueError("PAC encoded action example must include its exact token mask")
-        input_ids, labels, action_mask, _ = encoded
+        if len(encoded) not in {4, 5}:
+            raise ValueError("PAC encoded intention example must include its token mask and sample weight")
+        input_ids, labels, action_mask, _ = encoded[:4]
         if len(input_ids) != len(labels) or len(action_mask) != len(labels):
             raise ValueError("PAC action-token mask must align with input IDs and labels")
         payload = json.loads(completion)
         action = payload.get("action") if isinstance(payload, dict) else None
-        if action not in ALLOWED_ACTIONS:
+        if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target for token coverage: {action!r}")
         positions = [index for index, marked in enumerate(action_mask) if marked]
         if not positions:
@@ -455,12 +520,15 @@ def validate_action_token_coverage(
 
 def action_token_span_counts(
     examples: list[tuple[str, str]],
-    encoded_examples: list[tuple[list[int], list[int], list[bool], float]],
+    encoded_examples: list[tuple],
 ) -> dict[str, int]:
-    counts = {action: 0 for action in ALLOWED_ACTIONS}
-    for (_, completion), (_, _, mask, _) in zip(examples, encoded_examples):
+    counts: dict[str, int] = {}
+    for (_, completion), encoded in zip(examples, encoded_examples):
+        mask = encoded[2]
         action = json.loads(completion)["action"]
-        counts[action] += sum(mask)
+        if not is_valid_intent_text(action):
+            raise ValueError(f"invalid action label in token-span counts: {action!r}")
+        counts[action] = counts.get(action, 0) + sum(mask)
     return counts
 
 def encode_dialogue(
@@ -507,6 +575,8 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
     valid_schema = 0
     nonempty_reply = 0
     valid_action = 0
+    known_action = 0
+    unmapped_intent = 0
     exact_input_echo = 0
     replies: list[str] = []
     assistant_style_replies = 0
@@ -572,7 +642,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         expected_action = (
             expected_payload.get("action") if expected_payload is not None else None
         )
-        if expected_action not in ALLOWED_ACTIONS:
+        if not is_valid_intent_text(expected_action):
             raise ValueError("held-out PAC example has an invalid expected action label")
         expected_reply = expected_payload.get("reply") if expected_payload is not None else ""
         expected_silence = isinstance(expected_reply, str) and expected_reply.strip().casefold() == "[silence]"
@@ -584,9 +654,13 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             bucket["valid_json"] += 1
             reply = payload.get("reply")
             action = payload.get("action")
-            if isinstance(action, str) and action in ALLOWED_ACTIONS:
+            if is_valid_intent_text(action):
                 valid_action += 1
-                predicted_action = action
+                predicted_action = normalize_intent_text(action)
+                if normalize_intent_text(action) in EXECUTABLE_ACTIONS:
+                    known_action += 1
+                else:
+                    unmapped_intent += 1
             if isinstance(reply, str) and reply.strip():
                 candidate_reply = reply.strip()
                 if candidate_reply.casefold() == "[silence]":
@@ -664,6 +738,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "valid_schema_rate": valid_schema / denominator,
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
+        "valid_intent_rate": valid_action / denominator,
+        "known_action_rate": known_action / denominator,
+        "unmapped_intent_rate": unmapped_intent / denominator,
         "action_classification": score_action_predictions(expected_actions, predicted_actions),
         "interaction_quality": interaction_quality,
         "unique_reply_rate": len(set(replies)) / max(1, len(replies)),
@@ -699,9 +776,9 @@ def weighted_causal_lm_batch_loss(
     sample_weights: list[float],
     gradient_accumulation: int,
     priority_token_mask: torch.Tensor | None = None,
-    priority_token_weight: float = 1.0,
+    priority_token_weight: float | list[float] = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return per-example loss with extra weight only on exact action-field tokens."""
+    """Return per-example loss with extra weight only on exact intention-field tokens."""
     if logits.ndim != 3 or labels.ndim != 2:
         raise ValueError("batched PAC language logits/labels have invalid dimensions")
     if logits.shape[:2] != labels.shape:
@@ -712,8 +789,19 @@ def weighted_causal_lm_batch_loss(
         raise ValueError("gradient_accumulation must be positive")
     if labels.shape[1] < 2:
         raise ValueError("batched PAC dialogue must contain at least two tokens")
-    if not math.isfinite(priority_token_weight) or priority_token_weight < 1.0:
-        raise ValueError("priority_token_weight must be finite and at least one")
+    if isinstance(priority_token_weight, (int, float)):
+        priority_weights = [float(priority_token_weight)] * labels.shape[0]
+    else:
+        try:
+            priority_weights = [float(weight) for weight in priority_token_weight]
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                "priority_token_weight must be a number or a sequence of numbers"
+            ) from error
+        if len(priority_weights) != labels.shape[0]:
+            raise ValueError("one priority-token weight is required per batched dialogue")
+    if any(not math.isfinite(weight) or weight < 1.0 for weight in priority_weights):
+        raise ValueError("priority_token_weight values must be finite and at least one")
     if priority_token_mask is not None:
         if priority_token_mask.shape != labels.shape:
             raise ValueError("priority token mask must align with PAC labels")
@@ -730,15 +818,20 @@ def weighted_causal_lm_batch_loss(
     )
     supervised_mask = shift_labels.ne(-100)
     token_weights = supervised_mask.to(dtype=token_losses.dtype)
-    if priority_token_mask is not None and priority_token_weight > 1.0:
+    if priority_token_mask is not None and any(weight > 1.0 for weight in priority_weights):
         priority_mask = priority_token_mask[:, 1:].to(
             device=labels.device, dtype=torch.bool
         )
         if torch.any(priority_mask & ~supervised_mask):
             raise ValueError("priority token mask marks a non-supervised target token")
+        priority_weight_tensor = torch.tensor(
+            priority_weights,
+            dtype=token_losses.dtype,
+            device=labels.device,
+        ).unsqueeze(1)
         token_weights = torch.where(
             priority_mask,
-            torch.full_like(token_weights, priority_token_weight),
+            priority_weight_tensor.expand_as(token_weights),
             token_weights,
         )
     per_example_losses = (
@@ -815,13 +908,24 @@ def train(
         sample_weight = dialogue_group_loss_weights[
             dialogue_training_group_key(prompt, completion)
         ]
-        encoded_train.append((input_ids, labels, action_mask, sample_weight))
+        intention = json.loads(completion)["action"]
+        priority_weight = intention_token_priority_weight(
+            intention, sum(action_mask)
+        )
+        encoded_train.append((
+            input_ids, labels, action_mask, sample_weight, priority_weight
+        ))
     action_token_coverage = validate_action_token_coverage(
         train_examples, encoded_train
     )
     action_token_span_coverage = action_token_span_counts(
         train_examples, encoded_train
     )
+    priority_weight_values = [row[4] for row in encoded_train]
+    open_intent_priority_weights = [
+        row[4] for (_, completion), row in zip(train_examples, encoded_train)
+        if intention_loss_class(json.loads(completion)["action"]) == "UNMAPPED_INTENT"
+    ]
     optimizer = torch.optim.AdamW(
         [parameter for parameter in model.parameters() if parameter.requires_grad],
         lr=learning_rate,
@@ -860,8 +964,10 @@ def train(
             attention_mask = torch.zeros_like(input_ids)
             priority_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
             sample_weights: list[float] = []
+            priority_weights: list[float] = []
             for row_index, (
-                input_values, label_values, action_values, action_weight
+                input_values, label_values, action_values, action_weight,
+                intention_priority_weight,
             ) in enumerate(examples):
                 sequence_length = len(input_values)
                 input_ids[row_index, :sequence_length] = torch.tensor(input_values, dtype=torch.long)
@@ -871,6 +977,7 @@ def train(
                 )
                 attention_mask[row_index, :sequence_length] = 1
                 sample_weights.append(action_weight)
+                priority_weights.append(intention_priority_weight)
 
             output_values = model(
                 input_ids=input_ids,
@@ -886,7 +993,7 @@ def train(
                 sample_weights,
                 accumulation_divisor,
                 priority_token_mask=priority_token_mask,
-                priority_token_weight=action_token_loss_weight,
+                priority_token_weight=priority_weights,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
@@ -941,11 +1048,26 @@ def train(
         "action_class_loss_weights": class_loss_weights,
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
-            "equal total contribution per action class and dialogue group; action-label "
-            "tokens receive an 8x token loss weight so the bounded decision is not drowned "
-            "out by the longer natural-language reply"
+            "equal total contribution per implemented motor-action class and the open "
+            "UNMAPPED_INTENT class across dialogue modes; implemented action tokens retain "
+            "the legacy 8x weight, while free-form intention text receives a fixed extra "
+            "loss budget distributed across its complete token span"
         ),
         "action_token_loss_weight": action_token_loss_weight,
+        "open_intent_extra_loss_budget": action_token_loss_weight - 1.0,
+        "priority_token_weight_range": {
+            "minimum": min(priority_weight_values, default=1.0),
+            "maximum": max(priority_weight_values, default=1.0),
+            "mean": sum(priority_weight_values) / max(1, len(priority_weight_values)),
+        },
+        "open_intent_priority_weight_range": {
+            "minimum": min(open_intent_priority_weights, default=1.0),
+            "maximum": max(open_intent_priority_weights, default=1.0),
+            "mean": (
+                sum(open_intent_priority_weights) / len(open_intent_priority_weights)
+                if open_intent_priority_weights else 1.0
+            ),
+        },
         "action_priority_token_count": sum(action_token_span_coverage.values()),
         "action_token_target_coverage": action_token_coverage,
         "action_token_span_coverage": action_token_span_coverage,

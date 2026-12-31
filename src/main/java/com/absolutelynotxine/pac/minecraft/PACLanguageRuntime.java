@@ -50,25 +50,29 @@ public final class PACLanguageRuntime {
             INVENTORY describes carried items. VISIBLE_COLLECTIBLE_ITEM=none means no pickup target was confirmed, not that the whole scene was scanned.
             Only state that a nearby object is present when direct recent perception or a clearly first-person memory explicitly confirms it.
             A player's or peer's statement is a report, not your own observation. Do not turn it into "I saw" or a confirmed fact.
+            MEMORY entries named unimplemented_intent_proposal are past proposals, not proof that an action was attempted, completed, possible or accepted by another subject.
             If something is unknown, say so or ask where it is. Never invent a campfire, shelter, workbench, cooking place or other familiar prop.
             """;
     private static final Pattern PARTIAL_REPLY_PATTERN = Pattern.compile(
             "\"reply\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final Pattern PARTIAL_ACTION_PATTERN = Pattern.compile(
-            "\"action\"\\s*:\\s*\"(NONE|FOLLOW_SPEAKER|STOP|COLLECT_VISIBLE_ITEM)\"",
+            "\"action\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\]){1,256})\"",
             Pattern.CASE_INSENSITIVE);
     private static final String TURN_OUTPUT_CONTRACT = """
             TASK=reply-json
             OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-            The action field must contain exactly one of these values: NONE, FOLLOW_SPEAKER, STOP, COLLECT_VISIBLE_ITEM.
-            Actions are immediate behavior decisions you accept and intend to carry out now, not labels for every request mentioned in the message.
+            The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not have to use a special naming format.
+            Use NONE when you have no immediate action you currently intend to take. The existing Minecraft adapter recognizes FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM. These are implemented capabilities, not a limit on the intentions you may express.
+            When a different grounded intention better describes what you choose, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive. Use your own concise wording rather than forcing a new intention into an unrelated existing label.
+            Intention descriptions are proposals expressing your own current decision, not permission to execute arbitrary game effects. The runtime maps only the already implemented Minecraft capabilities. Any other intention description is preserved for later interpretation and is never converted to another action by guessing.
             For incoming messages:
-            - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when the speaker clearly asks you to come along, follow them, or move together.
-            - STOP means remain at the current position and stop moving. Choose it only for a direct instruction to wait here, stay here, hold position, or stop moving. It does not mean avoid an area, stand behind something, or walk to a named place.
-            - COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when the message explicitly asks for pickup and VISIBLE_COLLECTIBLE_ITEM names a real visible item in the supplied context.
-            - NONE means ordinary conversation, questions, observations, warnings, suggestions, plans, or a request you decline or defer. You may refuse or postpone a request when your own plans, safety, needs, or context give you a reason.
-            Use NONE when the request is ambiguous, the requested target is not visible, or the context does not support the action. The selected action must agree with the decision expressed in the reply. Do not infer an action from a reply you are writing.
-            The reply field must always be one plain JSON string containing one or two short natural spoken sentences. Never put an object, array, action label, or second JSON structure inside reply. For incoming messages, answer naturally and do not use [SILENCE].
+            - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when you independently decide to accompany them.
+            - STOP means remain at the current position and stop moving. Choose it only when you decide to hold your position.
+            - COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when you decide to collect the real visible item named in the supplied context.
+            - NONE means no immediate mapped or newly proposed action is being taken. It does not mean agreement, obedience or acceptance.
+            Choose an intention based on the whole context, your current plans, needs, observations and relationships. You may accept, refuse, postpone or reinterpret a request. The selected intention must agree with the decision expressed in the reply. Do not infer an intention merely from a request or from a phrase you are writing.
+            The reply field must be one plain JSON string containing one or two short natural spoken sentences, or exactly [SILENCE] when you deliberately choose not to speak. Silence is a valid communicative choice, not a fallback for uncertainty, missing context or malformed output. A silent turn may still carry an independent intention.
+            Never put an object, array, action label, or second JSON structure inside reply.
             Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
             Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
             Do not add Markdown, explanations, extra fields, or text before or after the JSON object.
@@ -76,9 +80,9 @@ public final class PACLanguageRuntime {
     private static final String INITIATIVE_OUTPUT_CONTRACT = """
             TASK=reply-json
             OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
-            For peer-to-peer initiative, the action field must always be NONE.
-            The reply field must always be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
-            Use exactly [SILENCE] only when there is no useful grounded information to share. Do not invent an update just to fill the reply.
+            The action field may contain a short, free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
+            The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
+            Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Do not invent an update just to fill the reply. Silence does not erase an independently selected intention.
             Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
             Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
             Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object.
@@ -132,10 +136,17 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Proactive language requires a valid nearby addressee."));
         }
-        return submit(subject.getUUID(), buildInitiativePrompt(subject, peerId, peerName))
-                .thenApply(PACLanguageRuntime::parseLanguageTurn);
+        Prompt prompt = buildInitiativePrompt(subject, peerId, peerName);
+        return submit(subject.getUUID(), prompt)
+                .thenApply(raw -> parseLanguageTurn(raw)
+                        .withVisibleItemTarget(prompt.visibleItemTargetId()));
     }
 
+    /**
+     * Minecraft actions that currently have executable adapters.
+     * This enum is not the model's intention vocabulary; unmapped proposals
+     * are preserved separately in LanguageTurn.
+     */
     public enum ActionIntent {
         NONE,
         FOLLOW_SPEAKER,
@@ -146,6 +157,7 @@ public final class PACLanguageRuntime {
     public record LanguageTurn(
             String reply,
             ActionIntent action,
+            String unmappedIntent,
             String reportPerson,
             boolean negativeSocialReport,
             UUID visibleItemTargetId
@@ -154,28 +166,39 @@ public final class PACLanguageRuntime {
             reply = sanitizeGeneratedText(reply);
             if (Set.of("undefined", "null", "n/a", "tbd", "placeholder")
                     .contains(reply.strip().toLowerCase(Locale.ROOT))) {
-                // Preserve a valid action, but never speak a model/data placeholder.
                 reply = SILENCE;
             }
             if (reply.length() > MAX_REPLY_CHARS) {
                 reply = reply.substring(0, MAX_REPLY_CHARS).stripTrailing();
             }
             action = action == null ? ActionIntent.NONE : action;
+            unmappedIntent = normalizeIntentText(unmappedIntent);
+            if (unmappedIntent.equalsIgnoreCase("NONE") || isExecutableIntent(unmappedIntent)) {
+                unmappedIntent = "";
+            }
             reportPerson = reportPerson == null ? "" : reportPerson.strip();
             if (reportPerson.length() > 64) reportPerson = reportPerson.substring(0, 64);
         }
 
         public LanguageTurn(
+                String reply, ActionIntent action, String reportPerson,
+                boolean negativeSocialReport, UUID visibleItemTargetId) {
+            this(reply, action, "", reportPerson, negativeSocialReport, visibleItemTargetId);
+        }
+
+        public LanguageTurn(
                 String reply, ActionIntent action, String reportPerson, boolean negativeSocialReport) {
-            this(reply, action, reportPerson, negativeSocialReport, null);
+            this(reply, action, "", reportPerson, negativeSocialReport, null);
         }
 
         public LanguageTurn(String reply, ActionIntent action) {
-            this(reply, action, "", false, null);
+            this(reply, action, "", "", false, null);
         }
 
         LanguageTurn withVisibleItemTarget(UUID targetId) {
-            return new LanguageTurn(reply, action, reportPerson, negativeSocialReport, targetId);
+            return new LanguageTurn(
+                    reply, action, unmappedIntent, reportPerson,
+                    negativeSocialReport, targetId);
         }
 
         /** A silent reply suppresses speech without erasing the separately parsed action. */
@@ -183,12 +206,16 @@ public final class PACLanguageRuntime {
             return !reply.isBlank() && !reply.equalsIgnoreCase(SILENCE);
         }
 
+        public boolean hasUnmappedIntent() {
+            return !unmappedIntent.isBlank();
+        }
+
         public boolean hasAction() {
             return action != ActionIntent.NONE;
         }
     }
 
-    /** Generate a PAC-native conversational reply and a bounded action proposal. */
+    /** Generate a PAC-native conversational reply and an open-vocabulary intention proposal. */
     public static CompletableFuture<LanguageTurn> generateTurn(
             PACSubjectEntity subject, SpeechMessage heard) {
         if (subject == null || heard == null || !isServerThread(subject)) {
@@ -219,15 +246,11 @@ public final class PACLanguageRuntime {
                     cleaned.substring(firstBrace, lastBrace + 1)).getAsJsonObject();
             String reply = object.has("reply") && !object.get("reply").isJsonNull()
                     ? object.get("reply").getAsString() : "";
-            ActionIntent action = ActionIntent.NONE;
-            if (object.has("action") && !object.get("action").isJsonNull()) {
-                try {
-                    action = ActionIntent.valueOf(
-                            object.get("action").getAsString().strip().toUpperCase(Locale.ROOT));
-                } catch (IllegalArgumentException ignored) {
-                    action = ActionIntent.NONE;
-                }
-            }
+            String actionText = object.has("action") && !object.get("action").isJsonNull()
+                    ? normalizeIntentText(object.get("action").getAsString()) : "";
+            ActionIntent action = executableAction(actionText);
+            String unmappedIntent = action == ActionIntent.NONE && !actionText.isBlank()
+                    && !actionText.equalsIgnoreCase("NONE") ? actionText : "";
             String reportPerson = object.has("report_person") && !object.get("report_person").isJsonNull()
                     ? object.get("report_person").getAsString().replaceAll("[\\r\\n]+", " ").strip()
                     : "";
@@ -235,7 +258,9 @@ public final class PACLanguageRuntime {
                     ? object.get("report_sentiment").getAsString().strip() : "neutral";
             boolean negativeReport = reportSentiment.equalsIgnoreCase("negative")
                     && !reportPerson.isBlank();
-            return new LanguageTurn(sanitizeGeneratedText(reply), action, reportPerson, negativeReport);
+            return new LanguageTurn(
+                    sanitizeGeneratedText(reply), action, unmappedIntent,
+                    reportPerson, negativeReport, null);
         } catch (RuntimeException malformed) {
             LOGGER.warn("PAC language output did not match the structured turn contract.", malformed);
             return recoverPartialReply(cleaned);
@@ -244,24 +269,68 @@ public final class PACLanguageRuntime {
 
     private static LanguageTurn recoverPartialReply(String generated) {
         ActionIntent recoveredAction = ActionIntent.NONE;
+        String recoveredUnmappedIntent = "";
         Matcher actionMatcher = PARTIAL_ACTION_PATTERN.matcher(generated);
         if (actionMatcher.find()) {
+            String actionText;
             try {
-                recoveredAction = ActionIntent.valueOf(
-                        actionMatcher.group(1).strip().toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException ignored) {
-                recoveredAction = ActionIntent.NONE;
+                actionText = normalizeIntentText(
+                        JsonParser.parseString("\"" + actionMatcher.group(1) + "\"").getAsString());
+            } catch (RuntimeException malformedAction) {
+                actionText = "";
+            }
+            recoveredAction = executableAction(actionText);
+            if (recoveredAction == ActionIntent.NONE && !actionText.isBlank()
+                    && !actionText.equalsIgnoreCase("NONE")) {
+                recoveredUnmappedIntent = actionText;
             }
         }
 
         Matcher replyMatcher = PARTIAL_REPLY_PATTERN.matcher(generated);
-        if (!replyMatcher.find()) return new LanguageTurn(SILENCE, recoveredAction);
+        if (!replyMatcher.find()) {
+            return new LanguageTurn(
+                    SILENCE, recoveredAction, recoveredUnmappedIntent, "", false, null);
+        }
         try {
             String quoted = "\"" + replyMatcher.group(1) + "\"";
             String reply = JsonParser.parseString(quoted).getAsString();
-            return new LanguageTurn(sanitizeGeneratedText(reply), recoveredAction);
+            return new LanguageTurn(
+                    sanitizeGeneratedText(reply), recoveredAction,
+                    recoveredUnmappedIntent, "", false, null);
         } catch (RuntimeException malformedEscape) {
-            return new LanguageTurn(SILENCE, recoveredAction);
+            return new LanguageTurn(
+                    SILENCE, recoveredAction, recoveredUnmappedIntent, "", false, null);
+        }
+    }
+
+    private static String normalizeIntentText(String value) {
+        if (value == null) return "";
+        String normalized = value.replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("[\\p{Cc}&&[^ ]]", " ")
+                .replaceAll("\\s{2,}", " ")
+                .strip();
+        if (normalized.length() > 256) {
+            normalized = normalized.substring(0, 256).stripTrailing();
+        }
+        return normalized;
+    }
+
+    private static boolean isExecutableIntent(String value) {
+        if (value == null || value.isBlank()) return false;
+        try {
+            ActionIntent.valueOf(value.strip().toUpperCase(Locale.ROOT));
+            return true;
+        } catch (IllegalArgumentException unknownIntent) {
+            return false;
+        }
+    }
+
+    private static ActionIntent executableAction(String value) {
+        if (value == null || value.isBlank()) return ActionIntent.NONE;
+        try {
+            return ActionIntent.valueOf(value.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException unmapped) {
+            return ActionIntent.NONE;
         }
     }
 
@@ -386,6 +455,7 @@ public final class PACLanguageRuntime {
     private static Prompt buildInitiativePrompt(
             PACSubjectEntity subject, UUID peerId, String peerName) {
         Relationship relationship = subject.mind().relationshipWith(peerId);
+        PACBehaviorController.VisibleCollectibleItem visibleItem = subject.nearestVisibleCollectible();
         StringBuilder context = new StringBuilder(1_000);
         context.append("[PAC_DIALOGUE_V1]\n")
                 .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\n')
@@ -396,7 +466,8 @@ public final class PACLanguageRuntime {
                 .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(), 90)).append('\n')
                 .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\n')
                 .append("INVENTORY=").append(shorten(subject.describeInventory(), 120)).append('\n')
-                .append("VISIBLE_COLLECTIBLE_ITEM=").append(subject.describeNearestVisibleCollectible()).append('\n')
+                .append("VISIBLE_COLLECTIBLE_ITEM=")
+                .append(visibleItem == null ? "none" : visibleItem.description()).append('\n')
                 .append("RELATIONSHIP=").append(peerName)
                 .append(", familiarity=").append(format(relationship.familiarity()))
                 .append(", trust=").append(format(relationship.trust()))
@@ -411,7 +482,9 @@ public final class PACLanguageRuntime {
                 .append("MESSAGE=Speak to ").append(peerName)
                 .append(" only when you have something useful to discuss.\n")
                 .append(INITIATIVE_OUTPUT_CONTRACT);
-        return new Prompt(context.toString(), "");
+        return new Prompt(
+                context.toString(), "",
+                visibleItem == null ? null : visibleItem.entityId());
     }
 
     static String groundingRules() {

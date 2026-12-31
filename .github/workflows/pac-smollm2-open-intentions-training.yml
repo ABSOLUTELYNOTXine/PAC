@@ -1,0 +1,186 @@
+name: PAC SmolLM2 Open Intentions Candidate Training
+
+on:
+  push:
+    branches:
+      - work/pac-open-intentions
+    paths:
+      - "native-model/datasets/language/**"
+      - "native-model/src/pac_rpcm/smollm_finetune.py"
+      - "native-model/tests/**"
+      - ".github/workflows/pac-smollm2-open-intentions-training.yml"
+      - "src/main/java/com/absolutelynotxine/pac/minecraft/PACLanguageRuntime.java"
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: "SmolLM2 fine-tuning epochs"
+        required: true
+        default: "4"
+        type: string
+      seed:
+        description: "Reproducible training seed"
+        required: true
+        default: "73"
+        type: string
+
+concurrency:
+  group: pac-smollm2-open-intentions-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  train-dialogue-candidate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out PAC source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU fine-tuning and regression dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx onnxscript onnxruntime
+          python -m pip install transformers==4.49.0 peft==0.14.0 accelerate==1.2.1 safetensors
+
+      - name: Run PAC Python regression suite before training
+        working-directory: native-model
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+
+      - name: Verify open-intention training and holdout coverage
+        working-directory: native-model
+        run: |
+          PYTHONPATH=src python - <<'PY'
+          import json
+          from collections import Counter
+          from pathlib import Path
+
+          from pac_rpcm.smollm_finetune import (
+              EXECUTABLE_ACTIONS,
+              _has_recent_conversation_context,
+              _message_from_prompt,
+              intention_loss_class,
+              load_examples,
+              split_examples,
+          )
+
+          dataset = Path("datasets/language/seed_dialogues.jsonl")
+          examples = load_examples(dataset)
+          train, held_out = split_examples(examples, 0.15, 73)
+          counts = Counter(
+              intention_loss_class(json.loads(target)["action"])
+              for _, target in examples
+          )
+          open_examples = [
+              (prompt, target) for prompt, target in examples
+              if intention_loss_class(json.loads(target)["action"]) == "UNMAPPED_INTENT"
+          ]
+          recent_open = [
+              (prompt, target) for prompt, target in open_examples
+              if _has_recent_conversation_context(prompt)
+          ]
+          initiative_open = [
+              (prompt, target) for prompt, target in open_examples
+              if _message_from_prompt(prompt).startswith("Speak to ")
+          ]
+          held_out_open = [
+              (prompt, target) for prompt, target in held_out
+              if intention_loss_class(json.loads(target)["action"]) == "UNMAPPED_INTENT"
+          ]
+          held_out_recent_open = [
+              (prompt, target) for prompt, target in held_out_open
+              if _has_recent_conversation_context(prompt)
+          ]
+          held_out_initiative_open = [
+              (prompt, target) for prompt, target in held_out_open
+              if _message_from_prompt(prompt).startswith("Speak to ")
+          ]
+          print(f"Total examples: {len(examples)}")
+          print(f"Training examples: {len(train)}")
+          print(f"Held-out examples: {len(held_out)}")
+          print(f"Loss classes: {dict(counts)}")
+          print(f"Open-intention examples with recent context: {len(recent_open)}")
+          print(f"Open-intention initiative examples: {len(initiative_open)}")
+          print(f"Held-out open-intention examples: {len(held_out_open)}")
+          print(f"Held-out contextual open-intention examples: {len(held_out_recent_open)}")
+          print(f"Held-out initiative open-intention examples: {len(held_out_initiative_open)}")
+          if len(examples) < 570:
+              raise SystemExit("Expanded PAC conversation corpus is missing.")
+          if not EXECUTABLE_ACTIONS.issubset({
+              json.loads(target)["action"] for _, target in examples
+          }):
+              raise SystemExit("One or more implemented Minecraft actions are absent from the corpus.")
+          if counts.get("UNMAPPED_INTENT", 0) < 55 or not held_out_open:
+              raise SystemExit("Free-form intentions are missing from training or holdout.")
+          if len(recent_open) < 20 or len(initiative_open) < 5:
+              raise SystemExit("Contextual and initiative free-form intentions are missing.")
+          if not held_out_recent_open or not held_out_initiative_open:
+              raise SystemExit("Holdout lacks contextual or initiative free-form intentions.")
+          PY
+
+      - name: Fine-tune SmolLM2 on the expanded PAC dialogue corpus
+        working-directory: native-model
+        env:
+          TRAIN_EPOCHS: ${{ inputs.epochs || '4' }}
+          TRAIN_SEED: ${{ inputs.seed || '73' }}
+        run: |
+          PYTHONPATH=src python -m pac_rpcm.smollm_finetune \
+            --dataset datasets/language/seed_dialogues.jsonl \
+            --base-model HuggingFaceTB/SmolLM2-135M-Instruct \
+            --output artifacts/smollm2-135m-pac-finetuned \
+            --epochs "$TRAIN_EPOCHS" \
+            --max-sequence-length 1024 \
+            --gradient-accumulation 8 \
+            --learning-rate 0.00004 \
+            --seed "$TRAIN_SEED"
+
+      - name: Preserve the merged candidate for manual conversation testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: pac-smollm2-135m-manual-test
+          path: native-model/artifacts/smollm2-135m-pac-finetuned/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Print held-out diagnostics without a quality gate
+        if: always()
+        working-directory: native-model
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_path = Path("artifacts/smollm2-135m-pac-finetuned/pac-finetune-report.json")
+          if not report_path.is_file():
+              print("No complete held-out report was produced. Check the training log and candidate artifact.")
+              raise SystemExit(0)
+
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          metrics = report.get("held_out_generation", {})
+          classification = metrics.get("action_classification", {})
+          print(json.dumps({
+              "PAC_examples": report.get("PAC_examples"),
+              "training_examples": report.get("training_examples"),
+              "validation_examples": report.get("validation_examples"),
+              "valid_json_rate": metrics.get("valid_json_rate"),
+              "valid_schema_rate": metrics.get("valid_schema_rate"),
+              "nonempty_reply_rate": metrics.get("nonempty_reply_rate"),
+              "valid_intent_rate": metrics.get("valid_intent_rate"),
+              "known_action_rate": metrics.get("known_action_rate"),
+              "unmapped_intent_rate": metrics.get("unmapped_intent_rate"),
+              "priority_token_weight_range": report.get("priority_token_weight_range"),
+              "open_intent_priority_weight_range": report.get("open_intent_priority_weight_range"),
+              "open_intent_extra_loss_budget": report.get("open_intent_extra_loss_budget"),
+              "exact_intent_accuracy": classification.get("accuracy"),
+              "intent_macro_f1": classification.get("macro_f1"),
+              "interaction_quality": metrics.get("interaction_quality"),
+          }, indent=2, ensure_ascii=False))
+          PY

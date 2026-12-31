@@ -15,6 +15,8 @@ from pac_rpcm.smollm_finetune import (
     GENERATION_TOP_K,
     GENERATION_TOP_P,
     MAX_NEW_TOKENS,
+    EXECUTABLE_ACTIONS,
+    normalize_intent_text,
     PERSONA,
     is_valid_payload_schema,
     parse_structured_output,
@@ -177,14 +179,20 @@ def main() -> int:
 
         if payload is None:
             print(f"Ash [INVALID OUTPUT]: {raw or '(empty response)'}")
+            history.append(("Player", user_message))
+            history.append((SUBJECT, "[previous turn produced no valid structured response]"))
             continue
 
-        action = payload["action"]
+        action = normalize_intent_text(payload["action"])
         reply = payload["reply"]
-        if reply.casefold() == "[silence]":
-            print(f"Ash [ACTION={action}]: [SILENCE]")
+        if action in EXECUTABLE_ACTIONS:
+            action_display = f"[ACTION={action}]"
         else:
-            print(f"Ash [ACTION={action}]: {reply}")
+            action_display = f"[INTENT PROPOSAL={action}; NOT EXECUTED]"
+        if reply.casefold() == "[silence]":
+            print(f"Ash {action_display}: [SILENCE]")
+        else:
+            print(f"Ash {action_display}: {reply}")
         if payload["report_person"]:
             print(
                 f"Report: {payload['report_person']} "

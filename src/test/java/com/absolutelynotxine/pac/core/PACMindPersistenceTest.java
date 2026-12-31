@@ -33,6 +33,41 @@ class PACMindPersistenceTest {
     }
 
     @Test
+    void unimplementedIntentProposalsRemainPrivateAndUnexecutedAcrossSaveLoad() {
+        UUID subjectId = UUID.randomUUID();
+        UUID speakerId = UUID.randomUUID();
+        PACMind subject = new PACMind(subjectId);
+        String proposalConcept = "unimplemented_intent_proposal:RETREAT";
+        subject.experience(new Experience(
+                75L,
+                Experience.Kind.REFLECTION,
+                proposalConcept,
+                speakerId,
+                Map.of(
+                        "personal_relevance", 0.75D,
+                        "novelty", 0.85D,
+                        "proposal_only", 1.0D,
+                        "executed", 0.0D
+                )
+        ));
+
+        assertTrue(subject.hasExperienceConceptPrefix(
+                Experience.Kind.REFLECTION, "unimplemented_intent_proposal:"));
+        assertFalse(new PACMind(UUID.randomUUID()).hasExperienceConceptPrefix(
+                Experience.Kind.REFLECTION, "unimplemented_intent_proposal:"));
+
+        PACMind restored = PACMind.load(subject.save());
+        assertTrue(restored.hasExperienceConceptPrefix(
+                Experience.Kind.REFLECTION, "unimplemented_intent_proposal:"));
+        Experience proposal = restored.recentExperiences(8).stream()
+                .filter(item -> item.concept().equals(proposalConcept))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(1.0D, proposal.evidence("proposal_only", 0.0D), 1.0e-9D);
+        assertEquals(0.0D, proposal.evidence("executed", 1.0D), 1.0e-9D);
+    }
+
+    @Test
     void saveAndLoadKeepsIdentityMemoryRelationshipsAndAffect() {
         UUID self = UUID.randomUUID();
         UUID companion = UUID.randomUUID();

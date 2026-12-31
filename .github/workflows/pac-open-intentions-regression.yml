@@ -1,0 +1,96 @@
+name: PAC Open Intentions Regression
+
+on:
+  push:
+    branches:
+      - work/pac-open-intentions
+    paths:
+      - "src/**"
+  pull_request:
+    branches:
+      - work/pac-open-intentions
+    paths:
+      - "src/**"
+      - "native-model/**"
+
+concurrency:
+  group: pac-open-intentions-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python-regression:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out PAC source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx onnxscript onnxruntime
+          python -m pip install transformers==4.49.0 peft==0.14.0 accelerate==1.2.1 safetensors
+      - name: Run PAC native-model tests
+        working-directory: native-model
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+
+  java-regression:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Check out PAC source
+        uses: actions/checkout@v4
+      - name: Check out pinned ONNX Runtime GenAI Java runtime
+        uses: actions/checkout@v4
+        with:
+          repository: microsoft/onnxruntime-genai
+          ref: rel-0.20.0
+          path: third_party/onnxruntime-genai
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Python for ONNX Runtime GenAI native build
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build pinned GenAI Java binding and native libraries
+        shell: pwsh
+        run: |
+          $env:ONNXRUNTIME_VERSION = "1.26.0"
+          python -m pip install --upgrade pip
+          python -m pip install -r third_party/onnxruntime-genai/requirements-dev.txt
+          Push-Location third_party/onnxruntime-genai
+          try {
+            python build.py --build_java --config Release --skip_tests --skip_wheel --parallel --skip_examples --cmake_extra_defines ENABLE_PYTHON=OFF ENABLE_TESTS=OFF
+            $genaiJar = Get-ChildItem "build/Windows/Release/src/java/build/libs/onnxruntime-genai*.jar" |
+              Where-Object { $_.Name -notmatch "sources|javadoc" } |
+              Select-Object -First 1
+            if ($null -eq $genaiJar) {
+              $genaiJar = Get-ChildItem "build" -Recurse -Filter "onnxruntime-genai*.jar" |
+                Where-Object { $_.FullName -notmatch "sources|javadoc" } |
+                Select-Object -First 1
+            }
+            if ($null -eq $genaiJar) {
+              throw "ONNX Runtime GenAI Java JAR was not produced."
+            }
+            New-Item -ItemType Directory -Force -Path "../../libs" | Out-Null
+            Copy-Item $genaiJar.FullName "../../libs/onnxruntime-genai-0.20.0.jar" -Force
+            Write-Host "Built GenAI Java binding: $($genaiJar.FullName)"
+          }
+          finally {
+            Pop-Location
+          }
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.8"
+      - name: Run complete Forge unit test suite
+        run: gradle --no-daemon clean test

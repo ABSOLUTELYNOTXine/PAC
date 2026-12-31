@@ -52,8 +52,9 @@ class PACLanguageRuntimeTest {
         String contract = PACLanguageRuntime.initiativeOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
-        assertTrue(contract.contains("For peer-to-peer initiative, the action field must always be NONE."));
-        assertTrue(contract.contains("Use exactly [SILENCE] only when there is no useful grounded information"));
+        assertTrue(contract.contains("short, free-form description of an intention"));
+        assertTrue(contract.contains("known Minecraft actions are not an exhaustive vocabulary"));
+        assertTrue(contract.contains("Use exactly [SILENCE] when you deliberately choose not to speak"));
         assertTrue(contract.contains("personal memory, recent conversation, current activity, or current perception"));
         assertTrue(contract.contains("one plain JSON string"));
         assertTrue(contract.contains("grounded warning about a named person"));
@@ -62,16 +63,19 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
-    void incomingDialogueContractMatchesActionFirstTrainingAndRejectsSilence() {
+    void incomingDialogueContractSupportsOpenIntentionsAndDeliberateSilence() {
         String contract = PACLanguageRuntime.turnOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
         assertTrue(contract.contains("FOLLOW_SPEAKER means leave this spot and accompany the speaker"));
         assertTrue(contract.contains("STOP means remain at the current position and stop moving"));
         assertTrue(contract.contains("COLLECT_VISIBLE_ITEM means pick up an item"));
-        assertTrue(contract.contains("For incoming messages, answer naturally and do not use [SILENCE]."));
+        assertTrue(contract.contains("short free-form description of your immediate intention"));
+        assertTrue(contract.contains("not a closed enumeration"));
+        assertTrue(contract.contains("exactly [SILENCE] when you deliberately choose not to speak"));
+        assertTrue(contract.contains("Any other intention description is preserved for later interpretation"));
         assertTrue(contract.contains("Never put an object, array, action label, or second JSON structure inside reply."));
-        assertTrue(contract.contains("Use NONE when the request is ambiguous"));
+        assertTrue(contract.contains("Use NONE when you have no immediate action"));
         assertFalse(contract.contains("\"reply\":\"one or two short natural spoken sentences"));
         assertTrue(contract.contains("grounded warning about a named person"));
     }
@@ -83,17 +87,41 @@ class PACLanguageRuntimeTest {
         assertTrue(rules.contains("PLAN describes intentions, not proof"));
         assertTrue(rules.contains("VISIBLE_COLLECTIBLE_ITEM=none means no pickup target"));
         assertTrue(rules.contains("A player's or peer's statement is a report"));
+        assertTrue(rules.contains("unimplemented_intent_proposal"));
+        assertTrue(rules.contains("not proof that an action was attempted"));
         assertTrue(rules.contains("Never invent a campfire"));
         assertTrue(rules.contains("ask where it is"));
     }
 
     @Test
-    void structuredModelOutputPreservesTheActualReplyAndBoundedAction() {
+    void structuredModelOutputPreservesTheActualReplyAndRecognizedAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
                 "{\"reply\":\"I can come with you.\",\"action\":\"FOLLOW_SPEAKER\","
                         + "\"report_person\":\"\",\"report_sentiment\":\"neutral\"}");
         assertEquals("I can come with you.", turn.reply());
         assertEquals(PACLanguageRuntime.ActionIntent.FOLLOW_SPEAKER, turn.action());
+    }
+
+    @Test
+    void deliberateSilenceCanRetainAnUnmappedIntent() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"action\":\"retreat\",\"report_person\":\"\","
+                        + "\"report_sentiment\":\"neutral\",\"reply\":\"[SILENCE]\"}");
+
+        assertFalse(turn.shouldSpeak());
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+        assertEquals("retreat", turn.unmappedIntent());
+        assertTrue(turn.hasUnmappedIntent());
+    }
+
+    @Test
+    void lowercaseUnknownIntentIsNormalizedAndPreserved() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                "{\"action\":\"kill\",\"report_person\":\"\","
+                        + "\"report_sentiment\":\"neutral\",\"reply\":\"I won't go near them.\"}");
+
+        assertEquals("kill", turn.unmappedIntent());
+        assertFalse(turn.hasAction());
     }
 
     @Test
@@ -135,8 +163,8 @@ class PACLanguageRuntimeTest {
         String prompt = PACLanguageRuntime.initiativeOutputContract();
 
         assertTrue(prompt.startsWith("TASK=reply-json"));
-        assertTrue(prompt.contains("For peer-to-peer initiative, the action field must always be NONE."));
-        assertTrue(prompt.contains("The reply field must always be one plain JSON string"));
+        assertTrue(prompt.contains("short, free-form description of an intention"));
+        assertTrue(prompt.contains("The reply field must be one plain JSON string"));
         assertFalse(prompt.contains("\"reply\":\"one or two short natural spoken sentences"));
     }
 
@@ -178,10 +206,13 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
-    void invalidStructuredActionsDoNotBecomeGameCommands() {
+    void unknownIntentIsPreservedWithoutBecomingAnExecutableGameCommand() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
-                "{\"reply\":\"I will wait here.\",\"action\":\"teleport\"}");
-        assertEquals("I will wait here.", turn.reply());
+                "{\"reply\":\"I will make a shelter.\",\"action\":\"BUILD_SHELTER\"}");
+        assertEquals("I will make a shelter.", turn.reply());
         assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+        assertEquals("BUILD_SHELTER", turn.unmappedIntent());
+        assertTrue(turn.hasUnmappedIntent());
+        assertFalse(turn.hasAction());
     }
 }

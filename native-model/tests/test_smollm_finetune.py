@@ -9,7 +9,9 @@ import torch
 
 from pac_rpcm.smollm_finetune import (
     ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
-    encode_dialogue, is_valid_payload_schema, load_examples,
+    EXECUTABLE_ACTIONS, encode_dialogue, is_valid_intent_text,
+    is_valid_payload_schema, load_examples, normalize_intent_text,
+    intention_token_priority_weight,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
@@ -129,7 +131,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 "prompt": "[PAC_DIALOGUE_V1]\nMESSAGE=Hi\nOUTPUT=",
                 "completion": json.dumps({
                     "reply": "Hello.",
-                    "action": "TELEPORT",
+                    "action": 123,
                     "report_person": "",
                     "report_sentiment": "neutral",
                 }),
@@ -137,6 +139,107 @@ class PACSmolFineTuneTests(unittest.TestCase):
             path.write_text(json.dumps(bad) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_examples(path)
+
+    def test_open_intent_labels_are_valid_but_not_assumed_executable(self):
+        payload = {
+            "reply": "I will make a shelter from the materials we have.",
+            "action": "BUILD_SHELTER",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        }
+        self.assertTrue(is_valid_intent_text("BUILD_SHELTER"))
+        self.assertTrue(is_valid_intent_text("kill"))
+        self.assertTrue(is_valid_intent_text("go warn Flint about the cave"))
+        self.assertTrue(is_valid_intent_text("Move closer, then ask where the workbench is."))
+        self.assertEqual(normalize_intent_text("kill"), "kill")
+        self.assertEqual(normalize_intent_text("follow_speaker"), "FOLLOW_SPEAKER")
+        self.assertTrue(is_valid_payload_schema(payload))
+        descriptive_payload = dict(payload, action="go warn Flint about the cave")
+        self.assertTrue(is_valid_payload_schema(descriptive_payload))
+        self.assertNotIn("BUILD_SHELTER", EXECUTABLE_ACTIONS)
+        self.assertTrue(is_valid_intent_text("build shelter"))
+        self.assertTrue(is_valid_intent_text("KILLÉ"))
+        self.assertEqual(
+            normalize_intent_text("Move\ncloser\x00to camp"),
+            "Move closer to camp",
+        )
+        self.assertFalse(is_valid_intent_text(""))
+        self.assertFalse(is_valid_intent_text("\x00"))
+        self.assertFalse(is_valid_intent_text("x" * 257))
+        self.assertFalse(is_valid_intent_text(123))
+
+    def test_free_form_intentions_share_one_loss_class_without_losing_their_text(self):
+        examples = [
+            ("MESSAGE=We need to leave this place.\nTASK=reply-json", json.dumps({
+                "reply": "I think we should move closer to camp.",
+                "action": "move closer to camp",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })),
+            ("MESSAGE=Flint should know about the cave.\nTASK=reply-json", json.dumps({
+                "reply": "I'll warn Flint about the cave.",
+                "action": "warn Flint about the cave",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })),
+            ("MESSAGE=Wait here.\nTASK=reply-json", json.dumps({
+                "reply": "I'll stay here.",
+                "action": "STOP",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })),
+        ]
+        class_weights = action_class_loss_weights(examples)
+        self.assertEqual(set(class_weights), {"UNMAPPED_INTENT", "STOP"})
+        self.assertAlmostEqual(
+            class_weights["UNMAPPED_INTENT"] * 2,
+            class_weights["STOP"],
+        )
+        keys = [dialogue_training_group_key(prompt, target) for prompt, target in examples]
+        self.assertEqual(keys[:2], ["UNMAPPED_INTENT:incoming"] * 2)
+        self.assertEqual(keys[2], "STOP:incoming")
+
+        group_weights = dialogue_training_group_loss_weights(examples)
+        self.assertEqual(group_weights[keys[0]], group_weights[keys[1]])
+        self.assertGreater(group_weights[keys[2]], group_weights[keys[0]])
+
+    def test_action_scoring_tracks_a_new_label_as_its_own_class(self):
+        scores = score_action_predictions(
+            ["NONE", "BUILD_SHELTER"],
+            ["NONE", "BUILD_SHELTER"],
+        )
+        self.assertEqual(scores["accuracy"], 1.0)
+        self.assertIn("build_shelter", scores["per_action"])
+
+    def test_held_out_metrics_separate_new_intent_proposals_from_known_actions(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "MESSAGE=Night is coming and we need somewhere dry.\nTASK=reply-json"
+        )
+        expected = json.dumps({
+            "reply": "I do not know where we can shelter yet.",
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        generated = json.dumps({
+            "reply": "We should build a shelter before it gets dark.",
+            "action": "BUILD_SHELTER",
+            "report_person": "",
+            "report_sentiment": "neutral",
+        })
+        metrics = evaluate_generation(
+            FakeEvaluationModel(),
+            FakeEvaluationTokenizer([generated]),
+            [(prompt, expected)],
+            torch.device("cpu"),
+        )
+
+        self.assertEqual(metrics["valid_action_rate"], 1.0)
+        self.assertEqual(metrics["valid_intent_rate"], 1.0)
+        self.assertEqual(metrics["known_action_rate"], 0.0)
+        self.assertEqual(metrics["unmapped_intent_rate"], 1.0)
+        self.assertIn("build_shelter", metrics["action_classification"]["per_action"])
 
     def test_held_out_report_separates_initiative_silence_from_spoken_replies(self):
         incoming_prompt = (
@@ -221,7 +324,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_initiative_none_action_metric_detects_an_illegal_motion_action(self):
         initiative_prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
             "MESSAGE=Speak to Flint only when you have something useful to discuss.\\n"
             "TASK=reply-json"
         )
@@ -364,6 +467,49 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertGreaterEqual(len(silence_validation), 1)
         self.assertGreaterEqual(len(speech_validation), 1)
 
+    def test_validation_split_holds_out_varied_free_form_intentions_as_one_class(self):
+        examples = []
+        for index, intention in enumerate((
+            "move closer to camp",
+            "warn Flint about the cave",
+            "craft an oak door",
+            "keep some distance from the speaker",
+        )):
+            prompt = (
+                "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                f"MESSAGE=Situation {index} needs a different response.\\nTASK=reply-json"
+            )
+            target = json.dumps({
+                "reply": f"I have a plan for situation {index}.",
+                "action": intention,
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })
+            examples.append((prompt, target))
+        for index in range(2):
+            prompt = (
+                "[PAC_DIALOGUE_V1]\\nSUBJECT=Flint\\n"
+                f"MESSAGE=Wait here {index}.\\nTASK=reply-json"
+            )
+            target = json.dumps({
+                "reply": "I'll wait here.",
+                "action": "STOP",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })
+            examples.append((prompt, target))
+
+        train, validation = split_examples(examples, 0.25, 17)
+        self.assertEqual(len(validation), 2)
+        self.assertTrue(any(
+            json.loads(target)["action"] in {
+                "move closer to camp", "warn Flint about the cave",
+                "craft an oak door", "keep some distance from the speaker",
+            }
+            for _, target in validation
+        ))
+        self.assertEqual(len(train) + len(validation), len(examples))
+
     def test_validation_split_keeps_singleton_classes_in_training(self):
         examples = [
             ("none-0", '{"reply":"A.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
@@ -414,6 +560,62 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "divisible"):
             accumulation_group_example_count(10, 0, 3, 8)
 
+    def test_weighted_batched_causal_loss_accepts_per_example_priority_weights(self):
+        torch.manual_seed(23)
+        logits = torch.randn(2, 4, 7, dtype=torch.float32)
+        labels = torch.tensor([
+            [1, 2, 3, 4],
+            [1, 4, 5, 6],
+        ], dtype=torch.long)
+        sample_weights = [0.75, 1.25]
+        priority_mask = torch.tensor([
+            [False, True, False, False],
+            [False, True, True, True],
+        ], dtype=torch.bool)
+        priority_weights = [8.0, 1.0 + 7.0 / 3.0]
+
+        weighted_loss, per_example = weighted_causal_lm_batch_loss(
+            logits,
+            labels,
+            sample_weights,
+            2,
+            priority_token_mask=priority_mask,
+            priority_token_weight=priority_weights,
+        )
+
+        token_losses = torch.nn.functional.cross_entropy(
+            logits[:, :-1, :].transpose(1, 2),
+            labels[:, 1:],
+            reduction="none",
+        )
+        token_weights = torch.where(
+            priority_mask[:, 1:],
+            torch.tensor(priority_weights, dtype=token_losses.dtype).unsqueeze(1),
+            torch.ones_like(token_losses),
+        )
+        expected_per_example = (
+            token_losses * token_weights
+        ).sum(dim=1) / token_weights.sum(dim=1)
+        expected_batch_loss = (
+            expected_per_example[0] * sample_weights[0]
+            + expected_per_example[1] * sample_weights[1]
+        ) / 2
+
+        torch.testing.assert_close(per_example, expected_per_example)
+        torch.testing.assert_close(weighted_loss, expected_batch_loss)
+
+    def test_weighted_batched_causal_loss_rejects_misaligned_priority_weights(self):
+        logits = torch.zeros(2, 3, 5)
+        labels = torch.tensor([[1, 2, 3], [1, 3, 4]], dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "one priority-token weight"):
+            weighted_causal_lm_batch_loss(
+                logits, labels, [1.0, 1.0], 2,
+                priority_token_mask=torch.tensor([
+                    [False, True, False], [False, True, False]
+                ], dtype=torch.bool),
+                priority_token_weight=[8.0],
+            )
+
     def test_weighted_batched_causal_loss_matches_per_example_reference(self):
         torch.manual_seed(19)
         logits = torch.randn(2, 4, 7, dtype=torch.float32, requires_grad=True)
@@ -443,7 +645,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(logits.grad).all())
 
     def test_action_token_mask_covers_only_the_exact_json_action_value(self):
-        actions = ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
+        actions = (
+            "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM",
+            'warn "Flint" about the cave',
+        )
         examples = []
         encoded = []
         tokenizer = FakeOffsetTokenizer()
@@ -463,12 +668,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
             input_ids = [999, *completion_ids]
             labels = [-100, *completion_ids]
             mask = action_value_token_mask(tokenizer, completion, input_ids, labels)
-            encoded.append((input_ids, labels, mask, 1.0))
+            encoded.append((input_ids, labels, mask, 1.0, 2.5))
 
             action_start = completion.index('"action": "') + len('"action": "')
+            escaped_action = json.dumps(action)[1:-1]
             expected_positions = list(range(
                 1 + action_start,
-                1 + action_start + len(action),
+                1 + action_start + len(escaped_action),
             ))
             self.assertEqual(
                 [index for index, marked in enumerate(mask) if marked],
@@ -530,6 +736,23 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_training_prioritizes_action_tokens_with_an_eightfold_weight(self):
         self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 8.0)
+        self.assertEqual(intention_token_priority_weight("STOP", 1), 8.0)
+        self.assertEqual(intention_token_priority_weight("FOLLOW_SPEAKER", 4), 8.0)
+
+    def test_free_form_intention_priority_has_a_fixed_extra_loss_budget(self):
+        self.assertEqual(intention_token_priority_weight("warn Flint", 1), 8.0)
+        for token_count in (2, 4, 7, 14, 28):
+            weight = intention_token_priority_weight(
+                "warn Flint about the cave", token_count
+            )
+            self.assertAlmostEqual(
+                token_count * (weight - 1.0),
+                ACTION_TOKEN_LOSS_WEIGHT - 1.0,
+            )
+            self.assertGreaterEqual(weight, 1.0)
+            self.assertLessEqual(weight, ACTION_TOKEN_LOSS_WEIGHT)
+        with self.assertRaisesRegex(ValueError, "token count"):
+            intention_token_priority_weight("warn Flint", 0)
 
     def test_action_token_loss_weight_rejects_invalid_values(self):
         logits = torch.zeros(1, 3, 5)
@@ -605,7 +828,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             action_class_loss_weights([])
         with self.assertRaisesRegex(ValueError, "unsupported action target"):
-            action_class_loss_weights([("bad", '{"action":"UNKNOWN"}')])
+            action_class_loss_weights([("bad", '{"action":123}')])
 
     def test_action_scoring_measures_semantic_match_not_just_valid_labels(self):
         metrics = score_action_predictions(
@@ -614,14 +837,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
         )
         self.assertEqual(metrics["examples"], 4)
         self.assertEqual(metrics["accuracy"], 0.5)
-        self.assertEqual(metrics["per_action"]["FOLLOW_SPEAKER"]["recall"], 0.0)
-        self.assertEqual(metrics["per_action"]["STOP"]["f1"], 1.0)
+        self.assertEqual(metrics["per_action"]["follow_speaker"]["recall"], 0.0)
+        self.assertEqual(metrics["per_action"]["stop"]["f1"], 1.0)
 
     def test_action_scoring_rejects_mismatched_or_invalid_targets(self):
         with self.assertRaisesRegex(ValueError, "counts must match"):
             score_action_predictions(["NONE"], [])
-        with self.assertRaisesRegex(ValueError, "action contract"):
-            score_action_predictions(["UNKNOWN"], [None])
+        with self.assertRaisesRegex(ValueError, "intention text"):
+            score_action_predictions([""], [None])
 
 
     def test_dataset_prompt_receives_the_same_structured_output_contract(self):
@@ -701,12 +924,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
             prompt for prompt, _ in loaded
             if _message_from_prompt(prompt).startswith("Speak to ")
         )
-        self.assertIn("For peer-to-peer initiative, the action field must always be NONE.", initiative_prompt)
-        self.assertIn("Use exactly [SILENCE] only when there is no useful grounded information", initiative_prompt)
+        self.assertIn("short, free-form description of an intention", initiative_prompt)
+        self.assertIn("known Minecraft actions are not an exhaustive vocabulary", initiative_prompt)
+        self.assertIn("Use exactly [SILENCE] when you deliberately choose not to speak", initiative_prompt)
         self.assertNotIn("For incoming messages, answer naturally", initiative_prompt)
         self.assertEqual(initiative_prompt.count("TASK=reply-json"), 1)
 
-    def test_structured_output_requires_exact_keys_and_allowed_action(self):
+    def test_structured_output_requires_exact_keys_and_valid_intent_text(self):
         valid = parse_structured_output(
             '{"reply":"Come with me.","action":"FOLLOW_SPEAKER",'
             '"report_person":"","report_sentiment":"neutral"}'
@@ -715,7 +939,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(is_valid_payload_schema(valid))
 
         invalid_action = parse_structured_output(
-            '{"reply":"Come with me.","action":"yes",'
+            '{"reply":"Come with me.","action":"",'
             '"report_person":"","report_sentiment":"neutral"}'
         )
         self.assertIsNotNone(invalid_action)
@@ -791,10 +1015,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate dialogue prompt"):
                 load_examples(path)
 
-    def test_committed_corpus_has_unique_dialogues_and_all_supported_actions(self):
+    def test_committed_corpus_has_unique_dialogues_and_current_action_examples(self):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 529)
+        self.assertGreaterEqual(len(examples), 570)
         for prompt, _ in examples:
             with self.subTest(message_marker=prompt[:80]):
                 self.assertEqual(prompt.count("MESSAGE="), 1)
@@ -806,10 +1030,32 @@ class PACSmolFineTuneTests(unittest.TestCase):
         for _, target in examples:
             action = json.loads(target)["action"]
             action_counts[action] = action_counts.get(action, 0) + 1
-        self.assertEqual(
-            set(action_counts),
-            {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"},
+        self.assertTrue(
+            {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}
+            .issubset(set(action_counts))
         )
+        self.assertTrue(all(is_valid_intent_text(action) for action in action_counts))
+        unmapped_examples = sum(
+            count for action, count in action_counts.items()
+            if action not in EXECUTABLE_ACTIONS
+        )
+        self.assertGreaterEqual(unmapped_examples, 55)
+        self.assertIn("craft three oak doors", action_counts)
+        self.assertIn("warn the others about the threat", action_counts)
+        open_examples = [
+            (prompt, target) for prompt, target in examples
+            if json.loads(target)["action"] not in EXECUTABLE_ACTIONS
+        ]
+        recent_open_examples = [
+            (prompt, target) for prompt, target in open_examples
+            if _has_recent_conversation_context(prompt)
+        ]
+        initiative_open_examples = [
+            (prompt, target) for prompt, target in open_examples
+            if _message_from_prompt(prompt).startswith("Speak to ")
+        ]
+        self.assertGreaterEqual(len(recent_open_examples), 20)
+        self.assertGreaterEqual(len(initiative_open_examples), 5)
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",
