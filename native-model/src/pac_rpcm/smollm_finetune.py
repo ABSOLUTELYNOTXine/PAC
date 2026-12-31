@@ -42,48 +42,76 @@ EXECUTABLE_ACTIONS = frozenset({
     "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM",
 })
 MAX_INTENT_TEXT_CHARS = 256
+MAX_REVIEW_INTENT_CHARS = 240
+LEGACY_PAYLOAD_KEYS = frozenset({"reply", "action", "report_person", "report_sentiment"})
+REVIEW_PAYLOAD_KEYS = LEGACY_PAYLOAD_KEYS | frozenset({
+    "intent_decision", "reviewed_intent", "revised_intent",
+})
+INTENTION_REVIEW_DECISIONS = frozenset({"NONE", "ADOPT", "ABANDON", "REVISE"})
 
 OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
+reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
+revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
+ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ADOPT is valid only for an entry whose status is CONSIDERED. For status=ADOPTED, do not choose ADOPT again; choose ABANDON, REVISE or NONE. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
+Review decisions concern an existing item in INTENTIONS. The action field remains your immediate intention for this turn.
 The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not require a special naming format.
 Use NONE when you have no immediate action you currently intend to take. FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM are currently implemented Minecraft actions, not a limit on the intentions you may express.
-When another grounded intention better describes your decision, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive. Use your own concise wording.
+When another grounded intention better describes your decision, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive.
 An action description is an intention proposal, not permission to execute an arbitrary game effect. Unimplemented intentions remain valid proposals and are not executed by guessing.
 For incoming messages:
 - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when you independently decide to accompany them.
 - STOP means remain at the current position and stop moving. Choose it only when you decide to hold your position.
 - COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when you decide to collect the real visible item named in the supplied context.
 - NONE means no immediate action intention is being proposed. It does not mean agreement, obedience or acceptance.
-Choose an intention based on the whole context, your current plans, needs, observations and relationships. You may accept, refuse, postpone or reinterpret a request. The selected intention must agree with the decision expressed in the reply. Do not infer an intention merely from a request or from a phrase you are writing.
-The reply field must be one plain JSON string containing one or two short natural spoken sentences, or exactly [SILENCE] when you deliberately choose not to speak. Silence is a valid communicative choice, not a fallback for uncertainty, missing context or malformed output. A silent turn may still carry an independent intention.
+Choose actions and reviews based on the whole context, your current goals, observations and relationships. You may refuse, postpone or reinterpret requests. Never infer approval from a request.
+The reply field must be one plain JSON string containing one or two short natural spoken sentences, or exactly [SILENCE] when you deliberately choose not to speak. Silence is a valid communicative choice and does not erase a separately selected action or intention review.
 Never put an object, array, action label, or second JSON structure inside reply.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 
-
 INITIATIVE_OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
+reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
+revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
+ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ADOPT is valid only for an entry whose status is CONSIDERED. For status=ADOPTED, do not choose ADOPT again; choose ABANDON, REVISE or NONE. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
+Review decisions concern an existing item in INTENTIONS. The action field remains your immediate intention for this turn.
 The action field may contain a short, free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
 The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
-Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Do not invent an update just to fill the reply. Silence does not erase an independently selected intention.
+Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Silence does not erase an independently selected action or intention review.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 
+
 def training_prompt(prompt: str) -> str:
     """Build a mode-specific prompt matching the in-game output contract."""
     prefix = prompt.strip()
-    if "VISIBLE_COLLECTIBLE_ITEM=" not in prefix:
-        visible_item_line = "VISIBLE_COLLECTIBLE_ITEM=none"
-        if "\nTASK=reply-json" in prefix:
+    context_defaults = (
+        ("ATTENTION=", "ATTENTION=idle"),
+        ("INTENTIONS=", "INTENTIONS=No proposed intentions are currently awaiting review."),
+        ("VISIBLE_COLLECTIBLE_ITEM=", "VISIBLE_COLLECTIBLE_ITEM=none"),
+    )
+    for marker, line in context_defaults:
+        if marker in prefix:
+            continue
+        if "\nMESSAGE=" in prefix:
+            prefix = prefix.replace(
+                "\nMESSAGE=",
+                f"\n{line}\nMESSAGE=",
+                1,
+            )
+        elif "\nTASK=reply-json" in prefix:
             prefix = prefix.replace(
                 "\nTASK=reply-json",
-                f"\n{visible_item_line}\nTASK=reply-json",
+                f"\n{line}\nTASK=reply-json",
                 1,
             )
         else:
-            prefix += f"\n{visible_item_line}"
+            prefix += f"\n{line}"
 
     message = _message_from_prompt(prefix)
     contract = (
@@ -128,11 +156,42 @@ def normalize_intent_text(value: str) -> str:
     return normalized
 
 
+def _valid_review_fields(payload: dict[str, object]) -> bool:
+    decision = payload.get("intent_decision", "NONE")
+    reviewed = payload.get("reviewed_intent", "")
+    revised = payload.get("revised_intent", "")
+    if not isinstance(decision, str) or decision not in INTENTION_REVIEW_DECISIONS:
+        return False
+    if not isinstance(reviewed, str) or not isinstance(revised, str):
+        return False
+    if len(reviewed) > MAX_REVIEW_INTENT_CHARS or len(revised) > MAX_REVIEW_INTENT_CHARS:
+        return False
+    if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in reviewed + revised):
+        return False
+    if decision == "NONE":
+        return not reviewed.strip() and not revised.strip()
+    if decision in {"ADOPT", "ABANDON"}:
+        return (
+            is_valid_intent_text(reviewed)
+            and len(reviewed.strip()) <= MAX_REVIEW_INTENT_CHARS
+            and not revised.strip()
+        )
+    if decision == "REVISE":
+        return (
+            is_valid_intent_text(reviewed)
+            and is_valid_intent_text(revised)
+            and len(reviewed.strip()) <= MAX_REVIEW_INTENT_CHARS
+            and len(revised.strip()) <= MAX_REVIEW_INTENT_CHARS
+            and reviewed.strip().casefold() != revised.strip().casefold()
+        )
+    return False
+
+
 def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
     if not isinstance(payload, dict):
         return False
-    required = {"reply", "action", "report_person", "report_sentiment"}
-    if set(payload) != required:
+    keys = set(payload)
+    if keys != LEGACY_PAYLOAD_KEYS and keys != REVIEW_PAYLOAD_KEYS:
         return False
     reply = payload.get("reply")
     action = payload.get("action")
@@ -140,11 +199,9 @@ def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
     sentiment = payload.get("report_sentiment")
     if not isinstance(reply, str) or not reply.strip():
         return False
-    # Reject common data-generation placeholders even though they are non-empty strings.
     reply_text = reply.strip()
     if reply_text.casefold() in {"undefined", "null", "n/a", "tbd", "placeholder"}:
         return False
-    # Reply is spoken text, never a second JSON object or array serialized as a string.
     if reply_text.startswith("{") or (
         reply_text.startswith("[") and reply_text.casefold() != "[silence]"
     ):
@@ -157,8 +214,15 @@ def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
         return False
     if sentiment == "neutral" and person.strip():
         return False
-    return True
+    return keys == LEGACY_PAYLOAD_KEYS or _valid_review_fields(payload)
 
+
+def is_valid_review_payload_schema(payload: dict[str, object] | None) -> bool:
+    return (
+        isinstance(payload, dict)
+        and set(payload) == REVIEW_PAYLOAD_KEYS
+        and is_valid_payload_schema(payload)
+    )
 
 def _message_from_prompt(prompt: str) -> str:
     if "MESSAGE=" not in prompt:
@@ -188,6 +252,31 @@ def _normalise_for_echo(value: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
 
 
+def review_target_status(prompt: str, payload: dict[str, object]) -> str | None:
+    """Return the status of the exact review target visible in the prompt."""
+    decision = payload.get("intent_decision", "NONE")
+    if decision == "NONE":
+        return None
+    reviewed = payload.get("reviewed_intent")
+    if not isinstance(reviewed, str) or not reviewed.strip():
+        raise ValueError("review decision must name an existing intention")
+    if "INTENTIONS=" not in prompt:
+        raise ValueError("review decision has no INTENTIONS context")
+    section = prompt.split("INTENTIONS=", 1)[1].split("\n", 1)[0]
+    for line in section.split(" | "):
+        if "intention=" not in line or "status=" not in line:
+            continue
+        status = line.split("status=", 1)[1].split(";", 1)[0].strip()
+        target = line.split("intention=", 1)[1].strip()
+        if target == reviewed:
+            if status not in {"CONSIDERED", "ADOPTED"}:
+                break
+            if decision == "ADOPT" and status != "CONSIDERED":
+                raise ValueError("ADOPT is only valid for a CONSIDERED intention")
+            return status
+    raise ValueError("reviewed intention is not present in the prompt's INTENTIONS context")
+
+
 def load_examples(path: Path) -> list[tuple[str, str]]:
     examples: list[tuple[str, str]] = []
     seen_prompts: set[str] = set()
@@ -212,10 +301,20 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
+        if payload.get("intent_decision", "NONE") != "NONE":
+            try:
+                review_target_status(prompt, payload)
+            except ValueError as error:
+                raise ValueError(
+                    f"review target is not present and eligible in prompt at corpus line {line_number}: {error}"
+                ) from error
         # The runtime asks the model to choose an open-vocabulary intent label
         # before its spoken reply, so canonicalise legacy rows to that order.
         canonical_payload = {
             "action": normalize_intent_text(payload["action"]),
+            "intent_decision": payload.get("intent_decision", "NONE"),
+            "reviewed_intent": payload.get("reviewed_intent", ""),
+            "revised_intent": payload.get("revised_intent", ""),
             "report_person": payload["report_person"],
             "report_sentiment": payload["report_sentiment"],
             "reply": payload["reply"],
@@ -240,7 +339,7 @@ def split_examples(
     # Keep implemented motor actions separate, but treat free-form intent
     # descriptions as one open class so varied wording can still reach holdout.
     # Initiative prompts retain their own speech/silence strata.
-    grouped_indices: dict[tuple[str, str, str], list[int]] = {}
+    grouped_indices: dict[tuple[str, str, str, str, str], list[int]] = {}
     for index, (prompt, completion) in enumerate(examples):
         try:
             payload = json.loads(completion)
@@ -262,7 +361,15 @@ def split_examples(
             initiative_mode = "silence" if isinstance(reply, str) and reply.strip().casefold() == "[silence]" else "speech"
         else:
             initiative_mode = "standard"
-        grouped_indices.setdefault((action_group, interaction_type, initiative_mode), []).append(index)
+        review_decision = payload.get("intent_decision", "NONE")
+        if not isinstance(review_decision, str) or review_decision not in INTENTION_REVIEW_DECISIONS:
+            raise ValueError(f"unsupported intention review decision at example {index}: {review_decision!r}")
+        review_status = "none"
+        if review_decision != "NONE":
+            review_status = review_target_status(prompt, payload).lower()
+        grouped_indices.setdefault(
+            (action_group, interaction_type, initiative_mode, review_decision, review_status), []
+        ).append(index)
 
     rng = random.Random(seed)
     validation_set: set[int] = set()
@@ -424,8 +531,17 @@ def intention_token_priority_weight(intention: str, token_count: int) -> float:
     if token_count < 1:
         raise ValueError("intention token count must be positive")
     normalized = normalize_intent_text(intention)
-    if normalized in EXECUTABLE_ACTIONS:
+    if normalized in EXECUTABLE_ACTIONS - {"NONE"}:
         return ACTION_TOKEN_LOSS_WEIGHT
+    return 1.0 + (ACTION_TOKEN_LOSS_WEIGHT - 1.0) / token_count
+
+
+def review_token_priority_weight(token_count: int) -> float:
+    """Give non-NONE review fields their own fixed extra-loss budget."""
+    if token_count < 0:
+        raise ValueError("review token count must not be negative")
+    if token_count == 0:
+        return 1.0
     return 1.0 + (ACTION_TOKEN_LOSS_WEIGHT - 1.0) / token_count
 
 
@@ -481,6 +597,105 @@ def action_value_token_mask(
     return action_mask
 
 
+def review_value_token_mask(
+    tokenizer,
+    completion: str,
+    input_ids: list[int],
+    labels: list[int],
+) -> list[bool]:
+    """Mark explicit review decisions and targets, excluding NONE turns."""
+    try:
+        payload = json.loads(completion)
+    except json.JSONDecodeError as error:
+        raise ValueError("PAC target is not valid JSON") from error
+    if not isinstance(payload, dict) or not is_valid_review_payload_schema(payload):
+        raise ValueError("PAC target has an invalid intention review schema")
+
+    decision = payload["intent_decision"]
+    review_mask = [False] * len(input_ids)
+    if decision == "NONE":
+        return review_mask
+
+    fields = ["intent_decision", "reviewed_intent"]
+    if decision == "REVISE":
+        fields.append("revised_intent")
+    spans: list[tuple[int, int]] = []
+    for field in fields:
+        match = re.search(
+            rf'"{re.escape(field)}"\s*:\s*"((?:\\.|[^"\\])*)"',
+            completion,
+        )
+        if match is None:
+            raise ValueError(f"PAC target is missing its {field} review field")
+        try:
+            value = json.loads('"' + match.group(1) + '"')
+        except json.JSONDecodeError as error:
+            raise ValueError(f"PAC target has a malformed {field} review field") from error
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"PAC target has an empty {field} review field")
+        spans.append(match.span(1))
+
+    encoded = tokenizer(
+        completion,
+        add_special_tokens=False,
+        return_offsets_mapping=True,
+    )
+    completion_ids = list(encoded["input_ids"])
+    offsets = list(encoded["offset_mapping"])
+    if len(completion_ids) != len(offsets) or not completion_ids:
+        raise ValueError("tokenizer returned invalid review-field offsets")
+
+    supervised_start = next(
+        (index for index, label in enumerate(labels) if label != -100),
+        None,
+    )
+    if supervised_start is None:
+        raise ValueError("PAC target contains no supervised tokens")
+    if input_ids[supervised_start:supervised_start + len(completion_ids)] != completion_ids:
+        raise ValueError("chat-template review tokens do not align with the raw JSON target")
+
+    for token_index, (offset_start, offset_end) in enumerate(offsets):
+        if any(offset_end > span_start and offset_start < span_end
+               for span_start, span_end in spans):
+            absolute_index = supervised_start + token_index
+            if absolute_index >= len(labels) or labels[absolute_index] == -100:
+                raise ValueError("PAC review token is outside the supervised target")
+            review_mask[absolute_index] = True
+
+    if not any(review_mask):
+        raise ValueError("PAC review fields produced no supervised tokenizer positions")
+    return review_mask
+
+
+def validate_review_token_coverage(
+    examples: list[tuple[str, str]],
+    encoded_examples: list[tuple],
+) -> dict[str, int]:
+    """Fail if an explicit review decision is missing from supervised tokens."""
+    if len(examples) != len(encoded_examples):
+        raise ValueError("PAC review-token coverage inputs must have matching lengths")
+    coverage: dict[str, int] = {}
+    for (_, completion), encoded in zip(examples, encoded_examples):
+        if len(encoded) != 7:
+            raise ValueError("PAC review-token coverage requires seven-field encoded examples")
+        payload = json.loads(completion)
+        decision = payload.get("intent_decision", "NONE")
+        if decision == "NONE":
+            continue
+        if decision not in INTENTION_REVIEW_DECISIONS:
+            raise ValueError(f"unsupported intention review decision for token coverage: {decision!r}")
+        review_mask = encoded[5]
+        if len(review_mask) != len(encoded[1]):
+            raise ValueError("PAC review-token mask must align with labels")
+        positions = [index for index, marked in enumerate(review_mask) if marked]
+        if not positions:
+            raise ValueError(f"review fields for {decision} have no supervised tokenizer positions")
+        if any(encoded[1][index] == -100 for index in positions):
+            raise ValueError(f"review fields for {decision} include an unsupervised token")
+        coverage[decision] = coverage.get(decision, 0) + len(positions)
+    return coverage
+
+
 def validate_action_token_coverage(
     examples: list[tuple[str, str]],
     encoded_examples: list[tuple],
@@ -497,7 +712,7 @@ def validate_action_token_coverage(
         expected_actions.add(action)
     coverage = {action: 0 for action in expected_actions}
     for (_, completion), encoded in zip(examples, encoded_examples):
-        if len(encoded) not in {4, 5}:
+        if len(encoded) not in {4, 5, 6, 7}:
             raise ValueError("PAC encoded intention example must include its token mask and sample weight")
         input_ids, labels, action_mask, _ = encoded[:4]
         if len(input_ids) != len(labels) or len(action_mask) != len(labels):
@@ -573,6 +788,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
     selected = examples if limit <= 0 else examples[: min(limit, len(examples))]
     valid_json = 0
     valid_schema = 0
+    valid_review_schema = 0
+    review_decisions_expected: list[str] = []
+    review_decisions_predicted: list[str | None] = []
     nonempty_reply = 0
     valid_action = 0
     known_action = 0
@@ -599,6 +817,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "examples": 0,
             "valid_json": 0,
             "valid_schema": 0,
+            "valid_review_schema": 0,
             "spoken_replies": 0,
             "silence_replies": 0,
             "assistant_style_replies": 0,
@@ -638,10 +857,17 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         payload = parse_structured_output(text)
         candidate_reply = text
         schema_ok = False
+        review_schema_ok = False
+        predicted_review_decision: str | None = None
         expected_payload = parse_structured_output(expected)
         expected_action = (
             expected_payload.get("action") if expected_payload is not None else None
         )
+        expected_review_decision = (
+            expected_payload.get("intent_decision", "NONE")
+            if expected_payload is not None else "NONE"
+        )
+        review_decisions_expected.append(str(expected_review_decision))
         if not is_valid_intent_text(expected_action):
             raise ValueError("held-out PAC example has an invalid expected action label")
         expected_reply = expected_payload.get("reply") if expected_payload is not None else ""
@@ -681,9 +907,16 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                         assistant_style_replies += 1
                         bucket["assistant_style_replies"] += 1
             schema_ok = is_valid_payload_schema(payload)
+            review_schema_ok = is_valid_review_payload_schema(payload)
+            decision_value = payload.get("intent_decision", "NONE")
+            if isinstance(decision_value, str) and decision_value in INTENTION_REVIEW_DECISIONS:
+                predicted_review_decision = decision_value
             if schema_ok:
                 valid_schema += 1
                 bucket["valid_schema"] += 1
+            if review_schema_ok:
+                valid_review_schema += 1
+                bucket["valid_review_schema"] += 1
 
         if interaction_type == "initiative" and predicted_action == "NONE":
             bucket["none_action_predictions"] += 1
@@ -710,8 +943,12 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 "predicted_action": predicted_action or "INVALID_OR_MISSING",
                 "valid_json": str(payload is not None).lower(),
                 "valid_schema": str(schema_ok).lower(),
+                "valid_review_schema": str(review_schema_ok).lower(),
+                "expected_intent_decision": str(expected_review_decision),
+                "predicted_intent_decision": predicted_review_decision or "INVALID_OR_MISSING",
             })
             sampled_groups[sample_group] = sampled_groups.get(sample_group, 0) + 1
+        review_decisions_predicted.append(predicted_review_decision)
 
     denominator = float(len(selected)) if selected else 1.0
     interaction_quality: dict[str, dict[str, float | int]] = {}
@@ -722,6 +959,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "examples": counts["examples"],
             "valid_json_rate": counts["valid_json"] / count,
             "valid_schema_rate": counts["valid_schema"] / count,
+            "valid_review_schema_rate": counts["valid_review_schema"] / count,
             "nonempty_reply_rate": spoken / count,
             "silence_rate": counts["silence_replies"] / count,
             "expected_silence_examples": counts["expected_silences"],
@@ -736,6 +974,12 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "examples": len(selected),
         "valid_json_rate": valid_json / denominator,
         "valid_schema_rate": valid_schema / denominator,
+        "valid_review_schema_rate": valid_review_schema / denominator,
+        "review_decision_accuracy": (
+            sum(expected == predicted for expected, predicted
+                in zip(review_decisions_expected, review_decisions_predicted))
+            / denominator
+        ),
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
         "valid_intent_rate": valid_action / denominator,
@@ -777,8 +1021,10 @@ def weighted_causal_lm_batch_loss(
     gradient_accumulation: int,
     priority_token_mask: torch.Tensor | None = None,
     priority_token_weight: float | list[float] = 1.0,
+    review_token_mask: torch.Tensor | None = None,
+    review_token_weight: float | list[float] = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return per-example loss with extra weight only on exact intention-field tokens."""
+    """Weight immediate action and long-term review fields with separate budgets."""
     if logits.ndim != 3 or labels.ndim != 2:
         raise ValueError("batched PAC language logits/labels have invalid dimensions")
     if logits.shape[:2] != labels.shape:
@@ -789,24 +1035,41 @@ def weighted_causal_lm_batch_loss(
         raise ValueError("gradient_accumulation must be positive")
     if labels.shape[1] < 2:
         raise ValueError("batched PAC dialogue must contain at least two tokens")
-    if isinstance(priority_token_weight, (int, float)):
-        priority_weights = [float(priority_token_weight)] * labels.shape[0]
-    else:
-        try:
-            priority_weights = [float(weight) for weight in priority_token_weight]
-        except (TypeError, ValueError) as error:
-            raise ValueError(
-                "priority_token_weight must be a number or a sequence of numbers"
-            ) from error
-        if len(priority_weights) != labels.shape[0]:
-            raise ValueError("one priority-token weight is required per batched dialogue")
-    if any(not math.isfinite(weight) or weight < 1.0 for weight in priority_weights):
-        raise ValueError("priority_token_weight values must be finite and at least one")
-    if priority_token_mask is not None:
-        if priority_token_mask.shape != labels.shape:
-            raise ValueError("priority token mask must align with PAC labels")
-        if priority_token_mask.dtype != torch.bool:
-            raise ValueError("priority token mask must use boolean values")
+
+    def normalize_weights(value: float | list[float], field: str) -> list[float]:
+        if isinstance(value, (int, float)):
+            weights = [float(value)] * labels.shape[0]
+        else:
+            try:
+                weights = [float(weight) for weight in value]
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"{field} must be a number or a sequence of numbers") from error
+            if len(weights) != labels.shape[0]:
+                display_name = (
+                    "priority-token weight" if field == "priority_token_weight"
+                    else "review-token weight"
+                )
+                raise ValueError(
+                    f"one {display_name} ({field}) is required per batched dialogue"
+                )
+        if any(not math.isfinite(weight) or weight < 1.0 for weight in weights):
+            raise ValueError(f"{field} values must be finite and at least one")
+        return weights
+
+    priority_weights = normalize_weights(priority_token_weight, "priority_token_weight")
+    review_weights = normalize_weights(review_token_weight, "review_token_weight")
+    for mask, name in (
+        (priority_token_mask, "priority"),
+        (review_token_mask, "review"),
+    ):
+        if mask is not None:
+            if mask.shape != labels.shape:
+                raise ValueError(f"{name} token mask must align with PAC labels")
+            if mask.dtype != torch.bool:
+                raise ValueError(f"{name} token mask must use boolean values")
+    if priority_token_mask is not None and review_token_mask is not None:
+        if torch.any(priority_token_mask & review_token_mask):
+            raise ValueError("action and review token masks must not overlap")
 
     shift_logits = logits[:, :-1, :].contiguous()
     shift_labels = labels[:, 1:].contiguous()
@@ -818,22 +1081,32 @@ def weighted_causal_lm_batch_loss(
     )
     supervised_mask = shift_labels.ne(-100)
     token_weights = supervised_mask.to(dtype=token_losses.dtype)
-    if priority_token_mask is not None and any(weight > 1.0 for weight in priority_weights):
-        priority_mask = priority_token_mask[:, 1:].to(
-            device=labels.device, dtype=torch.bool
-        )
-        if torch.any(priority_mask & ~supervised_mask):
-            raise ValueError("priority token mask marks a non-supervised target token")
-        priority_weight_tensor = torch.tensor(
-            priority_weights,
+
+    def apply_priority_mask(
+        mask: torch.Tensor | None,
+        weights: list[float],
+        name: str,
+    ) -> None:
+        nonlocal token_weights
+        if mask is None or not any(weight > 1.0 for weight in weights):
+            return
+        selected = mask[:, 1:].to(device=labels.device, dtype=torch.bool)
+        if torch.any(selected & ~supervised_mask):
+            raise ValueError(f"{name} token mask marks a non-supervised target token")
+        weight_tensor = torch.tensor(
+            weights,
             dtype=token_losses.dtype,
             device=labels.device,
         ).unsqueeze(1)
         token_weights = torch.where(
-            priority_mask,
-            priority_weight_tensor.expand_as(token_weights),
+            selected,
+            weight_tensor.expand_as(token_weights),
             token_weights,
         )
+
+    apply_priority_mask(priority_token_mask, priority_weights, "priority")
+    apply_priority_mask(review_token_mask, review_weights, "review")
+
     per_example_losses = (
         token_losses * token_weights
     ).sum(dim=1) / token_weights.sum(dim=1).clamp_min(1.0)
@@ -844,6 +1117,7 @@ def weighted_causal_lm_batch_loss(
     )
     weighted_loss = torch.sum(per_example_losses * weights) / gradient_accumulation
     return weighted_loss, per_example_losses
+
 
 def train(
     dataset: Path,
@@ -905,6 +1179,9 @@ def train(
         action_mask = action_value_token_mask(
             tokenizer, completion, input_ids, labels
         )
+        review_mask = review_value_token_mask(
+            tokenizer, completion, input_ids, labels
+        )
         sample_weight = dialogue_group_loss_weights[
             dialogue_training_group_key(prompt, completion)
         ]
@@ -912,8 +1189,10 @@ def train(
         priority_weight = intention_token_priority_weight(
             intention, sum(action_mask)
         )
+        review_priority_weight = review_token_priority_weight(sum(review_mask))
         encoded_train.append((
-            input_ids, labels, action_mask, sample_weight, priority_weight
+            input_ids, labels, action_mask, sample_weight, priority_weight,
+            review_mask, review_priority_weight
         ))
     action_token_coverage = validate_action_token_coverage(
         train_examples, encoded_train
@@ -921,7 +1200,11 @@ def train(
     action_token_span_coverage = action_token_span_counts(
         train_examples, encoded_train
     )
+    review_token_coverage = validate_review_token_coverage(
+        train_examples, encoded_train
+    )
     priority_weight_values = [row[4] for row in encoded_train]
+    review_priority_weight_values = [row[6] for row in encoded_train]
     open_intent_priority_weights = [
         row[4] for (_, completion), row in zip(train_examples, encoded_train)
         if intention_loss_class(json.loads(completion)["action"]) == "UNMAPPED_INTENT"
@@ -963,11 +1246,13 @@ def train(
             )
             attention_mask = torch.zeros_like(input_ids)
             priority_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
+            review_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
             sample_weights: list[float] = []
             priority_weights: list[float] = []
+            review_weights: list[float] = []
             for row_index, (
                 input_values, label_values, action_values, action_weight,
-                intention_priority_weight,
+                intention_priority_weight, review_values, review_priority_weight,
             ) in enumerate(examples):
                 sequence_length = len(input_values)
                 input_ids[row_index, :sequence_length] = torch.tensor(input_values, dtype=torch.long)
@@ -975,9 +1260,13 @@ def train(
                 priority_token_mask[row_index, :sequence_length] = torch.tensor(
                     action_values, dtype=torch.bool
                 )
+                review_token_mask[row_index, :sequence_length] = torch.tensor(
+                    review_values, dtype=torch.bool
+                )
                 attention_mask[row_index, :sequence_length] = 1
                 sample_weights.append(action_weight)
                 priority_weights.append(intention_priority_weight)
+                review_weights.append(review_priority_weight)
 
             output_values = model(
                 input_ids=input_ids,
@@ -994,6 +1283,8 @@ def train(
                 accumulation_divisor,
                 priority_token_mask=priority_token_mask,
                 priority_token_weight=priority_weights,
+                review_token_mask=review_token_mask,
+                review_token_weight=review_weights,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
@@ -1049,9 +1340,10 @@ def train(
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
             "equal total contribution per implemented motor-action class and the open "
-            "UNMAPPED_INTENT class across dialogue modes; implemented action tokens retain "
-            "the legacy 8x weight, while free-form intention text receives a fixed extra "
-            "loss budget distributed across its complete token span"
+            "UNMAPPED_INTENT class across dialogue modes; implemented motor-action tokens "
+            "retain the legacy 8x weight, while open-vocabulary and NONE action text each use "
+            "their own fixed extra-loss budget; explicit non-NONE review fields receive a "
+            "separate fixed extra-loss budget independent of the immediate action"
         ),
         "action_token_loss_weight": action_token_loss_weight,
         "open_intent_extra_loss_budget": action_token_loss_weight - 1.0,
@@ -1071,6 +1363,13 @@ def train(
         "action_priority_token_count": sum(action_token_span_coverage.values()),
         "action_token_target_coverage": action_token_coverage,
         "action_token_span_coverage": action_token_span_coverage,
+        "review_token_coverage": review_token_coverage,
+        "review_priority_token_weight_range": {
+            "minimum": min(review_priority_weight_values, default=1.0),
+            "maximum": max(review_priority_weight_values, default=1.0),
+            "mean": sum(review_priority_weight_values) / max(1, len(review_priority_weight_values)),
+        },
+        "review_priority_token_count": sum(review_token_coverage.values()),
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "micro_batch_size": micro_batch_size,

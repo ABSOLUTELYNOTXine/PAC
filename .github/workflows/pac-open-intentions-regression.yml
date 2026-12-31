@@ -9,9 +9,11 @@ on:
   pull_request:
     branches:
       - work/pac-open-intentions
+      - work/pac-intention-review
     paths:
       - "src/**"
       - "native-model/**"
+
 
 concurrency:
   group: pac-open-intentions-${{ github.ref }}

@@ -312,6 +312,32 @@ public final class PACSpeechNetwork {
                 subject.getUUID(), proposedIntent);
     }
 
+    static boolean applyIntentionReview(
+            PACSubjectEntity subject,
+            java.util.UUID contextSubjectId,
+            PACLanguageRuntime.LanguageTurn turn,
+            ServerLevel level
+    ) {
+        if (subject == null || turn == null || level == null
+                || subject.isRemoved() || !subject.isAlive() || subject.level() != level
+                || !turn.hasIntentionReview()) {
+            return false;
+        }
+        PACLanguageRuntime.IntentionReview review = turn.intentionReview();
+        boolean applied = subject.mind().reasoningCore().reviewProposedIntention(
+                review.reviewedIntent(),
+                review.decision(),
+                review.revisedIntent(),
+                contextSubjectId,
+                level.getGameTime()
+        );
+        if (applied) {
+            LOGGER.info("PAC subject {} reviewed its own intention '{}' as {}.",
+                    subject.getUUID(), review.reviewedIntent(), review.decision());
+        }
+        return applied;
+    }
+
     private static void requestLanguageReply(
             PACSubjectEntity subject,
             SpeechMessage heard,
@@ -342,6 +368,7 @@ public final class PACSpeechNetwork {
                         return;
                     }
 
+                    applyIntentionReview(subject, heard.speakerId(), turn, level);
                     rememberUnmappedIntent(subject, heard.speakerId(), turn, level);
 
                     boolean contactStillExists;

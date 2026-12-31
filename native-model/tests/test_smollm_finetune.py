@@ -10,13 +10,15 @@ import torch
 from pac_rpcm.smollm_finetune import (
     ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
     EXECUTABLE_ACTIONS, encode_dialogue, is_valid_intent_text,
-    is_valid_payload_schema, load_examples, normalize_intent_text,
-    intention_token_priority_weight,
+    is_valid_payload_schema, is_valid_review_payload_schema, load_examples,
+    normalize_intent_text, training_prompt,
+    intention_token_priority_weight, review_token_priority_weight,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss, action_value_token_mask, validate_action_token_coverage,
-    _has_recent_conversation_context, _message_from_prompt,
+    weighted_causal_lm_batch_loss, action_value_token_mask, review_value_token_mask,
+    validate_action_token_coverage, validate_review_token_coverage,
+    _has_recent_conversation_context, _message_from_prompt, review_target_status,
 )
 
 
@@ -121,8 +123,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertLess(canonical.index('"action"'), canonical.index('"reply"'))
         self.assertEqual(
             list(json.loads(canonical)),
-            ["action", "report_person", "report_sentiment", "reply"],
+            [
+                "action", "intent_decision", "reviewed_intent", "revised_intent",
+                "report_person", "report_sentiment", "reply",
+            ],
         )
+        self.assertEqual(json.loads(canonical)["intent_decision"], "NONE")
+        self.assertEqual(json.loads(canonical)["reviewed_intent"], "")
+        self.assertEqual(json.loads(canonical)["revised_intent"], "")
 
     def test_dataset_rejects_invalid_or_mislabelled_dialogue(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -139,6 +147,256 @@ class PACSmolFineTuneTests(unittest.TestCase):
             path.write_text(json.dumps(bad) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_examples(path)
+
+    def test_review_target_must_match_prompt_visible_status(self):
+        considered_prompt = (
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\n"
+            "MESSAGE=Should I keep this intention?\nTASK=reply-json"
+        )
+        considered_payload = {
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "warn Flint about the cave",
+        }
+        self.assertEqual(
+            review_target_status(considered_prompt, considered_payload),
+            "CONSIDERED",
+        )
+
+        adopted_prompt = considered_prompt.replace(
+            "status=CONSIDERED", "status=ADOPTED"
+        )
+        adopted_payload = {
+            "intent_decision": "ABANDON",
+            "reviewed_intent": "warn Flint about the cave",
+        }
+        self.assertEqual(
+            review_target_status(adopted_prompt, adopted_payload),
+            "ADOPTED",
+        )
+        with self.assertRaisesRegex(ValueError, "only valid for a CONSIDERED"):
+            review_target_status(adopted_prompt, considered_payload)
+
+        mismatched = dict(
+            considered_payload,
+            reviewed_intent="warn Flint about an unrelated place",
+        )
+        with self.assertRaisesRegex(ValueError, "not present"):
+            review_target_status(considered_prompt, mismatched)
+
+        multiple_prompt = (
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave"
+            " | - status=ADOPTED; intention=watch the river from higher ground\n"
+            "MESSAGE=Which goal should I review?\nTASK=reply-json"
+        )
+        second_visible = {
+            "intent_decision": "ABANDON",
+            "reviewed_intent": "watch the river from higher ground",
+        }
+        self.assertEqual(
+            review_target_status(multiple_prompt, second_visible),
+            "ADOPTED",
+        )
+
+
+    def test_validation_split_keeps_considered_and_adopted_review_statuses_separate(self):
+        examples = []
+        for status, decisions in (
+            ("CONSIDERED", ("ABANDON", "REVISE")),
+            ("ADOPTED", ("ABANDON", "REVISE")),
+        ):
+            for decision in decisions:
+                for index in range(2):
+                    reviewed = (
+                        "warn Flint about the cave"
+                        if decision == "ABANDON" else "watch the river from high ground"
+                    )
+                    revised = (
+                        "" if decision == "ABANDON"
+                        else "check the upper river bend after the rain stops"
+                    )
+                    prompt = (
+                        "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                        f"INTENTIONS=- status={status}; intention={reviewed}\n"
+                        f"MESSAGE=Should I review this goal {status} {index}?\nTASK=reply-json"
+                    )
+                    completion = json.dumps({
+                        "action": "NONE",
+                        "intent_decision": decision,
+                        "reviewed_intent": reviewed,
+                        "revised_intent": revised,
+                        "report_person": "",
+                        "report_sentiment": "neutral",
+                        "reply": "I have thought about keeping this goal.",
+                    })
+                    examples.append((prompt, completion))
+
+        train, validation = split_examples(examples, 0.25, 73)
+        for status in ("CONSIDERED", "ADOPTED"):
+            for decision in ("ABANDON", "REVISE"):
+                self.assertTrue(any(
+                    f"status={status}" in prompt
+                    and json.loads(target)["intent_decision"] == decision
+                    for prompt, target in train
+                ))
+                self.assertTrue(any(
+                    f"status={status}" in prompt
+                    and json.loads(target)["intent_decision"] == decision
+                    for prompt, target in validation
+                ))
+
+    def test_load_examples_rejects_a_review_target_not_visible_in_prompt(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+            "MESSAGE=Should I keep that intention?\nTASK=reply-json"
+        )
+        completion = json.dumps({
+            "action": "NONE",
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "warn Flint about the cave",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will keep it in mind.",
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "mismatched.jsonl"
+            path.write_text(
+                json.dumps({"prompt": prompt, "completion": completion}) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "not present and eligible"):
+                load_examples(path)
+
+    def test_review_payload_schema_accepts_only_valid_decision_field_combinations(self):
+        base = {
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will think about that.",
+        }
+        legacy = dict(base)
+        self.assertTrue(is_valid_payload_schema(legacy))
+        self.assertFalse(is_valid_review_payload_schema(legacy))
+
+        cases = [
+            ("NONE", "", "", True),
+            ("ADOPT", "warn Flint about the cave", "", True),
+            ("ABANDON", "check the lower river bank", "", True),
+            ("REVISE", "move closer to the river", "watch the river from higher ground", True),
+            ("ADOPT", "", "", False),
+            ("ABANDON", "some goal", "unexpected replacement", False),
+            ("REVISE", "same wording", "same wording", False),
+            ("REVISE", "old goal", "", False),
+            ("UNKNOWN", "some goal", "", False),
+        ]
+        for decision, reviewed, revised, expected in cases:
+            with self.subTest(decision=decision, reviewed=reviewed, revised=revised):
+                payload = dict(
+                    base,
+                    intent_decision=decision,
+                    reviewed_intent=reviewed,
+                    revised_intent=revised,
+                )
+                self.assertEqual(is_valid_payload_schema(payload), expected)
+                self.assertEqual(is_valid_review_payload_schema(payload), expected)
+
+        too_long = dict(
+            base,
+            intent_decision="ADOPT",
+            reviewed_intent="x" * 241,
+            revised_intent="",
+        )
+        self.assertFalse(is_valid_review_payload_schema(too_long))
+
+    def test_training_prompt_supplies_reviewable_intention_context(self):
+        source = (
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "MESSAGE=What are you considering?\nTASK=reply-json"
+        )
+        built = training_prompt(source)
+        self.assertIn("ATTENTION=idle", built)
+        self.assertIn("INTENTIONS=No proposed intentions are currently awaiting review.", built)
+        self.assertIn("intent_decision must be NONE, ADOPT, ABANDON or REVISE", built)
+        self.assertEqual(_message_from_prompt(built), "What are you considering?")
+        self.assertTrue(built.index("INTENTIONS=") < built.index("MESSAGE="))
+
+        explicit = source.replace(
+            "MESSAGE=What are you considering?",
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\n"
+            "MESSAGE=What are you considering?",
+        )
+        explicit_prompt = training_prompt(explicit)
+        self.assertIn(
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave",
+            explicit_prompt,
+        )
+        self.assertEqual(_message_from_prompt(explicit_prompt), "What are you considering?")
+
+    def test_load_examples_preserves_explicit_review_decision_and_target(self):
+        rows = []
+        for index in range(40):
+            payload = {
+                "action": "NONE",
+                "intent_decision": "ADOPT" if index == 0 else "NONE",
+                "reviewed_intent": "warn Flint about the cave" if index == 0 else "",
+                "revised_intent": "",
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "I will keep that in mind." if index == 0 else f"Reply {index}.",
+            }
+            rows.append({
+                "prompt": (
+                    f"[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                    f"INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\n"
+                    f"MESSAGE=Message {index}?\nTASK=reply-json"
+                ),
+                "completion": json.dumps(payload),
+            })
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "review.jsonl"
+            path.write_text(
+                "\n".join(json.dumps(row) for row in rows) + "\n",
+                encoding="utf-8",
+            )
+            examples = load_examples(path)
+
+        canonical = json.loads(examples[0][1])
+        self.assertEqual(canonical["intent_decision"], "ADOPT")
+        self.assertEqual(canonical["reviewed_intent"], "warn Flint about the cave")
+        self.assertEqual(canonical["revised_intent"], "")
+
+    def test_held_out_metrics_measure_review_schema_and_decision_accuracy(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\n"
+            "MESSAGE=Should I keep that intention?\nTASK=reply-json"
+        )
+        payload = {
+            "action": "NONE",
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "warn Flint about the cave",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will keep that as a goal, but I have not acted on it.",
+        }
+        target = json.dumps(payload)
+        metrics = evaluate_generation(
+            FakeEvaluationModel(),
+            FakeEvaluationTokenizer([target]),
+            [(prompt, target)],
+            torch.device("cpu"),
+        )
+
+        self.assertEqual(metrics["valid_schema_rate"], 1.0)
+        self.assertEqual(metrics["valid_review_schema_rate"], 1.0)
+        self.assertEqual(metrics["review_decision_accuracy"], 1.0)
+        self.assertEqual(metrics["samples"][0]["expected_intent_decision"], "ADOPT")
+        self.assertEqual(metrics["samples"][0]["predicted_intent_decision"], "ADOPT")
 
     def test_open_intent_labels_are_valid_but_not_assumed_executable(self):
         payload = {
@@ -292,6 +550,70 @@ class PACSmolFineTuneTests(unittest.TestCase):
             for sample in metrics["samples"]
         ))
 
+    def test_review_value_token_mask_covers_explicit_decision_and_reviewed_text(self):
+        payload = {
+            "action": "NONE",
+            "intent_decision": "REVISE",
+            "reviewed_intent": "move closer to the river",
+            "revised_intent": "watch the river from higher ground",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will watch from higher ground.",
+        }
+        completion = json.dumps(payload, separators=(",", ":"))
+        input_ids = [ord(char) for char in completion]
+        labels = list(input_ids)
+
+        mask = review_value_token_mask(
+            FakeOffsetTokenizer(), completion, input_ids, labels
+        )
+
+        self.assertEqual(
+            sum(mask),
+            len("REVISE")
+            + len("move closer to the river")
+            + len("watch the river from higher ground"),
+        )
+
+    def test_review_value_token_mask_is_empty_for_none_and_coverage_tracks_review_classes(self):
+        examples = []
+        encoded = []
+        decisions = {
+            "ADOPT": ("warn Flint about the cave", ""),
+            "ABANDON": ("approach the cave entrance", ""),
+            "REVISE": ("move closer to the river", "watch the river from higher ground"),
+            "NONE": ("", ""),
+        }
+        for decision, (reviewed, revised) in decisions.items():
+            payload = {
+                "action": "NONE",
+                "intent_decision": decision,
+                "reviewed_intent": reviewed,
+                "revised_intent": revised,
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "I will think about that.",
+            }
+            completion = json.dumps(payload, separators=(",", ":"))
+            input_ids = [ord(char) for char in completion]
+            labels = list(input_ids)
+            mask = review_value_token_mask(
+                FakeOffsetTokenizer(), completion, input_ids, labels
+            )
+            examples.append(("prompt", completion))
+            encoded.append((
+                input_ids, labels, [False] * len(labels), 1.0, 1.0,
+                mask, review_token_priority_weight(sum(mask))
+            ))
+            if decision == "NONE":
+                self.assertFalse(any(mask))
+            else:
+                self.assertTrue(any(mask))
+
+        coverage = validate_review_token_coverage(examples, encoded)
+        self.assertEqual(set(coverage), {"ADOPT", "ABANDON", "REVISE"})
+        self.assertTrue(all(count > 0 for count in coverage.values()))
+
     def test_incoming_context_is_a_separate_training_group(self):
         target = json.dumps({
             "reply": "The north bank is wet below the upper stones.",
@@ -406,6 +728,44 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(validation_actions, set(action_counts))
         train_actions = {json.loads(target)["action"] for _, target in train}
         self.assertEqual(train_actions, set(action_counts))
+
+    def test_validation_split_stratifies_each_intention_review_decision(self):
+        examples = []
+        decisions = {
+            "ADOPT": ("warn Flint about the cave", ""),
+            "ABANDON": ("approach the cave entrance", ""),
+            "REVISE": ("move closer to the river", "watch the river from higher ground"),
+        }
+        for decision, (reviewed, revised) in decisions.items():
+            for index in range(3):
+                completion = {
+                    "action": "NONE",
+                    "intent_decision": decision,
+                    "reviewed_intent": reviewed,
+                    "revised_intent": revised,
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                    "reply": f"I have considered that choice {index}.",
+                }
+                prompt = (
+                    "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                    f"INTENTIONS=- status=CONSIDERED; intention={reviewed}\n"
+                    f"MESSAGE=Should I review this intention {index}?\nTASK=reply-json"
+                )
+                examples.append((prompt, json.dumps(completion)))
+
+        train, validation = split_examples(examples, 0.15, 73)
+        expected_decisions = set(decisions)
+        train_decisions = {
+            json.loads(target)["intent_decision"] for _, target in train
+        }
+        validation_decisions = {
+            json.loads(target)["intent_decision"] for _, target in validation
+        }
+
+        self.assertEqual(train_decisions, expected_decisions)
+        self.assertEqual(validation_decisions, expected_decisions)
+        self.assertEqual(len(validation), 3)
 
     def test_validation_split_keeps_proactive_initiative_examples_in_holdout(self):
         examples = []
@@ -616,6 +976,72 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 priority_token_weight=[8.0],
             )
 
+    def test_review_fields_receive_a_separate_fixed_loss_budget(self):
+        self.assertEqual(review_token_priority_weight(0), 1.0)
+        for token_count in (1, 2, 5, 19, 48):
+            weight = review_token_priority_weight(token_count)
+            self.assertAlmostEqual(
+                token_count * (weight - 1.0),
+                ACTION_TOKEN_LOSS_WEIGHT - 1.0,
+            )
+            self.assertGreaterEqual(weight, 1.0)
+            self.assertLessEqual(weight, ACTION_TOKEN_LOSS_WEIGHT)
+        with self.assertRaisesRegex(ValueError, "must not be negative"):
+            review_token_priority_weight(-1)
+
+    def test_motor_action_and_intention_review_masks_use_independent_weights(self):
+        torch.manual_seed(31)
+        logits = torch.randn(1, 6, 9, dtype=torch.float32)
+        labels = torch.tensor([[1, 2, 3, 4, 5, 6]], dtype=torch.long)
+        action_mask = torch.tensor(
+            [[False, True, False, False, False, False]], dtype=torch.bool
+        )
+        review_mask = torch.tensor(
+            [[False, False, True, True, True, False]], dtype=torch.bool
+        )
+        action_weight = [8.0]
+        review_weight = [review_token_priority_weight(3)]
+
+        weighted_loss, per_example = weighted_causal_lm_batch_loss(
+            logits,
+            labels,
+            [1.0],
+            1,
+            priority_token_mask=action_mask,
+            priority_token_weight=action_weight,
+            review_token_mask=review_mask,
+            review_token_weight=review_weight,
+        )
+
+        token_losses = torch.nn.functional.cross_entropy(
+            logits[:, :-1, :].transpose(1, 2),
+            labels[:, 1:],
+            reduction="none",
+        )
+        token_weights = torch.tensor(
+            [[8.0, review_weight[0], review_weight[0], review_weight[0], 1.0]],
+            dtype=token_losses.dtype,
+        )
+        expected = (token_losses * token_weights).sum(dim=1) / token_weights.sum(dim=1)
+        torch.testing.assert_close(per_example, expected)
+        torch.testing.assert_close(weighted_loss, expected.squeeze(0))
+
+    def test_motor_and_review_priority_masks_reject_overlap(self):
+        logits = torch.zeros(1, 4, 5)
+        labels = torch.tensor([[1, 2, 3, 4]], dtype=torch.long)
+        shared = torch.tensor([[False, True, False, False]], dtype=torch.bool)
+        with self.assertRaisesRegex(ValueError, "must not overlap"):
+            weighted_causal_lm_batch_loss(
+                logits,
+                labels,
+                [1.0],
+                1,
+                priority_token_mask=shared,
+                priority_token_weight=8.0,
+                review_token_mask=shared,
+                review_token_weight=2.0,
+            )
+
     def test_weighted_batched_causal_loss_matches_per_example_reference(self):
         torch.manual_seed(19)
         logits = torch.randn(2, 4, 7, dtype=torch.float32, requires_grad=True)
@@ -738,6 +1164,16 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 8.0)
         self.assertEqual(intention_token_priority_weight("STOP", 1), 8.0)
         self.assertEqual(intention_token_priority_weight("FOLLOW_SPEAKER", 4), 8.0)
+
+    def test_none_action_uses_its_own_fixed_open_intention_loss_budget(self):
+        self.assertAlmostEqual(intention_token_priority_weight("NONE", 4), 1.0 + 7.0 / 4.0)
+        for token_count in (4, 17, 63):
+            weight = intention_token_priority_weight("NONE", token_count)
+            self.assertAlmostEqual(
+                token_count * (weight - 1.0),
+                ACTION_TOKEN_LOSS_WEIGHT - 1.0,
+            )
+            self.assertLess(weight, ACTION_TOKEN_LOSS_WEIGHT)
 
     def test_free_form_intention_priority_has_a_fixed_extra_loss_budget(self):
         self.assertEqual(intention_token_priority_weight("warn Flint", 1), 8.0)

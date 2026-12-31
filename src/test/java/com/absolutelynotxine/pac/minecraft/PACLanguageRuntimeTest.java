@@ -1,6 +1,11 @@
 package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.communication.SpeechMessage;
+import com.absolutelynotxine.pac.core.Experience;
+import com.absolutelynotxine.pac.core.PACMind;
+
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +57,9 @@ class PACLanguageRuntimeTest {
         String contract = PACLanguageRuntime.initiativeOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent"));
+        assertTrue(contract.contains("intent_decision must be NONE, ADOPT, ABANDON or REVISE"));
+        assertTrue(contract.contains("ADOPT makes the selected proposal a continuing personal goal"));
         assertTrue(contract.contains("short, free-form description of an intention"));
         assertTrue(contract.contains("known Minecraft actions are not an exhaustive vocabulary"));
         assertTrue(contract.contains("Use exactly [SILENCE] when you deliberately choose not to speak"));
@@ -67,6 +75,8 @@ class PACLanguageRuntimeTest {
         String contract = PACLanguageRuntime.turnOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent"));
+        assertTrue(contract.contains("reviewed_intent must exactly match one entry in INTENTIONS"));
         assertTrue(contract.contains("FOLLOW_SPEAKER means leave this spot and accompany the speaker"));
         assertTrue(contract.contains("STOP means remain at the current position and stop moving"));
         assertTrue(contract.contains("COLLECT_VISIBLE_ITEM means pick up an item"));
@@ -89,6 +99,8 @@ class PACLanguageRuntimeTest {
         assertTrue(rules.contains("A player's or peer's statement is a report"));
         assertTrue(rules.contains("unimplemented_intent_proposal"));
         assertTrue(rules.contains("not proof that an action was attempted"));
+        assertTrue(rules.contains("ATTENTION is your current internal focus"));
+        assertTrue(rules.contains("QUESTIONS lists unresolved cognitive goals and intentions"));
         assertTrue(rules.contains("Never invent a campfire"));
         assertTrue(rules.contains("ask where it is"));
     }
@@ -214,5 +226,45 @@ class PACLanguageRuntimeTest {
         assertEquals("BUILD_SHELTER", turn.unmappedIntent());
         assertTrue(turn.hasUnmappedIntent());
         assertFalse(turn.hasAction());
+    }
+
+    @Test
+    void dialogueCognitiveContextKeepsTheWholeLongReviewTarget() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        String longIntent = "consider " + "a".repeat(210);
+        mind.experience(new Experience(
+                1L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:" + longIntent,
+                UUID.randomUUID(),
+                Map.of("personal_relevance", 0.75D, "proposal_only", 1.0D, "executed", 0.0D)
+        ));
+        mind.advance(0.05D, 10L);
+
+        String context = PACLanguageRuntime.cognitiveFocusContext(mind);
+
+        assertTrue(context.contains("INTENTIONS=- status=CONSIDERED; intention=" + longIntent));
+        assertTrue(context.length() < 700);
+    }
+
+    @Test
+    void dialogueCognitiveContextIncludesCurrentAttentionAndOpenGoals() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.experience(new Experience(
+                1L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:ask Flint about the cave",
+                UUID.randomUUID(),
+                Map.of("personal_relevance", 0.75D, "proposal_only", 1.0D, "executed", 0.0D)
+        ));
+        mind.advance(0.05D, 10L);
+
+        String context = PACLanguageRuntime.cognitiveFocusContext(mind);
+
+        assertTrue(context.startsWith(
+                "ATTENTION=cognitive_goal:consider_proposed_intention:ask Flint about the cave"));
+        assertTrue(context.contains("\nQUESTIONS="));
+        assertTrue(context.contains("\nINTENTIONS=- status=CONSIDERED; intention=ask Flint about the cave"));
+        assertTrue(context.contains("consider_proposed_intention: ask Flint about the cave"));
     }
 }

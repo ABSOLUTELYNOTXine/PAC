@@ -315,4 +315,169 @@ final class PACReasoningCoreTest {
         assertEquals(1, savedGoals.size());
         assertEquals("ABANDONED", savedGoals.getCompound(0).getString("status"));
     }
+
+    @Test
+    void longIntentProposalCanStillBeAdoptedAfterTargetPersistenceLimit() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        String longIntent = "consider " + "a".repeat(245);
+
+        PACReasoningCore.GoalSnapshot proposal = core.considerProposedIntention(
+                longIntent, UUID.randomUUID(), 0.7D, 10L
+        );
+
+        assertEquals(240, proposal.target().length());
+        assertTrue(core.adoptProposedIntention(
+                longIntent, "The subject chose to keep the proposal.", 20L
+        ));
+        assertEquals(PACReasoningCore.GoalStatus.ADOPTED,
+                core.snapshot().activeGoals().get(0).status());
+    }
+
+    @Test
+    void adoptedIntentionsOutliveCompletedAndAbandonedGoalHistoryAtCapacity() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.considerProposedIntention("old abandoned proposal", null, 0.1D, 1L);
+        assertTrue(core.abandonProposedIntention(
+                "old abandoned proposal", "The subject rejected it.", 2L));
+
+        core.considerProposedIntention("long-term adopted intention", null, 0.1D, 3L);
+        assertTrue(core.adoptProposedIntention(
+                "long-term adopted intention", "The subject chose to keep this goal.", 4L));
+
+        for (int index = 0; index < PACReasoningCore.MAX_GOALS + 4; index++) {
+            core.considerProposedIntention(
+                    "new consideration " + index, null, 0.9D, 10L + index);
+        }
+
+        assertTrue(core.snapshot().activeGoals().stream()
+                .anyMatch(goal -> goal.target().equals("long-term adopted intention")
+                        && goal.status() == PACReasoningCore.GoalStatus.ADOPTED));
+        assertFalse(core.snapshot().activeGoals().stream()
+                .anyMatch(goal -> goal.target().equals("old abandoned proposal")));
+        assertTrue(core.snapshot().activeGoalCount() <= PACReasoningCore.MAX_GOALS);
+    }
+
+    @Test
+    void reviewCanOnlyTargetTheHighestPriorityIntentionVisibleToTheLanguageFaculty() {
+        UUID speaker = UUID.randomUUID();
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.considerProposedIntention(
+                "warn Flint about the cave", speaker, 0.95D, 1L);
+        core.considerProposedIntention(
+                "inspect the cave entrance from outside", speaker, 0.60D, 2L);
+        core.considerProposedIntention(
+                "check the river crossing", speaker, 0.20D, 3L);
+
+        assertTrue(core.languageIntentContext(2).contains(
+                "status=CONSIDERED; intention=warn Flint about the cave"));
+        assertTrue(core.languageIntentContext(2).contains(
+                "status=CONSIDERED; intention=inspect the cave entrance from outside"));
+        assertFalse(core.languageIntentContext(2).contains("check the river crossing"));
+        assertFalse(core.reviewProposedIntention(
+                "check the river crossing",
+                PACReasoningCore.IntentionReviewDecision.ADOPT,
+                "",
+                speaker,
+                3L
+        ));
+
+        assertTrue(core.reviewProposedIntention(
+                "warn Flint about the cave",
+                PACReasoningCore.IntentionReviewDecision.ABANDON,
+                "",
+                speaker,
+                4L
+        ));
+        assertTrue(core.languageIntentContext(2).contains(
+                "status=CONSIDERED; intention=inspect the cave entrance from outside"));
+        assertTrue(core.languageIntentContext(2).contains(
+                "status=CONSIDERED; intention=check the river crossing"));
+        assertTrue(core.reviewProposedIntention(
+                "check the river crossing",
+                PACReasoningCore.IntentionReviewDecision.ADOPT,
+                "",
+                speaker,
+                5L
+        ));
+    }
+
+    @Test
+    void intentionContextListsOnlyReviewableConsideredAndAdoptedProposals() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.considerProposedIntention("check the river crossing", null, 0.7D, 1L);
+        core.considerProposedIntention("warn Flint about the cave", null, 0.8D, 2L);
+        core.adoptProposedIntention("warn Flint about the cave", "The subject retained this goal.", 3L);
+        core.considerProposedIntention("retreat from the ridge", null, 0.6D, 4L);
+        core.abandonProposedIntention("retreat from the ridge", "The subject chose another route.", 5L);
+
+        String context = core.languageIntentContext(4);
+
+        assertTrue(context.contains("status=CONSIDERED; intention=check the river crossing"));
+        assertTrue(context.contains("status=ADOPTED; intention=warn Flint about the cave"));
+        assertFalse(context.contains("retreat from the ridge"));
+        assertFalse(context.contains("UNDERSTAND_NOVEL_EXPERIENCE"));
+    }
+
+    @Test
+    void explicitIntentionReviewCanAdoptAbandonAndReviseOnlyOpenOwnedProposals() {
+        UUID contextSubject = UUID.randomUUID();
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.considerProposedIntention("warn Flint about the cave", contextSubject, 0.7D, 1L);
+        core.considerProposedIntention("check the river crossing", contextSubject, 0.6D, 2L);
+        core.considerProposedIntention("move closer to the ridge", contextSubject, 0.5D, 3L);
+
+        assertTrue(core.reviewProposedIntention(
+                "warn Flint about the cave",
+                PACReasoningCore.IntentionReviewDecision.ADOPT,
+                "",
+                contextSubject,
+                4L
+        ));
+        assertEquals(PACReasoningCore.GoalStatus.ADOPTED,
+                core.languageIntentContext(4).contains("status=ADOPTED; intention=warn Flint about the cave")
+                        ? PACReasoningCore.GoalStatus.ADOPTED : PACReasoningCore.GoalStatus.ACTIVE);
+        assertFalse(core.reviewProposedIntention(
+                "warn Flint about the cave",
+                PACReasoningCore.IntentionReviewDecision.ADOPT,
+                "",
+                contextSubject,
+                5L
+        ));
+        assertTrue(core.reviewProposedIntention(
+                "warn Flint about the cave",
+                PACReasoningCore.IntentionReviewDecision.ABANDON,
+                "",
+                contextSubject,
+                6L
+        ));
+        assertFalse(core.languageIntentContext(4).contains("warn Flint about the cave"));
+
+        assertTrue(core.reviewProposedIntention(
+                "check the river crossing",
+                PACReasoningCore.IntentionReviewDecision.ABANDON,
+                "",
+                contextSubject,
+                7L
+        ));
+        assertFalse(core.languageIntentContext(4).contains("check the river crossing"));
+
+        assertTrue(core.reviewProposedIntention(
+                "move closer to the ridge",
+                PACReasoningCore.IntentionReviewDecision.REVISE,
+                "watch the ridge from higher ground",
+                contextSubject,
+                8L
+        ));
+        assertFalse(core.languageIntentContext(4).contains("move closer to the ridge"));
+        assertTrue(core.languageIntentContext(4).contains(
+                "status=CONSIDERED; intention=watch the ridge from higher ground"));
+
+        assertFalse(core.reviewProposedIntention(
+                "unknown intention not owned by this subject",
+                PACReasoningCore.IntentionReviewDecision.ADOPT,
+                "",
+                contextSubject,
+                9L
+        ));
+    }
 }
