@@ -54,7 +54,7 @@ OUTPUT=Return exactly one JSON object with these seven string fields in this ord
 intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
 reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
 revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
-ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
+ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ADOPT is valid only for an entry whose status is CONSIDERED. For status=ADOPTED, do not choose ADOPT again; choose ABANDON, REVISE or NONE. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
 Review decisions concern an existing item in INTENTIONS. The action field remains your immediate intention for this turn.
 The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not require a special naming format.
 Use NONE when you have no immediate action you currently intend to take. FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM are currently implemented Minecraft actions, not a limit on the intentions you may express.
@@ -77,7 +77,7 @@ OUTPUT=Return exactly one JSON object with these seven string fields in this ord
 intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
 reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
 revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
-ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
+ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ADOPT is valid only for an entry whose status is CONSIDERED. For status=ADOPTED, do not choose ADOPT again; choose ABANDON, REVISE or NONE. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
 Review decisions concern an existing item in INTENTIONS. The action field remains your immediate intention for this turn.
 The action field may contain a short, free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
 The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
