@@ -184,6 +184,22 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not present"):
             review_target_status(considered_prompt, mismatched)
 
+        multiple_prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave"
+            " | - status=ADOPTED; intention=watch the river from higher ground\\n"
+            "MESSAGE=Which goal should I review?\\nTASK=reply-json"
+        )
+        second_visible = {
+            "intent_decision": "ABANDON",
+            "reviewed_intent": "watch the river from higher ground",
+        }
+        self.assertEqual(
+            review_target_status(multiple_prompt, second_visible),
+            "ADOPTED",
+        )
+
+
     def test_validation_split_keeps_considered_and_adopted_review_statuses_separate(self):
         examples = []
         for status, decisions in (
