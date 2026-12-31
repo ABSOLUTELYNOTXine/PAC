@@ -41,8 +41,6 @@ Return only the structured reply requested by the user context."""
 EXECUTABLE_ACTIONS = frozenset({
     "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM",
 })
-# Compatibility alias: this set describes the current game adapter, not all valid intentions.
-ALLOWED_ACTIONS = EXECUTABLE_ACTIONS
 MAX_INTENT_TEXT_CHARS = 256
 
 OUTPUT_CONTRACT = """TASK=reply-json
@@ -426,10 +424,16 @@ def action_value_token_mask(
     input_ids: list[int],
     labels: list[int],
 ) -> list[bool]:
-    """Mark only the supervised tokens that encode the JSON action value."""
-    match = re.search(r'"action"\s*:\s*"([^"]+)"', completion)
-    if match is None or not is_valid_intent_text(match.group(1)):
-        raise ValueError("PAC target is missing a valid PAC intention label")
+    """Mark the complete escaped JSON string that encodes the subject's intention."""
+    match = re.search(r'"action"\s*:\s*"((?:\\.|[^"\\])*)"', completion)
+    if match is None:
+        raise ValueError("PAC target is missing an action intention field")
+    try:
+        action_value = json.loads('"' + match.group(1) + '"')
+    except json.JSONDecodeError as error:
+        raise ValueError("PAC target has a malformed action intention string") from error
+    if not is_valid_intent_text(action_value):
+        raise ValueError("PAC target is missing valid PAC intention text")
 
     encoded = tokenizer(
         completion,
@@ -470,7 +474,7 @@ def validate_action_token_coverage(
     examples: list[tuple[str, str]],
     encoded_examples: list[tuple[list[int], list[int], list[bool], float]],
 ) -> dict[str, int]:
-    """Fail if an exact action-field span is absent from any supervised example."""
+    """Fail if any intention-text span is absent from its supervised example."""
     if len(examples) != len(encoded_examples):
         raise ValueError("PAC action-token coverage inputs must have matching lengths")
     expected_actions: set[str] = set()

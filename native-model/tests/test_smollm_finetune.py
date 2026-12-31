@@ -545,7 +545,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(logits.grad).all())
 
     def test_action_token_mask_covers_only_the_exact_json_action_value(self):
-        actions = ("NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM")
+        actions = (
+            "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM",
+            'warn "Flint" about the cave',
+        )
         examples = []
         encoded = []
         tokenizer = FakeOffsetTokenizer()
@@ -568,9 +571,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
             encoded.append((input_ids, labels, mask, 1.0))
 
             action_start = completion.index('"action": "') + len('"action": "')
+            escaped_action = json.dumps(action)[1:-1]
             expected_positions = list(range(
                 1 + action_start,
-                1 + action_start + len(action),
+                1 + action_start + len(escaped_action),
             ))
             self.assertEqual(
                 [index for index, marked in enumerate(mask) if marked],
