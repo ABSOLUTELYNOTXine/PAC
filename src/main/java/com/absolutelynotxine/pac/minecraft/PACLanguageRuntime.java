@@ -706,7 +706,7 @@ public final class PACLanguageRuntime {
     }
 
     static String privateReviewStateContext(PACMind mind) {
-        if (mind == null) return "AFFECT=unknown\\nMOTIVATION=unknown";
+        if (mind == null) return "AFFECT=unknown\nMOTIVATION=unknown";
         var state = mind.snapshot().affect();
         var motivation = mind.motivationSnapshot();
         return "AFFECT=valence=" + format(state.valence())
@@ -714,7 +714,7 @@ public final class PACLanguageRuntime {
                 + ", social_belonging=" + format(state.socialBelonging())
                 + ", grief_load=" + format(state.griefLoad())
                 + ", uncertainty=" + format(state.uncertainty())
-                + "\\nMOTIVATION=curiosity=" + format(motivation.curiosity())
+                + "\nMOTIVATION=curiosity=" + format(motivation.curiosity())
                 + ", social_approach=" + format(motivation.socialApproach())
                 + ", attention_activation=" + format(motivation.attentionActivation())
                 + ", focus=" + shorten(motivation.attendedConcept(), 120);
