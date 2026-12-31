@@ -214,7 +214,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
                         "report_sentiment": "neutral",
                         "reply": "I have thought about keeping this goal.",
                     })
-                examples.append((prompt, completion))
+                    examples.append((prompt, completion))
 
         train, validation = split_examples(examples, 0.25, 73)
         for status in ("CONSIDERED", "ADOPTED"):
