@@ -360,6 +360,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIn("action must be exactly NONE", built)
         self.assertIn("reply must be exactly [SILENCE]", built)
         self.assertIn("private internal deliberation", built)
+        self.assertIn("AFFECT=unknown", built)
+        self.assertIn("MOTIVATION=unknown", built)
         self.assertEqual(_message_from_prompt(built),
                          "You have a quiet moment to reconsider your own current intentions.")
         self.assertTrue(is_valid_private_review_payload(prompt, payload))
