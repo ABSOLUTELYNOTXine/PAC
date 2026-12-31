@@ -674,29 +674,29 @@ public final class PACLanguageRuntime {
 
     private static Prompt buildInternalReviewPrompt(PACSubjectEntity subject) {
         StringBuilder context = new StringBuilder(1_000);
-        context.append("[PAC_DIALOGUE_V1]\\n")
-                .append("MODE=private-intention-review\\n")
-                .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\\n')
-                .append("LANGUAGE=English\\n")
-                .append("GROUNDING_RULES=").append(GROUNDING_RULES.replaceAll("[\\\\r\\\\n]+", " ")).append('\\n')
-                .append("ACTIVITY=").append(shorten(subject.describeCurrentAction(), 90)).append('\\n')
-                .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(), 90)).append('\\n')
-                .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\\n')
-                .append("INVENTORY=").append(shorten(subject.describeInventory(), 120)).append('\\n')
-                .append("VISIBLE_COLLECTIBLE_ITEM=none").append('\\n')
-                .append("MEMORY=").append(shorten(recentMemoryText(subject), 180)).append('\\n')
+        context.append("[PAC_DIALOGUE_V1]\n")
+                .append("MODE=private-intention-review\n")
+                .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\n')
+                .append("LANGUAGE=English\n")
+                .append("GROUNDING_RULES=").append(GROUNDING_RULES.replaceAll("[\\r\\n]+", " ")).append('\n')
+                .append("ACTIVITY=").append(shorten(subject.describeCurrentAction(), 90)).append('\n')
+                .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(), 90)).append('\n')
+                .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\n')
+                .append("INVENTORY=").append(shorten(subject.describeInventory(), 120)).append('\n')
+                .append("VISIBLE_COLLECTIBLE_ITEM=none\n")
+                .append("MEMORY=").append(shorten(recentMemoryText(subject), 180)).append('\n')
                 .append("BELIEFS=").append(shorten(
-                        subject.mind().reasoningCore().languageContext(5), 140)).append('\\n')
-                .append(cognitiveFocusContext(subject.mind())).append('\\n')
+                        subject.mind().reasoningCore().languageContext(5), 140)).append('\n')
+                .append(cognitiveFocusContext(subject.mind())).append('\n')
                 .append("RECENT_CONVERSATION=").append(
                         subject.conversationState().promptContext(
                                 PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
-                        )).append('\\n')
+                        )).append('\n')
                 .append("MESSAGE=You have a quiet moment to reconsider your own current intentions. "
-                        + "Use only the intentions listed below. Keep them unchanged when no review is warranted.\\n")
-                .append(INTERNAL_REVIEW_OUTPUT_CONTRACT);
+                        + "Use only the intentions listed below. Keep them unchanged when no review is warranted.\n");
         return new Prompt(
-                context.toString(), "", null, INTERNAL_REVIEW_MAX_OUTPUT_TOKENS);
+                context.toString() + INTERNAL_REVIEW_OUTPUT_CONTRACT,
+                "", null, INTERNAL_REVIEW_MAX_OUTPUT_TOKENS);
     }
 
     static String internalReviewOutputContract() {
