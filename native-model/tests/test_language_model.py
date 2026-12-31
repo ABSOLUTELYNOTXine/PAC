@@ -16,23 +16,34 @@ from pac_rpcm.export_language_onnx import export_language_checkpoint
 
 
 class PACLanguageArchitectureTests(unittest.TestCase):
-    def test_committed_seed_corpus_contains_distinct_original_turns(self) -> None:
+    def test_committed_seed_corpus_contains_grounded_open_intentions(self) -> None:
         corpus = Path(__file__).parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = __import__("pac_rpcm.language_training", fromlist=["load_examples"]).load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 150)
+        self.assertGreaterEqual(len(examples), 570)
         prompts = [prompt for prompt, _ in examples]
         self.assertEqual(len(prompts), len(set(prompts)))
         self.assertTrue(all("TASK=reply-json" in prompt and "MESSAGE=" in prompt for prompt in prompts))
-        allowed_actions = {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}
+        implemented_actions = {"NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM"}
+        observed_actions: dict[str, int] = {}
         for _, completion in examples:
             payload = json.loads(completion)
             self.assertIsInstance(payload.get("reply"), str)
             self.assertTrue(payload["reply"].strip())
-            self.assertIn(payload.get("action"), allowed_actions)
+            action = payload.get("action")
+            self.assertIsInstance(action, str)
+            self.assertTrue(action.strip())
+            self.assertLessEqual(len(action), 256)
+            observed_actions[action] = observed_actions.get(action, 0) + 1
             self.assertIsInstance(payload.get("report_person"), str)
             self.assertIn(payload.get("report_sentiment"), {"neutral", "negative"})
             if payload["report_sentiment"] == "negative":
                 self.assertTrue(payload["report_person"].strip())
+        self.assertTrue(implemented_actions.issubset(observed_actions))
+        open_intent_examples = sum(
+            count for action, count in observed_actions.items()
+            if action not in implemented_actions
+        )
+        self.assertGreaterEqual(open_intent_examples, 36)
 
     def test_byte_tokenizer_round_trips_english_russian_and_symbols(self) -> None:
         phrase = "Ash: Привет. Water, wood, stone."
