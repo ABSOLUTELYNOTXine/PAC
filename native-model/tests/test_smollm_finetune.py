@@ -190,29 +190,30 @@ class PACSmolFineTuneTests(unittest.TestCase):
             ("CONSIDERED", ("ABANDON", "REVISE")),
             ("ADOPTED", ("ABANDON", "REVISE")),
         ):
-            for index, decision in enumerate(decisions):
-                reviewed = (
-                    "warn Flint about the cave"
-                    if decision == "ABANDON" else "watch the river from high ground"
-                )
-                revised = (
-                    "" if decision == "ABANDON"
-                    else "check the upper river bend after the rain stops"
-                )
-                prompt = (
-                    "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
-                    f"INTENTIONS=- status={status}; intention={reviewed}\n"
-                    f"MESSAGE=Should I review this goal {status} {index}?\nTASK=reply-json"
-                )
-                completion = json.dumps({
-                    "action": "NONE",
-                    "intent_decision": decision,
-                    "reviewed_intent": reviewed,
-                    "revised_intent": revised,
-                    "report_person": "",
-                    "report_sentiment": "neutral",
-                    "reply": "I have thought about keeping this goal.",
-                })
+            for decision in decisions:
+                for index in range(2):
+                    reviewed = (
+                        "warn Flint about the cave"
+                        if decision == "ABANDON" else "watch the river from high ground"
+                    )
+                    revised = (
+                        "" if decision == "ABANDON"
+                        else "check the upper river bend after the rain stops"
+                    )
+                    prompt = (
+                        "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                        f"INTENTIONS=- status={status}; intention={reviewed}\n"
+                        f"MESSAGE=Should I review this goal {status} {index}?\nTASK=reply-json"
+                    )
+                    completion = json.dumps({
+                        "action": "NONE",
+                        "intent_decision": decision,
+                        "reviewed_intent": reviewed,
+                        "revised_intent": revised,
+                        "report_person": "",
+                        "report_sentiment": "neutral",
+                        "reply": "I have thought about keeping this goal.",
+                    })
                 examples.append((prompt, completion))
 
         train, validation = split_examples(examples, 0.25, 73)
