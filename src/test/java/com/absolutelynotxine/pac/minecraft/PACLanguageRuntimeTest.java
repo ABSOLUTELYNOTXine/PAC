@@ -3,6 +3,7 @@ package com.absolutelynotxine.pac.minecraft;
 import com.absolutelynotxine.pac.communication.SpeechMessage;
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.PACMind;
+import com.absolutelynotxine.pac.core.PACReasoningCore;
 
 import java.util.Map;
 import java.util.UUID;
