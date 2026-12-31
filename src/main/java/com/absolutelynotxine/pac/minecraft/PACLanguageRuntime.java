@@ -649,6 +649,7 @@ public final class PACLanguageRuntime {
                 .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(), 90)).append('\\n')
                 .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\\n')
                 .append("INVENTORY=").append(shorten(subject.describeInventory(), 120)).append('\\n')
+                .append("VISIBLE_COLLECTIBLE_ITEM=none").append('\\n')
                 .append("MEMORY=").append(shorten(recentMemoryText(subject), 180)).append('\\n')
                 .append("BELIEFS=").append(shorten(
                         subject.mind().reasoningCore().languageContext(5), 140)).append('\\n')
