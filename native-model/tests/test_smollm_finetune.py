@@ -974,6 +974,16 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(intention_token_priority_weight("STOP", 1), 8.0)
         self.assertEqual(intention_token_priority_weight("FOLLOW_SPEAKER", 4), 8.0)
 
+    def test_none_and_review_fields_share_the_fixed_open_intention_loss_budget(self):
+        self.assertAlmostEqual(intention_token_priority_weight("NONE", 4), 1.0 + 7.0 / 4.0)
+        for token_count in (4, 17, 63):
+            weight = intention_token_priority_weight("NONE", token_count)
+            self.assertAlmostEqual(
+                token_count * (weight - 1.0),
+                ACTION_TOKEN_LOSS_WEIGHT - 1.0,
+            )
+            self.assertLess(weight, ACTION_TOKEN_LOSS_WEIGHT)
+
     def test_free_form_intention_priority_has_a_fixed_extra_loss_budget(self):
         self.assertEqual(intention_token_priority_weight("warn Flint", 1), 8.0)
         for token_count in (2, 4, 7, 14, 28):
