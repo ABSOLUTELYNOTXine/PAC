@@ -466,6 +466,49 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertGreaterEqual(len(silence_validation), 1)
         self.assertGreaterEqual(len(speech_validation), 1)
 
+    def test_validation_split_holds_out_varied_free_form_intentions_as_one_class(self):
+        examples = []
+        for index, intention in enumerate((
+            "move closer to camp",
+            "warn Flint about the cave",
+            "craft an oak door",
+            "keep some distance from the speaker",
+        )):
+            prompt = (
+                "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                f"MESSAGE=Situation {index} needs a different response.\\nTASK=reply-json"
+            )
+            target = json.dumps({
+                "reply": f"I have a plan for situation {index}.",
+                "action": intention,
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })
+            examples.append((prompt, target))
+        for index in range(2):
+            prompt = (
+                "[PAC_DIALOGUE_V1]\\nSUBJECT=Flint\\n"
+                f"MESSAGE=Wait here {index}.\\nTASK=reply-json"
+            )
+            target = json.dumps({
+                "reply": "I'll wait here.",
+                "action": "STOP",
+                "report_person": "",
+                "report_sentiment": "neutral",
+            })
+            examples.append((prompt, target))
+
+        train, validation = split_examples(examples, 0.25, 17)
+        self.assertEqual(len(validation), 2)
+        self.assertTrue(any(
+            json.loads(target)["action"] in {
+                "move closer to camp", "warn Flint about the cave",
+                "craft an oak door", "keep some distance from the speaker",
+            }
+            for _, target in validation
+        ))
+        self.assertEqual(len(train) + len(validation), len(examples))
+
     def test_validation_split_keeps_singleton_classes_in_training(self):
         examples = [
             ("none-0", '{"reply":"A.","action":"NONE","report_person":"","report_sentiment":"neutral"}'),
@@ -901,7 +944,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
     def test_committed_corpus_has_unique_dialogues_and_current_action_examples(self):
         corpus = Path(__file__).resolve().parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 529)
+        self.assertGreaterEqual(len(examples), 570)
         for prompt, _ in examples:
             with self.subTest(message_marker=prompt[:80]):
                 self.assertEqual(prompt.count("MESSAGE="), 1)
@@ -918,6 +961,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
             .issubset(set(action_counts))
         )
         self.assertTrue(all(is_valid_intent_text(action) for action in action_counts))
+        unmapped_examples = sum(
+            count for action, count in action_counts.items()
+            if action not in EXECUTABLE_ACTIONS
+        )
+        self.assertGreaterEqual(unmapped_examples, 36)
+        self.assertIn("craft three oak doors", action_counts)
+        self.assertIn("warn the others about the threat", action_counts)
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",

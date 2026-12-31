@@ -237,9 +237,9 @@ def split_examples(
     if not 0.0 < validation_fraction < 1.0:
         raise ValueError("validation_fraction must be between zero and one")
 
-    # Preserve both action labels and the proactive-vs-incoming dialogue mode.
-    # Initiative prompts use a different message shape and must appear in held-out
-    # evaluation instead of disappearing inside the much larger NONE class.
+    # Keep implemented motor actions separate, but treat free-form intent
+    # descriptions as one open class so varied wording can still reach holdout.
+    # Initiative prompts retain their own speech/silence strata.
     grouped_indices: dict[tuple[str, str, str], list[int]] = {}
     for index, (prompt, completion) in enumerate(examples):
         try:
@@ -249,6 +249,7 @@ def split_examples(
         action = payload.get("action") if isinstance(payload, dict) else None
         if not is_valid_intent_text(action):
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
+        action_group = intention_loss_class(action)
         message = _message_from_prompt(prompt)
         if message.startswith("Speak to "):
             interaction_type = "initiative"
@@ -261,7 +262,7 @@ def split_examples(
             initiative_mode = "silence" if isinstance(reply, str) and reply.strip().casefold() == "[silence]" else "speech"
         else:
             initiative_mode = "standard"
-        grouped_indices.setdefault((action, interaction_type, initiative_mode), []).append(index)
+        grouped_indices.setdefault((action_group, interaction_type, initiative_mode), []).append(index)
 
     rng = random.Random(seed)
     validation_set: set[int] = set()
