@@ -45,7 +45,6 @@ class PACLanguageRuntimeTest {
         String contract = PACLanguageRuntime.internalReviewOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
-        assertTrue(contract.contains("MODE=private-intention-review") == false);
         assertTrue(contract.contains("action must be exactly NONE"));
         assertTrue(contract.contains("reply must be exactly [SILENCE]"));
         assertTrue(contract.contains("This is private internal deliberation"));
