@@ -578,7 +578,7 @@ def review_value_token_mask(
     spans: list[tuple[int, int]] = []
     for field in fields:
         match = re.search(
-            rf'"{re.escape(field)}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"',
+            rf'"{re.escape(field)}"\s*:\s*"((?:\\.|[^"\\])*)"',
             completion,
         )
         if match is None:
