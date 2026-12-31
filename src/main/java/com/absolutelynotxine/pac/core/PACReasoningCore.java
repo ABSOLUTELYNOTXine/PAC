@@ -656,8 +656,8 @@ public final class PACReasoningCore {
     }
 
     /**
-     * The language faculty receives one exact review target per turn.
-     * Runtime review must use that same highest-priority open intention.
+     * The language faculty receives at most two exact review targets per turn.
+     * Runtime review may use either of those visible high-priority intentions.
      */
     private boolean isVisibleProposedIntention(GoalState candidate) {
         return goals.values().stream()
