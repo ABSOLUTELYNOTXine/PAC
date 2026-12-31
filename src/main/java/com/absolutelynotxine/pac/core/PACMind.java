@@ -390,9 +390,9 @@ public final class PACMind {
         for (PACReasoningCore.GoalSnapshot goal : reasoningCore.prioritizedGoals(2)) {
             boolean adopted = goal.status() == PACReasoningCore.GoalStatus.ADOPTED;
             double activation = clamp(
-                    (adopted ? 0.40D : 0.20D)
-                            + goal.priority() * (adopted ? 0.48D : 0.42D),
-                    0.0D, 0.88D
+                    (adopted ? 0.42D : 0.24D)
+                            + goal.priority() * (adopted ? 0.52D : 0.62D),
+                    0.0D, 0.90D
             );
             String concept = "cognitive_goal:"
                     + goal.kind().name().toLowerCase(java.util.Locale.ROOT)
