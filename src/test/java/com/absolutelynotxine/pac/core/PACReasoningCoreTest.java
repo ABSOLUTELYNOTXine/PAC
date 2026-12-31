@@ -364,11 +364,15 @@ final class PACReasoningCoreTest {
         core.considerProposedIntention(
                 "warn Flint about the cave", speaker, 0.95D, 1L);
         core.considerProposedIntention(
-                "check the river crossing", speaker, 0.20D, 2L);
+                "inspect the cave entrance from outside", speaker, 0.60D, 2L);
+        core.considerProposedIntention(
+                "check the river crossing", speaker, 0.20D, 3L);
 
-        assertTrue(core.languageIntentContext(1).contains(
+        assertTrue(core.languageIntentContext(2).contains(
                 "status=CONSIDERED; intention=warn Flint about the cave"));
-        assertFalse(core.languageIntentContext(1).contains("check the river crossing"));
+        assertTrue(core.languageIntentContext(2).contains(
+                "status=CONSIDERED; intention=inspect the cave entrance from outside"));
+        assertFalse(core.languageIntentContext(2).contains("check the river crossing"));
         assertFalse(core.reviewProposedIntention(
                 "check the river crossing",
                 PACReasoningCore.IntentionReviewDecision.ADOPT,
@@ -384,7 +388,9 @@ final class PACReasoningCoreTest {
                 speaker,
                 4L
         ));
-        assertTrue(core.languageIntentContext(1).contains(
+        assertTrue(core.languageIntentContext(2).contains(
+                "status=CONSIDERED; intention=inspect the cave entrance from outside"));
+        assertTrue(core.languageIntentContext(2).contains(
                 "status=CONSIDERED; intention=check the river crossing"));
         assertTrue(core.reviewProposedIntention(
                 "check the river crossing",
