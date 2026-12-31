@@ -56,8 +56,9 @@ final class PACMindReasoningPersistenceTest {
                 Map.of("proposal_only", 1.0D, "executed", 0.0D)
         ));
 
-        assertFalse(new PACMind(UUID.randomUUID())
-                .tryBeginInternalIntentionReview(100L, 600L));
+        PACMind emptyMind = new PACMind(UUID.randomUUID());
+        assertTrue(emptyMind.tryBeginInternalIntentionReview(100L, 600L));
+        assertEquals(100L, emptyMind.lastInternalIntentionReviewTick());
         assertTrue(original.tryBeginInternalIntentionReview(100L, 600L));
         assertFalse(original.tryBeginInternalIntentionReview(699L, 600L));
         assertEquals(100L, original.lastInternalIntentionReviewTick());

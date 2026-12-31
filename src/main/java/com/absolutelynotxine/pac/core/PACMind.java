@@ -414,8 +414,7 @@ public final class PACMind {
     public synchronized boolean tryBeginInternalIntentionReview(
             long simulationTick, long minimumIntervalTicks
     ) {
-        if (!alive || minimumIntervalTicks < 1L
-                || !reasoningCore.hasReviewableIntentions()) {
+        if (!alive || minimumIntervalTicks < 1L) {
             return false;
         }
         if (lastInternalIntentionReviewTick != Long.MIN_VALUE

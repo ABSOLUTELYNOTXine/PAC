@@ -8,18 +8,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PACInternalDeliberationCoordinatorTest {
     @Test
-    void privateReviewRequiresAnAliveIdleLanguageFacultyAndAnOpenIntention() {
+    void privateReviewRequiresOnlyAnAliveIdleLanguageFaculty() {
         assertTrue(PACInternalDeliberationCoordinator.canReviewWhenQuiet(
-                true, false, false, true));
+                true, false, false));
 
         assertFalse(PACInternalDeliberationCoordinator.canReviewWhenQuiet(
-                false, false, false, true));
+                false, false, false));
         assertFalse(PACInternalDeliberationCoordinator.canReviewWhenQuiet(
-                true, true, false, true));
+                true, true, false));
         assertFalse(PACInternalDeliberationCoordinator.canReviewWhenQuiet(
-                true, false, true, true));
-        assertFalse(PACInternalDeliberationCoordinator.canReviewWhenQuiet(
-                true, false, false, false));
+                true, false, true));
     }
 
     @Test

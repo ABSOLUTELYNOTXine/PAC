@@ -47,7 +47,7 @@ LEGACY_PAYLOAD_KEYS = frozenset({"reply", "action", "report_person", "report_sen
 REVIEW_PAYLOAD_KEYS = LEGACY_PAYLOAD_KEYS | frozenset({
     "intent_decision", "reviewed_intent", "revised_intent",
 })
-INTENTION_REVIEW_DECISIONS = frozenset({"NONE", "ADOPT", "ABANDON", "REVISE"})
+INTENTION_REVIEW_DECISIONS = frozenset({"NONE", "PROPOSE", "ADOPT", "ABANDON", "REVISE"})
 
 OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
@@ -91,10 +91,12 @@ INTERNAL_REVIEW_OUTPUT_CONTRACT = """TASK=reply-json
 OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
 This is private internal deliberation. It is not a message to a player or another subject.
 action must be exactly NONE. Do not select a motor action or propose a new immediate action during this review.
-intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when there is no reason to change an existing intention.
-reviewed_intent must exactly match one entry in INTENTIONS. Never invent a review target or review an intention that is not listed.
-revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
-ADOPT is valid only for status=CONSIDERED and means retain the intention as a personal goal, not execute it. For status=ADOPTED, do not choose ADOPT again. ABANDON ends pursuit while preserving history. REVISE replaces the old wording with a new proposal.
+intent_decision must be NONE, PROPOSE, ADOPT, ABANDON or REVISE.
+Use NONE when no change is warranted. Use PROPOSE to form one new personal intention; leave reviewed_intent empty and put the new wording in revised_intent.
+For ADOPT, ABANDON or REVISE, reviewed_intent must exactly match one entry in INTENTIONS. Never invent a review target.
+For REVISE, revised_intent replaces the old wording. For PROPOSE, revised_intent is a new goal that is not already listed. For NONE, ADOPT and ABANDON, revised_intent must be empty.
+ADOPT is valid only for status=CONSIDERED and means retain the intention as a personal goal, not execute it. For status=ADOPTED, do not choose ADOPT again. ABANDON ends pursuit while preserving history. REVISE replaces the old wording and stores the replacement as a new proposal.
+PROPOSE is permitted even when INTENTIONS is empty. Form a new goal only when current needs, memories, uncertainty or motivation give a grounded reason. A proposal is not attempted or completed.
 Review a goal only when your own current priorities, available evidence, or recent experience give you a reason to keep, drop or revise it. Do not manufacture a change merely because a review was requested.
 reply must be exactly [SILENCE]. This review is private and must never produce spoken text.
 report_person must be empty and report_sentiment must be neutral.
@@ -187,6 +189,8 @@ def _valid_review_fields(payload: dict[str, object]) -> bool:
         return False
     if decision == "NONE":
         return not reviewed.strip() and not revised.strip()
+    if decision == "PROPOSE":
+        return not reviewed.strip() and is_valid_intent_text(revised)
     if decision in {"ADOPT", "ABANDON"}:
         return (
             is_valid_intent_text(reviewed)
@@ -274,6 +278,20 @@ def review_target_status(prompt: str, payload: dict[str, object]) -> str | None:
     decision = payload.get("intent_decision", "NONE")
     if decision == "NONE":
         return None
+    if decision == "PROPOSE":
+        revised = payload.get("revised_intent")
+        if "MODE=private-intention-review" not in prompt:
+            raise ValueError("PROPOSE is only valid during private intention review")
+        if not isinstance(revised, str) or not is_valid_intent_text(revised):
+            raise ValueError("PROPOSE must contain a valid new personal intention")
+        section = prompt.split("INTENTIONS=", 1)[1].split("\n", 1)[0] if "INTENTIONS=" in prompt else ""
+        existing = [
+            line.split("intention=", 1)[1].strip()
+            for line in section.split(" | ") if "intention=" in line
+        ]
+        if revised.strip() in existing:
+            raise ValueError("PROPOSE must not duplicate an intention already in context")
+        return None
     reviewed = payload.get("reviewed_intent")
     if not isinstance(reviewed, str) or not reviewed.strip():
         raise ValueError("review decision must name an existing intention")
@@ -295,7 +313,11 @@ def review_target_status(prompt: str, payload: dict[str, object]) -> str | None:
 
 
 def is_valid_private_review_payload(prompt: str, payload: dict[str, object]) -> bool:
-    if "MODE=private-intention-review" not in prompt:
+    private_mode = "MODE=private-intention-review" in prompt
+    decision = payload.get("intent_decision", "NONE")
+    if not private_mode and decision == "PROPOSE":
+        return False
+    if not private_mode:
         return True
     return (
         payload.get("action") == "NONE"
@@ -650,9 +672,12 @@ def review_value_token_mask(
     if decision == "NONE":
         return review_mask
 
-    fields = ["intent_decision", "reviewed_intent"]
-    if decision == "REVISE":
-        fields.append("revised_intent")
+    if decision == "PROPOSE":
+        fields = ["intent_decision", "revised_intent"]
+    else:
+        fields = ["intent_decision", "reviewed_intent"]
+        if decision == "REVISE":
+            fields.append("revised_intent")
     spans: list[tuple[int, int]] = []
     for field in fields:
         match = re.search(

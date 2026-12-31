@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/pac-open-intentions
+      - work/pac-self-proposed-intentions
     paths:
       - "native-model/datasets/language/**"
       - "native-model/src/pac_rpcm/smollm_finetune.py"
@@ -104,7 +105,7 @@ jobs:
               (prompt, target) for prompt, target in held_out_open
               if _message_from_prompt(prompt).startswith("Speak to ")
           ]
-          required_review_decisions = ("ADOPT", "ABANDON", "REVISE")
+          required_review_decisions = ("PROPOSE", "ADOPT", "ABANDON", "REVISE")
           review_counts = Counter(
               json.loads(target).get("intent_decision", "NONE")
               for _, target in examples
@@ -198,6 +199,7 @@ jobs:
           if any(held_out_review_counts[decision] < 1 for decision in required_review_decisions):
               raise SystemExit("Holdout is missing an intention review decision.")
           required_review_statuses = (
+              ("PROPOSE", "NONE"),
               ("ADOPT", "CONSIDERED"),
               ("ABANDON", "CONSIDERED"),
               ("REVISE", "CONSIDERED"),
@@ -211,6 +213,7 @@ jobs:
           if any(held_out_review_status[key] < 1 for key in required_review_statuses):
               raise SystemExit("Holdout is missing an intention review status.")
           required_private_review_strata = (
+              ("PROPOSE", "NONE"),
               ("ADOPT", "CONSIDERED"),
               ("ABANDON", "CONSIDERED"),
               ("REVISE", "CONSIDERED"),

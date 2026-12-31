@@ -139,6 +139,26 @@ class PACLanguageTurnTest {
     }
 
     @Test
+    void parsesPrivateProposalDecisionWithAnEmptyReviewedTarget() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                """
+                {"action":"NONE","intent_decision":"PROPOSE","reviewed_intent":"",
+                 "revised_intent":"check the slope for oak logs","report_person":"",
+                 "report_sentiment":"neutral","reply":"[SILENCE]"}
+                """
+        );
+
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+        assertFalse(turn.hasAction());
+        assertFalse(turn.shouldSpeak());
+        assertTrue(turn.hasIntentionReview());
+        assertEquals(PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                turn.intentionReview().decision());
+        assertEquals("", turn.intentionReview().reviewedIntent());
+        assertEquals("check the slope for oak logs", turn.intentionReview().revisedIntent());
+    }
+
+    @Test
     void parsesAnExplicitAdoptionDecisionWithoutTurningItIntoAnImmediateAction() {
         PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
                 """

@@ -202,6 +202,30 @@ public final class PACReasoningCore {
             String revisedIntent, UUID contextSubject, long occurredAt
     ) {
         if (decision == null || decision == IntentionReviewDecision.NONE) return false;
+        if (decision == IntentionReviewDecision.PROPOSE) {
+            if (contextSubject != null || reviewedIntent != null && !reviewedIntent.isBlank()
+                    || revisedIntent == null || revisedIntent.isBlank()) {
+                return false;
+            }
+            GoalState existing = proposedIntentionGoal(revisedIntent);
+            if (existing != null && existing.isOpen()) return false;
+            long openIntentionCount = goals.values().stream()
+                    .filter(goal -> goal.kind == GoalKind.CONSIDER_PROPOSED_INTENTION && goal.isOpen())
+                    .count();
+            if (openIntentionCount >= 2L) return false;
+            GoalSnapshot proposal = considerProposedIntention(
+                    revisedIntent, null, 0.65D, occurredAt);
+            if (proposal == null) return false;
+            String record = "During private deliberation, the subject formed a new personal intention: "
+                    + proposal.target() + ". It remains a proposal and has not been attempted or executed.";
+            addReflection(new Reflection(
+                    stableId("intention-review", proposal.id() + "|self-proposed|" + occurredAt),
+                    "intention_self_proposed", proposal.target(), proposal.priority(),
+                    0.5D, 0.0D, record, occurredAt));
+            addTrace("intention_self_proposed", record, occurredAt);
+            revision++;
+            return true;
+        }
         GoalState goal = proposedIntentionGoal(reviewedIntent);
         if (goal == null || !goal.isOpen() || !isVisibleProposedIntention(goal)) {
             return false;
@@ -212,7 +236,7 @@ public final class PACReasoningCore {
                 : "The subject reviewed this intention during an exchange with subject "
                         + contextSubject + ".";
         return switch (decision) {
-            case NONE -> false;
+            case NONE, PROPOSE -> false;
             case ADOPT -> adoptProposedIntention(reviewedIntent,
                     rationale + " It was retained as a personal goal, not executed.", occurredAt);
             case ABANDON -> abandonProposedIntention(reviewedIntent,
@@ -1065,7 +1089,7 @@ public final class PACReasoningCore {
         CONSIDER_PROPOSED_INTENTION
     }
     public enum GoalStatus { ACTIVE, ADOPTED, COMPLETED, ABANDONED }
-    public enum IntentionReviewDecision { NONE, ADOPT, ABANDON, REVISE }
+    public enum IntentionReviewDecision { NONE, PROPOSE, ADOPT, ABANDON, REVISE }
     public enum HypothesisStatus { PROPOSED, SUPPORTED, REFUTED, INCONCLUSIVE }
 
     public record BeliefSnapshot(String subject, String predicate, String object,

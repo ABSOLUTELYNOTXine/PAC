@@ -20,7 +20,6 @@ from pac_rpcm.smollm_finetune import (
     validate_action_token_coverage, validate_review_token_coverage,
     _has_recent_conversation_context, _message_from_prompt, review_target_status,
     is_valid_private_review_payload,
-    is_valid_private_review_payload,
 )
 
 
@@ -385,6 +384,158 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIn("MOTIVATION=curiosity=0.68", stateful_built)
         self.assertNotIn("AFFECT=unknown", stateful_built)
         self.assertNotIn("MOTIVATION=unknown", stateful_built)
+
+    def test_private_review_can_propose_a_new_goal_without_an_existing_target(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "SUBJECT=Ash\n"
+            "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+            "MESSAGE=You have a quiet moment for private deliberation.\nTASK=reply-json"
+        )
+        payload = {
+            "action": "NONE",
+            "intent_decision": "PROPOSE",
+            "reviewed_intent": "",
+            "revised_intent": "check the slope for oak logs",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+
+        self.assertTrue(is_valid_payload_schema(payload))
+        self.assertTrue(is_valid_review_payload_schema(payload))
+        self.assertTrue(is_valid_private_review_payload(prompt, payload))
+        self.assertIsNone(review_target_status(prompt, payload))
+        self.assertTrue(
+            dialogue_training_group_key(prompt, json.dumps(payload)).endswith(":internal_review")
+        )
+
+    def test_private_propose_rejects_social_context_missing_text_and_duplicate_goals(self):
+        private_prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+            "MESSAGE=You have a quiet moment.\nTASK=reply-json"
+        )
+        valid = {
+            "action": "NONE",
+            "intent_decision": "PROPOSE",
+            "reviewed_intent": "",
+            "revised_intent": "ask Flint whether the west bank was checked",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+        with self.assertRaisesRegex(ValueError, "only valid during private"):
+            review_target_status(
+                private_prompt.replace("MODE=private-intention-review\n", ""),
+                valid,
+            )
+        self.assertFalse(is_valid_private_review_payload(
+            private_prompt.replace("MODE=private-intention-review\n", ""),
+            valid,
+        ))
+        self.assertFalse(is_valid_review_payload_schema(
+            dict(valid, revised_intent="")
+        ))
+
+        duplicate_prompt = private_prompt.replace(
+            "INTENTIONS=No proposed intentions are currently awaiting review.",
+            "INTENTIONS=- status=CONSIDERED; intention=ask Flint whether the west bank was checked",
+        )
+        with self.assertRaisesRegex(ValueError, "must not duplicate"):
+            review_target_status(duplicate_prompt, valid)
+
+    def test_review_token_mask_and_coverage_include_new_proposed_intention_text(self):
+        payload = {
+            "action": "NONE",
+            "intent_decision": "PROPOSE",
+            "reviewed_intent": "",
+            "revised_intent": "check the slope for oak logs",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+        completion = json.dumps(payload, separators=(",", ":"))
+        input_ids = [ord(char) for char in completion]
+        labels = list(input_ids)
+        mask = review_value_token_mask(
+            FakeOffsetTokenizer(), completion, input_ids, labels
+        )
+        self.assertEqual(sum(mask), len("PROPOSE") + len("check the slope for oak logs"))
+        coverage = validate_review_token_coverage(
+            [("prompt", completion)],
+            [(input_ids, labels, [False] * len(labels), 1.0, 1.0, mask,
+              review_token_priority_weight(sum(mask)))],
+        )
+        self.assertIn("PROPOSE", coverage)
+        self.assertGreater(coverage["PROPOSE"], 0)
+
+    def test_load_examples_accepts_new_private_goal_proposals_without_existing_targets(self):
+        rows = []
+        for index in range(40):
+            prompt = (
+                "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+                f"SUBJECT=Ash{index}\n"
+                "AFFECT=valence=0.08, arousal=0.22, social_belonging=0.60, grief_load=0.01, uncertainty=0.35\n"
+                "MOTIVATION=curiosity=0.72, social_approach=0.54, attention_activation=0.62, focus=idle\n"
+                "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+                f"MEMORY=The subject recalls route information {index} but has no current personal intention.\n"
+                f"MESSAGE=You have a quiet moment for private deliberation {index}.\nTASK=reply-json"
+            )
+            payload = {
+                "action": "NONE",
+                "intent_decision": "PROPOSE",
+                "reviewed_intent": "",
+                "revised_intent": f"compare the river crossing with route marker {index}",
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "[SILENCE]",
+            }
+            rows.append({"prompt": prompt, "completion": json.dumps(payload)})
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "private-proposals.jsonl"
+            path.write_text(
+                "\n".join(json.dumps(row) for row in rows) + "\n",
+                encoding="utf-8",
+            )
+            examples = load_examples(path)
+
+        target = json.loads(examples[0][1])
+        self.assertEqual(target["intent_decision"], "PROPOSE")
+        self.assertEqual(target["reviewed_intent"], "")
+        self.assertEqual(target["revised_intent"], "compare the river crossing with route marker 0")
+        self.assertIn("MODE=private-intention-review", examples[0][0])
+
+    def test_private_propose_is_stratified_into_training_and_holdout(self):
+        examples = []
+        for index, proposal in enumerate((
+            "check the slope for oak logs",
+            "ask Flint whether the west bank was checked",
+            "inspect the upper river stones after resting",
+            "compare the trail near the oak trees with the current route",
+        )):
+            prompt = (
+                "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+                "SUBJECT=Ash\n"
+                "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+                "MESSAGE=You have a quiet moment for private deliberation.\nTASK=reply-json"
+            )
+            payload = {
+                "action": "NONE",
+                "intent_decision": "PROPOSE",
+                "reviewed_intent": "",
+                "revised_intent": proposal,
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "[SILENCE]",
+            }
+            examples.append((prompt.replace("SUBJECT=Ash", f"SUBJECT=Ash{index}"), json.dumps(payload)))
+
+        train, held_out = split_examples(examples, 0.25, 73)
+        self.assertTrue(any(json.loads(target)["intent_decision"] == "PROPOSE" for _, target in train))
+        self.assertTrue(any(json.loads(target)["intent_decision"] == "PROPOSE" for _, target in held_out))
+        self.assertEqual(len(held_out), 1)
 
     def test_private_review_payload_rejects_speech_actions_and_social_reports(self):
         prompt = (
