@@ -6,7 +6,12 @@ on:
       - work/pac-open-intentions
     paths:
       - "src/**"
-
+  pull_request:
+    branches:
+      - work/pac-open-intentions
+    paths:
+      - "src/**"
+      - "native-model/**"
 
 concurrency:
   group: pac-open-intentions-${{ github.ref }}
