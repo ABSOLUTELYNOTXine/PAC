@@ -3,6 +3,7 @@ package com.absolutelynotxine.pac.minecraft;
 import com.absolutelynotxine.pac.communication.SpeechMessage;
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.Relationship;
+import com.absolutelynotxine.pac.core.PACMind;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -51,6 +52,8 @@ public final class PACLanguageRuntime {
             Only state that a nearby object is present when direct recent perception or a clearly first-person memory explicitly confirms it.
             A player's or peer's statement is a report, not your own observation. Do not turn it into "I saw" or a confirmed fact.
             MEMORY entries named unimplemented_intent_proposal are past proposals, not proof that an action was attempted, completed, possible or accepted by another subject.
+            ATTENTION is your current internal focus, not proof that an object, place or event exists in the world.
+            QUESTIONS lists unresolved cognitive goals and intentions; an adopted goal is still a goal, not proof it has been attempted or completed.
             If something is unknown, say so or ask where it is. Never invent a campfire, shelter, workbench, cooking place or other familiar prop.
             """;
     private static final Pattern PARTIAL_REPLY_PATTERN = Pattern.compile(
@@ -440,8 +443,7 @@ public final class PACLanguageRuntime {
                 .append("MEMORY=").append(shorten(recentMemoryText(subject), 120)).append('\n')
                 .append("BELIEFS=").append(shorten(
                         subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
-                .append("QUESTIONS=").append(shorten(
-                        subject.mind().reasoningCore().languageGoals(3), 70)).append('\n')
+                .append(cognitiveFocusContext(subject.mind())).append('\n')
                 .append("RECENT_CONVERSATION=").append(
                         subject.conversationState().promptContextExcluding(
                                 heard.messageId(), PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
@@ -475,6 +477,7 @@ public final class PACLanguageRuntime {
                 .append("MEMORY=").append(shorten(recentMemoryText(subject), 120)).append('\n')
                 .append("BELIEFS=").append(shorten(
                         subject.mind().reasoningCore().languageContext(5), 100)).append('\n')
+                .append(cognitiveFocusContext(subject.mind())).append('\n')
                 .append("RECENT_CONVERSATION=").append(
                         subject.conversationState().promptContext(
                                 PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
@@ -485,6 +488,16 @@ public final class PACLanguageRuntime {
         return new Prompt(
                 context.toString(), "",
                 visibleItem == null ? null : visibleItem.entityId());
+    }
+
+    /**
+     * Current internal focus for either incoming or initiative dialogue.
+     * Attention and goals are explicitly distinguished from verified world facts.
+     */
+    static String cognitiveFocusContext(PACMind mind) {
+        if (mind == null) return "ATTENTION=idle\\nQUESTIONS=No active cognitive goal or intention is currently prioritized.";
+        return "ATTENTION=" + shorten(mind.motivationSnapshot().attendedConcept(), 120)
+                + "\\nQUESTIONS=" + shorten(mind.reasoningCore().languageGoals(3), 160);
     }
 
     static String groundingRules() {
