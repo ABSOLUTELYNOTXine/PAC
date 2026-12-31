@@ -53,11 +53,23 @@ public final class PACInternalDeliberationCoordinator {
                 && subject.level() == level
                 && subject.isAlive()
                 && !subject.isRemoved()
-                && subject.visiblePlayerId() == null
-                && subject.visibleSubjectId() == null
-                && !subject.hasPendingConversationContact()
-                && !PACLanguageRuntime.isSubjectBusy(subject.getUUID())
-                && subject.mind().reasoningCore().hasReviewableIntentions();
+                && canReviewWhenQuiet(
+                        subject.isAlive(),
+                        subject.visiblePlayerId() != null || subject.visibleSubjectId() != null,
+                        subject.hasPendingConversationContact(),
+                        PACLanguageRuntime.isSubjectBusy(subject.getUUID()),
+                        subject.mind().reasoningCore().hasReviewableIntentions());
+    }
+
+    static boolean canReviewWhenQuiet(
+            boolean alive,
+            boolean visibleContact,
+            boolean pendingConversation,
+            boolean languageBusy,
+            boolean hasReviewableIntention
+    ) {
+        return alive && !visibleContact && !pendingConversation
+                && !languageBusy && hasReviewableIntention;
     }
 
     static boolean isReviewSlot(UUID subjectId, long simulationTick, long intervalTicks) {
