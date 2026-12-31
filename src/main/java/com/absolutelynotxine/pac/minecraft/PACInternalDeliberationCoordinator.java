@@ -36,7 +36,8 @@ public final class PACInternalDeliberationCoordinator {
                         return;
                     }
                     if (turn == null || subject.isRemoved() || !subject.isAlive()
-                            || subject.level() != level) {
+                            || subject.level() != level
+                            || subject.hasPendingConversationContact()) {
                         return;
                     }
 
