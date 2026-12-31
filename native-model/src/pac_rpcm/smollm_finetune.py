@@ -419,6 +419,16 @@ def score_action_predictions(
         "per_action": per_action,
     }
 
+def intention_token_priority_weight(intention: str, token_count: int) -> float:
+    """Keep the extra loss budget fixed for free-form intention text."""
+    if token_count < 1:
+        raise ValueError("intention token count must be positive")
+    normalized = normalize_intent_text(intention)
+    if normalized in EXECUTABLE_ACTIONS:
+        return ACTION_TOKEN_LOSS_WEIGHT
+    return 1.0 + (ACTION_TOKEN_LOSS_WEIGHT - 1.0) / token_count
+
+
 def action_value_token_mask(
     tokenizer,
     completion: str,
@@ -473,7 +483,7 @@ def action_value_token_mask(
 
 def validate_action_token_coverage(
     examples: list[tuple[str, str]],
-    encoded_examples: list[tuple[list[int], list[int], list[bool], float]],
+    encoded_examples: list[tuple],
 ) -> dict[str, int]:
     """Fail if any intention-text span is absent from its supervised example."""
     if len(examples) != len(encoded_examples):
@@ -487,9 +497,9 @@ def validate_action_token_coverage(
         expected_actions.add(action)
     coverage = {action: 0 for action in expected_actions}
     for (_, completion), encoded in zip(examples, encoded_examples):
-        if len(encoded) != 4:
-            raise ValueError("PAC encoded action example must include its exact token mask")
-        input_ids, labels, action_mask, _ = encoded
+        if len(encoded) not in {4, 5}:
+            raise ValueError("PAC encoded intention example must include its token mask and sample weight")
+        input_ids, labels, action_mask, _ = encoded[:4]
         if len(input_ids) != len(labels) or len(action_mask) != len(labels):
             raise ValueError("PAC action-token mask must align with input IDs and labels")
         payload = json.loads(completion)
@@ -510,10 +520,11 @@ def validate_action_token_coverage(
 
 def action_token_span_counts(
     examples: list[tuple[str, str]],
-    encoded_examples: list[tuple[list[int], list[int], list[bool], float]],
+    encoded_examples: list[tuple],
 ) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for (_, completion), (_, _, mask, _) in zip(examples, encoded_examples):
+    for (_, completion), encoded in zip(examples, encoded_examples):
+        mask = encoded[2]
         action = json.loads(completion)["action"]
         if not is_valid_intent_text(action):
             raise ValueError(f"invalid action label in token-span counts: {action!r}")
@@ -765,7 +776,7 @@ def weighted_causal_lm_batch_loss(
     sample_weights: list[float],
     gradient_accumulation: int,
     priority_token_mask: torch.Tensor | None = None,
-    priority_token_weight: float = 1.0,
+    priority_token_weight: float | list[float] = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return per-example loss with extra weight only on exact intention-field tokens."""
     if logits.ndim != 3 or labels.ndim != 2:
@@ -778,8 +789,19 @@ def weighted_causal_lm_batch_loss(
         raise ValueError("gradient_accumulation must be positive")
     if labels.shape[1] < 2:
         raise ValueError("batched PAC dialogue must contain at least two tokens")
-    if not math.isfinite(priority_token_weight) or priority_token_weight < 1.0:
-        raise ValueError("priority_token_weight must be finite and at least one")
+    if isinstance(priority_token_weight, (int, float)):
+        priority_weights = [float(priority_token_weight)] * labels.shape[0]
+    else:
+        try:
+            priority_weights = [float(weight) for weight in priority_token_weight]
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                "priority_token_weight must be a number or a sequence of numbers"
+            ) from error
+        if len(priority_weights) != labels.shape[0]:
+            raise ValueError("one priority-token weight is required per batched dialogue")
+    if any(not math.isfinite(weight) or weight < 1.0 for weight in priority_weights):
+        raise ValueError("priority_token_weight values must be finite and at least one")
     if priority_token_mask is not None:
         if priority_token_mask.shape != labels.shape:
             raise ValueError("priority token mask must align with PAC labels")
@@ -796,15 +818,20 @@ def weighted_causal_lm_batch_loss(
     )
     supervised_mask = shift_labels.ne(-100)
     token_weights = supervised_mask.to(dtype=token_losses.dtype)
-    if priority_token_mask is not None and priority_token_weight > 1.0:
+    if priority_token_mask is not None and any(weight > 1.0 for weight in priority_weights):
         priority_mask = priority_token_mask[:, 1:].to(
             device=labels.device, dtype=torch.bool
         )
         if torch.any(priority_mask & ~supervised_mask):
             raise ValueError("priority token mask marks a non-supervised target token")
+        priority_weight_tensor = torch.tensor(
+            priority_weights,
+            dtype=token_losses.dtype,
+            device=labels.device,
+        ).unsqueeze(1)
         token_weights = torch.where(
             priority_mask,
-            torch.full_like(token_weights, priority_token_weight),
+            priority_weight_tensor.expand_as(token_weights),
             token_weights,
         )
     per_example_losses = (
@@ -881,13 +908,24 @@ def train(
         sample_weight = dialogue_group_loss_weights[
             dialogue_training_group_key(prompt, completion)
         ]
-        encoded_train.append((input_ids, labels, action_mask, sample_weight))
+        intention = json.loads(completion)["action"]
+        priority_weight = intention_token_priority_weight(
+            intention, sum(action_mask)
+        )
+        encoded_train.append((
+            input_ids, labels, action_mask, sample_weight, priority_weight
+        ))
     action_token_coverage = validate_action_token_coverage(
         train_examples, encoded_train
     )
     action_token_span_coverage = action_token_span_counts(
         train_examples, encoded_train
     )
+    priority_weight_values = [row[4] for row in encoded_train]
+    open_intent_priority_weights = [
+        row[4] for (_, completion), row in zip(train_examples, encoded_train)
+        if intention_loss_class(json.loads(completion)["action"]) == "UNMAPPED_INTENT"
+    ]
     optimizer = torch.optim.AdamW(
         [parameter for parameter in model.parameters() if parameter.requires_grad],
         lr=learning_rate,
@@ -926,8 +964,10 @@ def train(
             attention_mask = torch.zeros_like(input_ids)
             priority_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
             sample_weights: list[float] = []
+            priority_weights: list[float] = []
             for row_index, (
-                input_values, label_values, action_values, action_weight
+                input_values, label_values, action_values, action_weight,
+                intention_priority_weight,
             ) in enumerate(examples):
                 sequence_length = len(input_values)
                 input_ids[row_index, :sequence_length] = torch.tensor(input_values, dtype=torch.long)
@@ -937,6 +977,7 @@ def train(
                 )
                 attention_mask[row_index, :sequence_length] = 1
                 sample_weights.append(action_weight)
+                priority_weights.append(intention_priority_weight)
 
             output_values = model(
                 input_ids=input_ids,
@@ -952,7 +993,7 @@ def train(
                 sample_weights,
                 accumulation_divisor,
                 priority_token_mask=priority_token_mask,
-                priority_token_weight=action_token_loss_weight,
+                priority_token_weight=priority_weights,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
@@ -1008,10 +1049,25 @@ def train(
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
             "equal total contribution per implemented motor-action class and the open "
-            "UNMAPPED_INTENT class across dialogue modes; the full intention field receives "
-            "an 8x token loss weight so the selected intention is learned alongside the reply"
+            "UNMAPPED_INTENT class across dialogue modes; implemented action tokens retain "
+            "the legacy 8x weight, while free-form intention text receives a fixed extra "
+            "loss budget distributed across its complete token span"
         ),
         "action_token_loss_weight": action_token_loss_weight,
+        "open_intent_extra_loss_budget": action_token_loss_weight - 1.0,
+        "priority_token_weight_range": {
+            "minimum": min(priority_weight_values, default=1.0),
+            "maximum": max(priority_weight_values, default=1.0),
+            "mean": sum(priority_weight_values) / max(1, len(priority_weight_values)),
+        },
+        "open_intent_priority_weight_range": {
+            "minimum": min(open_intent_priority_weights, default=1.0),
+            "maximum": max(open_intent_priority_weights, default=1.0),
+            "mean": (
+                sum(open_intent_priority_weights) / len(open_intent_priority_weights)
+                if open_intent_priority_weights else 1.0
+            ),
+        },
         "action_priority_token_count": sum(action_token_span_coverage.values()),
         "action_token_target_coverage": action_token_coverage,
         "action_token_span_coverage": action_token_span_coverage,
