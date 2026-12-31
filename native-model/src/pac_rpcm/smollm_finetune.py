@@ -307,7 +307,7 @@ def split_examples(
     # Keep implemented motor actions separate, but treat free-form intent
     # descriptions as one open class so varied wording can still reach holdout.
     # Initiative prompts retain their own speech/silence strata.
-    grouped_indices: dict[tuple[str, str, str], list[int]] = {}
+    grouped_indices: dict[tuple[str, str, str, str], list[int]] = {}
     for index, (prompt, completion) in enumerate(examples):
         try:
             payload = json.loads(completion)
@@ -329,7 +329,12 @@ def split_examples(
             initiative_mode = "silence" if isinstance(reply, str) and reply.strip().casefold() == "[silence]" else "speech"
         else:
             initiative_mode = "standard"
-        grouped_indices.setdefault((action_group, interaction_type, initiative_mode), []).append(index)
+        review_decision = payload.get("intent_decision", "NONE")
+        if not isinstance(review_decision, str) or review_decision not in INTENTION_REVIEW_DECISIONS:
+            raise ValueError(f"unsupported intention review decision at example {index}: {review_decision!r}")
+        grouped_indices.setdefault(
+            (action_group, interaction_type, initiative_mode, review_decision), []
+        ).append(index)
 
     rng = random.Random(seed)
     validation_set: set[int] = set()
