@@ -561,9 +561,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
                     "reply": f"I have considered that choice {index}.",
                 }
                 prompt = (
-                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-                    f"INTENTIONS=- status=CONSIDERED; intention={reviewed}\\n"
-                    f"MESSAGE=Should I review this intention {index}?\\nTASK=reply-json"
+                    "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                    f"INTENTIONS=- status=CONSIDERED; intention={reviewed}\n"
+                    f"MESSAGE=Should I review this intention {index}?\nTASK=reply-json"
                 )
                 examples.append((prompt, json.dumps(completion)))
 
