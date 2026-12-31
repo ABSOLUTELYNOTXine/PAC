@@ -199,9 +199,7 @@ public final class PACReasoningCore {
     ) {
         if (decision == null || decision == IntentionReviewDecision.NONE) return false;
         GoalState goal = proposedIntentionGoal(reviewedIntent);
-        GoalState visibleGoal = highestPriorityProposedIntention();
-        if (goal == null || !goal.isOpen() || visibleGoal == null
-                || !goal.id.equals(visibleGoal.id)) {
+        if (goal == null || !goal.isOpen() || !isVisibleProposedIntention(goal)) {
             return false;
         }
 
@@ -661,13 +659,13 @@ public final class PACReasoningCore {
      * The language faculty receives one exact review target per turn.
      * Runtime review must use that same highest-priority open intention.
      */
-    private GoalState highestPriorityProposedIntention() {
+    private boolean isVisibleProposedIntention(GoalState candidate) {
         return goals.values().stream()
                 .filter(goal -> goal.kind == GoalKind.CONSIDER_PROPOSED_INTENTION && goal.isOpen())
                 .sorted(Comparator.comparingDouble((GoalState goal) -> goal.priority).reversed()
                         .thenComparing(Comparator.comparingLong((GoalState goal) -> goal.updatedAt).reversed()))
-                .findFirst()
-                .orElse(null);
+                .limit(2)
+                .anyMatch(goal -> goal.id.equals(candidate.id));
     }
 
     /** Compact list of the subject's own intention proposals that may be reviewed. */
@@ -683,10 +681,11 @@ public final class PACReasoningCore {
         if (selected.isEmpty()) return "No proposed intentions are currently awaiting review.";
         StringBuilder result = new StringBuilder();
         for (GoalSnapshot goal : selected) {
+            if (!result.isEmpty()) result.append(" | ");
             result.append("- status=")
                     .append(goal.status() == GoalStatus.ADOPTED ? "ADOPTED" : "CONSIDERED")
                     .append("; intention=")
-                    .append(goal.target()).append('\n');
+                    .append(goal.target());
         }
         return result.toString();
     }
