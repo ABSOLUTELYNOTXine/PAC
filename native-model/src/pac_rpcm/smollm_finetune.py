@@ -1084,8 +1084,8 @@ def weighted_causal_lm_batch_loss(
             raise ValueError(f"{field} values must be finite and at least one")
         return weights
 
-    priority_weights = normalize_weights(priority_token_weight, "priority-token weight")
-    review_weights = normalize_weights(review_token_weight, "review-token weight")
+    priority_weights = normalize_weights(priority_token_weight, "priority_token_weight")
+    review_weights = normalize_weights(review_token_weight, "review_token_weight")
     for mask, name in (
         (priority_token_mask, "priority"),
         (review_token_mask, "review"),
