@@ -368,8 +368,8 @@ public final class PACSpeechNetwork {
                         return;
                     }
 
-                    rememberUnmappedIntent(subject, heard.speakerId(), turn, level);
                     applyIntentionReview(subject, heard.speakerId(), turn, level);
+                    rememberUnmappedIntent(subject, heard.speakerId(), turn, level);
 
                     boolean contactStillExists;
                     ServerPlayer player = level.getServer().getPlayerList().getPlayer(heard.speakerId());
