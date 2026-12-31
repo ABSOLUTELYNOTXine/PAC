@@ -209,6 +209,10 @@ public final class PACReasoningCore {
             }
             GoalState existing = proposedIntentionGoal(revisedIntent);
             if (existing != null && existing.isOpen()) return false;
+            long openIntentionCount = goals.values().stream()
+                    .filter(goal -> goal.kind == GoalKind.CONSIDER_PROPOSED_INTENTION && goal.isOpen())
+                    .count();
+            if (openIntentionCount >= 2L) return false;
             GoalSnapshot proposal = considerProposedIntention(
                     revisedIntent, null, 0.65D, occurredAt);
             if (proposal == null) return false;
