@@ -147,8 +147,8 @@ public final class PACReasoningCore {
     ) {
         String intention = normalizeProposedIntention(proposedIntent);
         String context = contextSubject == null
-                ? "a conversation"
-                : "a conversation with subject " + contextSubject;
+                ? "private reflection"
+                : "an exchange with subject " + contextSubject;
         String rationale = "The subject proposed this intention during " + context
                 + ". It remains under consideration and has not been adopted, attempted, or executed.";
         double priority = clamp(0.30D + clamp(personalRelevance, 0.0D, 1.0D) * 0.40D,
@@ -182,9 +182,13 @@ public final class PACReasoningCore {
                 + " Adoption does not mean the intention has been attempted or executed.", 300);
         goal.outcome = "Adopted as a personal goal; no action execution is implied.";
         goal.updatedAt = occurredAt;
-        addTrace("intention_adopted",
-                "The subject adopted a proposed intention as a continuing personal goal: "
-                        + goal.target + ". No motor action was executed by this decision.", occurredAt);
+        String adoptionRecord = "The subject adopted a proposed intention as a continuing personal goal: "
+                + goal.target + ". No motor action was executed by this decision.";
+        addReflection(new Reflection(
+                stableId("intention-review", goal.id + "|adopted|" + occurredAt),
+                "intention_adopted", goal.target, goal.priority, 1.0D, 0.0D,
+                adoptionRecord, occurredAt));
+        addTrace("intention_adopted", adoptionRecord, occurredAt);
         revision++;
         return true;
     }
@@ -203,8 +207,10 @@ public final class PACReasoningCore {
             return false;
         }
 
-        String rationale = "The subject reviewed this intention during an exchange"
-                + (contextSubject == null ? "." : " with subject " + contextSubject + ".");
+        String rationale = contextSubject == null
+                ? "The subject privately reconsidered this intention."
+                : "The subject reviewed this intention during an exchange with subject "
+                        + contextSubject + ".";
         return switch (decision) {
             case NONE -> false;
             case ADOPT -> adoptProposedIntention(reviewedIntent,
