@@ -64,7 +64,7 @@ public final class PACLanguageRuntime {
             "\"action\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\]){1,256})\"",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern PARTIAL_INTENT_DECISION_PATTERN = Pattern.compile(
-            "\"intent_decision\"\\s*:\\s*\"(NONE|ADOPT|ABANDON|REVISE)\"",
+            "\"intent_decision\"\\s*:\\s*\"(NONE|PROPOSE|ADOPT|ABANDON|REVISE)\"",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern PARTIAL_REVIEWED_INTENT_PATTERN = Pattern.compile(
             "\"reviewed_intent\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\]){1,512})\"",
