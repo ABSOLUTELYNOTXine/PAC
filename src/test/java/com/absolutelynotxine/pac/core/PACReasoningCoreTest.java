@@ -512,6 +512,35 @@ final class PACReasoningCoreTest {
     }
 
     @Test
+    void privateDeliberationCanKeepAtMostTwoOpenSelfProposedIntentions() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+
+        assertTrue(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "check the slope for oak logs", null, 1L));
+        assertTrue(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "ask Flint whether the cave report was firsthand", null, 2L));
+        assertFalse(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "compare the eastern trail with the river crossing", null, 3L));
+        assertEquals(2, core.snapshot().activeGoals().stream()
+                .filter(goal -> goal.kind()
+                        == PACReasoningCore.GoalKind.CONSIDER_PROPOSED_INTENTION)
+                .count());
+
+        assertTrue(core.abandonProposedIntention(
+                "check the slope for oak logs", "The subject chose another priority.", 4L));
+        assertTrue(core.reviewProposedIntention(
+                "", PACReasoningCore.IntentionReviewDecision.PROPOSE,
+                "compare the eastern trail with the river crossing", null, 5L));
+        assertEquals(2, core.snapshot().activeGoals().stream()
+                .filter(goal -> goal.kind()
+                        == PACReasoningCore.GoalKind.CONSIDER_PROPOSED_INTENTION)
+                .count());
+    }
+
+    @Test
     void privateProposalRejectsSocialContextBlankTextAndDuplicateOpenIntentions() {
         PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
         UUID speaker = UUID.randomUUID();
