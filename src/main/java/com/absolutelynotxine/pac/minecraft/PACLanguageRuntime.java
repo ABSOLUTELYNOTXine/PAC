@@ -693,8 +693,9 @@ public final class PACLanguageRuntime {
                         subject.conversationState().promptContext(
                                 PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
                         )).append('\n')
-                .append("MESSAGE=You have a quiet moment to reconsider your own current intentions. "
-                        + "Use only the intentions listed below. Keep them unchanged when no review is warranted.\n");
+                .append("MESSAGE=You have a quiet moment for private deliberation. Review the listed intentions if any exist. "
+                        + "You may form one new personal intention only when your own needs, memories, uncertainty or motivation give you a grounded reason. "
+                        + "Keep existing intentions unchanged when no review is warranted.\n");
         return new Prompt(
                 context.toString() + INTERNAL_REVIEW_OUTPUT_CONTRACT,
                 "", null, INTERNAL_REVIEW_MAX_OUTPUT_TOKENS);
