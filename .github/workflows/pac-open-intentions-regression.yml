@@ -6,6 +6,13 @@ on:
       - work/pac-open-intentions
     paths:
       - "src/**"
+  pull_request:
+    branches:
+      - work/pac-open-intentions
+      - work/pac-intention-review
+    paths:
+      - "src/**"
+      - "native-model/**"
 
 
 concurrency:
