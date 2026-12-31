@@ -1774,6 +1774,40 @@ class PACSmolFineTuneTests(unittest.TestCase):
         ]
         self.assertGreaterEqual(len(recent_open_examples), 20)
         self.assertGreaterEqual(len(initiative_open_examples), 5)
+
+        private_review_examples = [
+            (prompt, target) for prompt, target in examples
+            if "MODE=private-intention-review" in prompt
+        ]
+        self.assertGreaterEqual(len(private_review_examples), 12)
+        private_review_strata = {}
+        for prompt, target in private_review_examples:
+            payload = json.loads(target)
+            self.assertEqual(payload["action"], "NONE")
+            self.assertEqual(payload["reply"], "[SILENCE]")
+            self.assertEqual(payload["report_person"], "")
+            self.assertEqual(payload["report_sentiment"], "neutral")
+            self.assertIn("AFFECT=", prompt)
+            self.assertIn("MOTIVATION=", prompt)
+            decision = payload["intent_decision"]
+            if decision != "NONE":
+                intentions = prompt.split("INTENTIONS=", 1)[1].split("\\n", 1)[0]
+                self.assertIn("intention=" + payload["reviewed_intent"], intentions)
+                status = "ADOPTED" if "status=ADOPTED" in intentions else "CONSIDERED"
+                if decision == "ADOPT":
+                    self.assertEqual(status, "CONSIDERED")
+                private_review_strata[(decision, status)] = (
+                    private_review_strata.get((decision, status), 0) + 1
+                )
+        for review_key in (
+            ("ADOPT", "CONSIDERED"),
+            ("ABANDON", "CONSIDERED"),
+            ("REVISE", "CONSIDERED"),
+            ("ABANDON", "ADOPTED"),
+            ("REVISE", "ADOPTED"),
+        ):
+            self.assertGreaterEqual(private_review_strata.get(review_key, 0), 2)
+
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",
