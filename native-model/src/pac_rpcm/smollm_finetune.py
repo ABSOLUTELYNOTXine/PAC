@@ -262,7 +262,7 @@ def review_target_status(prompt: str, payload: dict[str, object]) -> str | None:
         raise ValueError("review decision must name an existing intention")
     if "INTENTIONS=" not in prompt:
         raise ValueError("review decision has no INTENTIONS context")
-    section = prompt.split("INTENTIONS=", 1)[1].split("\\n", 1)[0]
+    section = prompt.split("INTENTIONS=", 1)[1].split("\n", 1)[0]
     for line in section.split(" | "):
         if "intention=" not in line or "status=" not in line:
             continue
