@@ -375,10 +375,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertTrue(incoming_group.endswith(":incoming"))
 
         stateful_prompt = prompt.replace(
-            "SUBJECT=Ash\\n",
-            "SUBJECT=Ash\\n"
-            "AFFECT=valence=-0.10, arousal=0.40, social_belonging=0.50, grief_load=0.05, uncertainty=0.65\\n"
-            "MOTIVATION=curiosity=0.68, social_approach=0.63, attention_activation=0.85, focus=cognitive_goal:river\\n",
+            "SUBJECT=Ash\n",
+            "SUBJECT=Ash\n"
+            "AFFECT=valence=-0.10, arousal=0.40, social_belonging=0.50, grief_load=0.05, uncertainty=0.65\n"
+            "MOTIVATION=curiosity=0.68, social_approach=0.63, attention_activation=0.85, focus=cognitive_goal:river\n",
         )
         stateful_built = training_prompt(stateful_prompt)
         self.assertIn("AFFECT=valence=-0.10", stateful_built)
