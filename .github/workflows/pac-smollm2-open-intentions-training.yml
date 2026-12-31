@@ -152,7 +152,16 @@ jobs:
               for prompt, target in held_out
               if "MODE=private-intention-review" in prompt
           )
+          private_review_state_rows = [
+              prompt for prompt, _ in examples
+              if "MODE=private-intention-review" in prompt
+          ]
+          private_review_state_coverage = sum(
+              "AFFECT=" in prompt and "MOTIVATION=" in prompt
+              for prompt in private_review_state_rows
+          )
           print(f"Intention review decisions: {dict(review_counts)}")
+          print(f"Private review state context rows: {private_review_state_coverage}/{len(private_review_state_rows)}")
           print(f"Private review strata: {dict(private_review_counts)}")
           print(f"Private review train strata: {dict(private_review_train_counts)}")
           print(f"Private review holdout strata: {dict(private_review_holdout_counts)}")
@@ -217,6 +226,8 @@ jobs:
               raise SystemExit("Private review holdout is missing a decision/status stratum.")
           if sum(private_review_counts.values()) < 12:
               raise SystemExit("Private internal review corpus must include at least twelve examples.")
+          if private_review_state_coverage != len(private_review_state_rows):
+              raise SystemExit("Every private internal review example must carry AFFECT and MOTIVATION context.")
           PY
 
       - name: Fine-tune SmolLM2 on the expanded PAC dialogue corpus
