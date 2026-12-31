@@ -116,11 +116,13 @@ public final class PACLanguageRuntime {
             OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
             This is private internal deliberation. It is not a message to a player or another subject.
             action must be exactly NONE. Do not select a motor action or propose a new immediate action during this review.
-            intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when there is no reason to change an existing intention.
-            reviewed_intent must exactly match one entry in INTENTIONS. Never invent a review target or review an intention that is not listed.
-            revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
+            intent_decision must be NONE, PROPOSE, ADOPT, ABANDON or REVISE.
+            Use NONE when no change is warranted. Use PROPOSE when you independently form one new personal intention; leave reviewed_intent empty and place the new wording in revised_intent.
+            For ADOPT, ABANDON or REVISE, reviewed_intent must exactly match one entry in INTENTIONS. Never invent a review target.
+            For REVISE, revised_intent contains the replacement wording. For PROPOSE, it contains a new intention that was not previously listed. For NONE, ADOPT and ABANDON, it must be empty unless REVISE or PROPOSE is selected.
             ADOPT is valid only for status=CONSIDERED and means retain the intention as a personal goal, not execute it. For status=ADOPTED, do not choose ADOPT again. ABANDON ends pursuit while preserving history. REVISE replaces the old wording with a new proposal.
-            Review a goal only when your own current priorities, available evidence, or recent experience give you a reason to keep, drop or revise it. Do not manufacture a change merely because a review was requested.
+            PROPOSE is allowed even when INTENTIONS is empty. Use it only when current needs, memory, uncertainty or motivation give you a grounded reason to form a new goal. Do not invent a world fact. A proposal is a considered intention, not an attempted or completed action.
+            Review an existing goal or form a new one only when your own current priorities, available evidence, or recent experience give you a reason. Do not manufacture a change merely because a review was requested.
             reply must be exactly [SILENCE]. This review is private and must never produce spoken text.
             report_person must be empty and report_sentiment must be neutral.
             Never add Markdown, explanations, extra fields, or text outside the JSON object.
@@ -238,6 +240,7 @@ public final class PACLanguageRuntime {
             revisedIntent = normalizeReviewIntent(revisedIntent);
             boolean valid = switch (decision) {
                 case NONE -> reviewedIntent.isBlank() && revisedIntent.isBlank();
+                case PROPOSE -> reviewedIntent.isBlank() && !revisedIntent.isBlank();
                 case ADOPT, ABANDON -> !reviewedIntent.isBlank() && revisedIntent.isBlank();
                 case REVISE -> !reviewedIntent.isBlank() && !revisedIntent.isBlank()
                         && !reviewedIntent.equalsIgnoreCase(revisedIntent);
