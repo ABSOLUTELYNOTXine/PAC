@@ -185,10 +185,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
             review_target_status(considered_prompt, mismatched)
 
         multiple_prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
             "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave"
-            " | - status=ADOPTED; intention=watch the river from higher ground\\n"
-            "MESSAGE=Which goal should I review?\\nTASK=reply-json"
+            " | - status=ADOPTED; intention=watch the river from higher ground\n"
+            "MESSAGE=Which goal should I review?\nTASK=reply-json"
         )
         second_visible = {
             "intent_decision": "ABANDON",
@@ -1019,7 +1019,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             reduction="none",
         )
         token_weights = torch.tensor(
-            [[1.0, 8.0, review_weight[0], review_weight[0], 1.0]],
+            [[8.0, review_weight[0], review_weight[0], review_weight[0], 1.0]],
             dtype=token_losses.dtype,
         )
         expected = (token_losses * token_weights).sum(dim=1) / token_weights.sum(dim=1)
