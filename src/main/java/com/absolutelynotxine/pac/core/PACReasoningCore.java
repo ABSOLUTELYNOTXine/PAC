@@ -199,7 +199,11 @@ public final class PACReasoningCore {
     ) {
         if (decision == null || decision == IntentionReviewDecision.NONE) return false;
         GoalState goal = proposedIntentionGoal(reviewedIntent);
-        if (goal == null || !goal.isOpen()) return false;
+        GoalState visibleGoal = highestPriorityProposedIntention();
+        if (goal == null || !goal.isOpen() || visibleGoal == null
+                || !goal.id.equals(visibleGoal.id)) {
+            return false;
+        }
 
         String rationale = "The subject reviewed this intention during an exchange"
                 + (contextSubject == null ? "." : " with subject " + contextSubject + ".");
@@ -651,6 +655,19 @@ public final class PACReasoningCore {
             result.append(" (").append(goal.rationale()).append(")\n");
         }
         return result.toString();
+    }
+
+    /**
+     * The language faculty receives one exact review target per turn.
+     * Runtime review must use that same highest-priority open intention.
+     */
+    private GoalState highestPriorityProposedIntention() {
+        return goals.values().stream()
+                .filter(goal -> goal.kind == GoalKind.CONSIDER_PROPOSED_INTENTION && goal.isOpen())
+                .sorted(Comparator.comparingDouble((GoalState goal) -> goal.priority).reversed()
+                        .thenComparing(Comparator.comparingLong((GoalState goal) -> goal.updatedAt).reversed()))
+                .findFirst()
+                .orElse(null);
     }
 
     /** Compact list of the subject's own intention proposals that may be reviewed. */
