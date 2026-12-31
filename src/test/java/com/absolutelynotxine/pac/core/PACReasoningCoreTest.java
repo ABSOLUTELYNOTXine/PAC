@@ -315,4 +315,21 @@ final class PACReasoningCoreTest {
         assertEquals(1, savedGoals.size());
         assertEquals("ABANDONED", savedGoals.getCompound(0).getString("status"));
     }
+
+    @Test
+    void longIntentProposalCanStillBeAdoptedAfterTargetPersistenceLimit() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        String longIntent = "consider " + "a".repeat(245);
+
+        PACReasoningCore.GoalSnapshot proposal = core.considerProposedIntention(
+                longIntent, UUID.randomUUID(), 0.7D, 10L
+        );
+
+        assertEquals(240, proposal.target().length());
+        assertTrue(core.adoptProposedIntention(
+                longIntent, "The subject chose to keep the proposal.", 20L
+        ));
+        assertEquals(PACReasoningCore.GoalStatus.ADOPTED,
+                core.snapshot().activeGoals().get(0).status());
+    }
 }
