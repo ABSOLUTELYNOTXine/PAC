@@ -244,7 +244,9 @@ public final class PACReasoningCore {
                 .replaceAll("\\s{2,}", " ")
                 .strip();
         if (normalized.isBlank()) throw new IllegalArgumentException("proposedIntent must not be blank");
-        if (normalized.length() > 256) normalized = normalized.substring(0, 256).stripTrailing();
+        // GoalState stores targets at 240 characters; use the same limit for
+        // lookups so long model proposals can still be adopted or abandoned.
+        if (normalized.length() > 240) normalized = normalized.substring(0, 240).stripTrailing();
         return normalized;
     }
 
