@@ -125,6 +125,7 @@ public final class PACLanguageRuntime {
             Never add Markdown, explanations, extra fields, or text outside the JSON object.
             """;
     private static final int MAX_PROMPT_MEMORY_ITEMS = 8;
+    private static final int INTERNAL_REVIEW_MAX_OUTPUT_TOKENS = 192;
     private static final int MAX_REPLY_CHARS = SpeechMessage.MAX_CONTENT_LENGTH;
     private static final ConcurrentMap<UUID, Boolean> ACTIVE_SUBJECTS = new ConcurrentHashMap<>();
     private static volatile Settings settings;
@@ -520,8 +521,10 @@ public final class PACLanguageRuntime {
     private static String request(Settings current, Prompt prompt) {
         String completeContext = prompt.system();
         if (!prompt.user().isBlank()) completeContext += "\n" + prompt.user();
+        int maxOutputTokens = prompt.maxOutputTokens() > 0
+                ? prompt.maxOutputTokens() : current.maxOutputTokens();
         String generated = PACSmolLanguageModel.getInstance().generate(
-                buildSpokenPersonaInstruction(), completeContext, current.maxOutputTokens());
+                buildSpokenPersonaInstruction(), completeContext, maxOutputTokens);
         return sanitizeGeneratedText(generated);
     }
 
@@ -661,7 +664,8 @@ public final class PACLanguageRuntime {
                 .append("MESSAGE=You have a quiet moment to reconsider your own current intentions. "
                         + "Use only the intentions listed below. Keep them unchanged when no review is warranted.\\n")
                 .append(INTERNAL_REVIEW_OUTPUT_CONTRACT);
-        return new Prompt(context.toString(), "");
+        return new Prompt(
+                context.toString(), "", null, INTERNAL_REVIEW_MAX_OUTPUT_TOKENS);
     }
 
     static String internalReviewOutputContract() {
@@ -834,9 +838,15 @@ public final class PACLanguageRuntime {
         }
     }
 
-    private record Prompt(String system, String user, UUID visibleItemTargetId) {
+    private record Prompt(
+            String system, String user, UUID visibleItemTargetId, int maxOutputTokens
+    ) {
+        private Prompt(String system, String user, UUID visibleItemTargetId) {
+            this(system, user, visibleItemTargetId, 0);
+        }
+
         private Prompt(String system, String user) {
-            this(system, user, null);
+            this(system, user, null, 0);
         }
     }
 
