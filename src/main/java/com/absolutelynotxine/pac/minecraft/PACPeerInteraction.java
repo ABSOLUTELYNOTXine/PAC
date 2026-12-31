@@ -87,6 +87,7 @@ public final class PACPeerInteraction {
                         return;
                     }
                     PACSpeechNetwork.rememberUnmappedIntent(subject, peerId, turn, level);
+                    PACSpeechNetwork.applyIntentionReview(subject, peerId, turn, level);
                     if (peer.isRemoved() || !peer.isAlive()
                             || peer.level() != level
                             || !PACSpeechNetwork.hasMutualContact(subject, peer)) {
@@ -170,6 +171,7 @@ public final class PACPeerInteraction {
                         return;
                     }
                     PACSpeechNetwork.rememberUnmappedIntent(subject, playerId, turn, level);
+                    PACSpeechNetwork.applyIntentionReview(subject, playerId, turn, level);
                     if (player.isRemoved() || !player.isAlive() || player.isSpectator()
                             || player.level() != level
                             || !PACSpeechNetwork.hasMutualContact(subject, player)) {
