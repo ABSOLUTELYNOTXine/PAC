@@ -9,8 +9,9 @@ import torch
 
 from pac_rpcm.smollm_finetune import (
     ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
-    EXECUTABLE_ACTIONS, encode_dialogue, is_valid_intent_text,
-    is_valid_payload_schema, load_examples, normalize_intent_text,
+    EXECUTABLE_ACTIONS, INTENTION_REVIEW_DECISIONS, encode_dialogue, is_valid_intent_text,
+    is_valid_payload_schema, is_valid_review_payload_schema, load_examples,
+    normalize_intent_text, training_prompt,
     intention_token_priority_weight,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
@@ -121,8 +122,14 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertLess(canonical.index('"action"'), canonical.index('"reply"'))
         self.assertEqual(
             list(json.loads(canonical)),
-            ["action", "report_person", "report_sentiment", "reply"],
+            [
+                "action", "intent_decision", "reviewed_intent", "revised_intent",
+                "report_person", "report_sentiment", "reply",
+            ],
         )
+        self.assertEqual(json.loads(canonical)["intent_decision"], "NONE")
+        self.assertEqual(json.loads(canonical)["reviewed_intent"], "")
+        self.assertEqual(json.loads(canonical)["revised_intent"], "")
 
     def test_dataset_rejects_invalid_or_mislabelled_dialogue(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -139,6 +146,67 @@ class PACSmolFineTuneTests(unittest.TestCase):
             path.write_text(json.dumps(bad) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_examples(path)
+
+    def test_review_payload_schema_accepts_only_valid_decision_field_combinations(self):
+        base = {
+            "action": "NONE",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will think about that.",
+        }
+        legacy = dict(base)
+        self.assertTrue(is_valid_payload_schema(legacy))
+        self.assertFalse(is_valid_review_payload_schema(legacy))
+
+        cases = [
+            ("NONE", "", "", True),
+            ("ADOPT", "warn Flint about the cave", "", True),
+            ("ABANDON", "check the lower river bank", "", True),
+            ("REVISE", "move closer to the river", "watch the river from higher ground", True),
+            ("ADOPT", "", "", False),
+            ("ABANDON", "some goal", "unexpected replacement", False),
+            ("REVISE", "same wording", "same wording", False),
+            ("REVISE", "old goal", "", False),
+            ("UNKNOWN", "some goal", "", False),
+        ]
+        for decision, reviewed, revised, expected in cases:
+            with self.subTest(decision=decision, reviewed=reviewed, revised=revised):
+                payload = dict(
+                    base,
+                    intent_decision=decision,
+                    reviewed_intent=reviewed,
+                    revised_intent=revised,
+                )
+                self.assertEqual(is_valid_payload_schema(payload), expected)
+                self.assertEqual(is_valid_review_payload_schema(payload), expected)
+
+        too_long = dict(
+            base,
+            intent_decision="ADOPT",
+            reviewed_intent="x" * 241,
+            revised_intent="",
+        )
+        self.assertFalse(is_valid_review_payload_schema(too_long))
+
+    def test_training_prompt_supplies_reviewable_intention_context(self):
+        source = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "MESSAGE=What are you considering?\\nTASK=reply-json"
+        )
+        built = training_prompt(source)
+        self.assertIn("ATTENTION=idle", built)
+        self.assertIn("INTENTIONS=No proposed intentions are currently awaiting review.", built)
+        self.assertIn("intent_decision must be NONE, ADOPT, ABANDON or REVISE", built)
+
+        explicit = source.replace(
+            "MESSAGE=What are you considering?",
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\\n"
+            "MESSAGE=What are you considering?",
+        )
+        self.assertIn(
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave",
+            training_prompt(explicit),
+        )
 
     def test_open_intent_labels_are_valid_but_not_assumed_executable(self):
         payload = {
