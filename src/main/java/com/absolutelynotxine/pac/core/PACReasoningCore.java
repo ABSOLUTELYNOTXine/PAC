@@ -173,7 +173,7 @@ public final class PACReasoningCore {
             String proposedIntent, String rationale, long occurredAt
     ) {
         GoalState goal = proposedIntentionGoal(proposedIntent);
-        if (goal == null || !goal.isOpen()) return false;
+        if (goal == null || goal.status != GoalStatus.ACTIVE) return false;
         goal.status = GoalStatus.ADOPTED;
         String reason = rationale == null || rationale.isBlank()
                 ? "The subject chose to retain this intention as a personal goal."
@@ -187,6 +187,39 @@ public final class PACReasoningCore {
                         + goal.target + ". No motor action was executed by this decision.", occurredAt);
         revision++;
         return true;
+    }
+
+    /**
+     * Applies an explicit language-faculty review only to a proposal that is
+     * still present in this subject's own open intention set.
+     */
+    public synchronized boolean reviewProposedIntention(
+            String reviewedIntent, IntentionReviewDecision decision,
+            String revisedIntent, UUID contextSubject, long occurredAt
+    ) {
+        if (decision == null || decision == IntentionReviewDecision.NONE) return false;
+        GoalState goal = proposedIntentionGoal(reviewedIntent);
+        if (goal == null || !goal.isOpen()) return false;
+
+        String rationale = "The subject reviewed this intention during an exchange"
+                + (contextSubject == null ? "." : " with subject " + contextSubject + ".");
+        return switch (decision) {
+            case NONE -> false;
+            case ADOPT -> adoptProposedIntention(reviewedIntent,
+                    rationale + " It was retained as a personal goal, not executed.", occurredAt);
+            case ABANDON -> abandonProposedIntention(reviewedIntent,
+                    rationale + " The subject chose not to pursue it.", occurredAt);
+            case REVISE -> {
+                if (revisedIntent == null || revisedIntent.isBlank()
+                        || reviewedIntent.strip().equalsIgnoreCase(revisedIntent.strip())) {
+                    yield false;
+                }
+                GoalSnapshot revised = reviseProposedIntention(
+                        reviewedIntent, revisedIntent, contextSubject,
+                        rationale + " The earlier wording was replaced.", occurredAt);
+                yield revised != null;
+            }
+        };
     }
 
     /** Abandons a considered or adopted intention while retaining its history. */
@@ -620,6 +653,27 @@ public final class PACReasoningCore {
         return result.toString();
     }
 
+    /** Compact list of the subject's own intention proposals that may be reviewed. */
+    public synchronized String languageIntentContext(int maximumItems) {
+        int limit = Math.max(0, Math.min(4, maximumItems));
+        List<GoalSnapshot> selected = goals.values().stream()
+                .filter(goal -> goal.kind == GoalKind.CONSIDER_PROPOSED_INTENTION && goal.isOpen())
+                .map(GoalState::snapshot)
+                .sorted(Comparator.comparingDouble(GoalSnapshot::priority).reversed()
+                        .thenComparing(Comparator.comparingLong(GoalSnapshot::updatedAt).reversed()))
+                .limit(limit)
+                .toList();
+        if (selected.isEmpty()) return "No proposed intentions are currently awaiting review.";
+        StringBuilder result = new StringBuilder();
+        for (GoalSnapshot goal : selected) {
+            result.append("- status=")
+                    .append(goal.status() == GoalStatus.ADOPTED ? "ADOPTED" : "CONSIDERED")
+                    .append("; intention=")
+                    .append(goal.target()).append('\n');
+        }
+        return result.toString();
+    }
+
     /**
      * Returns the highest-priority goals that are still open for attention.
      * Adopted intentions remain eligible until they are completed or abandoned.
@@ -984,6 +1038,7 @@ public final class PACReasoningCore {
         CONSIDER_PROPOSED_INTENTION
     }
     public enum GoalStatus { ACTIVE, ADOPTED, COMPLETED, ABANDONED }
+    public enum IntentionReviewDecision { NONE, ADOPT, ABANDON, REVISE }
     public enum HypothesisStatus { PROPOSED, SUPPORTED, REFUTED, INCONCLUSIVE }
 
     public record BeliefSnapshot(String subject, String predicate, String object,
