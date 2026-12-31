@@ -222,7 +222,7 @@ class PACLanguageTurnTest {
                         + "\"reply\":\"I'll watch from higher ground.\""
         );
 
-        assertEquals("[SILENCE]", turn.reply());
+        assertEquals("I'll watch from higher ground.", turn.reply());
         assertEquals(PACReasoningCore.IntentionReviewDecision.REVISE,
                 turn.intentionReview().decision());
         assertEquals("move closer to the river", turn.intentionReview().reviewedIntent());
