@@ -1,6 +1,11 @@
 package com.absolutelynotxine.pac.minecraft;
 
 import com.absolutelynotxine.pac.communication.SpeechMessage;
+import com.absolutelynotxine.pac.core.Experience;
+import com.absolutelynotxine.pac.core.PACMind;
+
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -89,6 +94,8 @@ class PACLanguageRuntimeTest {
         assertTrue(rules.contains("A player's or peer's statement is a report"));
         assertTrue(rules.contains("unimplemented_intent_proposal"));
         assertTrue(rules.contains("not proof that an action was attempted"));
+        assertTrue(rules.contains("ATTENTION is your current internal focus"));
+        assertTrue(rules.contains("QUESTIONS lists unresolved cognitive goals and intentions"));
         assertTrue(rules.contains("Never invent a campfire"));
         assertTrue(rules.contains("ask where it is"));
     }
@@ -214,5 +221,25 @@ class PACLanguageRuntimeTest {
         assertEquals("BUILD_SHELTER", turn.unmappedIntent());
         assertTrue(turn.hasUnmappedIntent());
         assertFalse(turn.hasAction());
+    }
+
+    @Test
+    void dialogueCognitiveContextIncludesCurrentAttentionAndOpenGoals() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.experience(new Experience(
+                1L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:ask Flint about the cave",
+                UUID.randomUUID(),
+                Map.of("personal_relevance", 0.75D, "proposal_only", 1.0D, "executed", 0.0D)
+        ));
+        mind.advance(0.05D, 10L);
+
+        String context = PACLanguageRuntime.cognitiveFocusContext(mind);
+
+        assertTrue(context.startsWith(
+                "ATTENTION=cognitive_goal:consider_proposed_intention:ask Flint about the cave"));
+        assertTrue(context.contains("\nQUESTIONS="));
+        assertTrue(context.contains("consider_proposed_intention: ask Flint about the cave"));
     }
 }
