@@ -16,7 +16,8 @@ from pac_rpcm.smollm_finetune import (
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
-    weighted_causal_lm_batch_loss, action_value_token_mask, validate_action_token_coverage,
+    weighted_causal_lm_batch_loss, action_value_token_mask, review_value_token_mask,
+    validate_action_token_coverage, validate_review_token_coverage,
     _has_recent_conversation_context, _message_from_prompt,
 )
 
@@ -426,6 +427,67 @@ class PACSmolFineTuneTests(unittest.TestCase):
             sample["expected_silence"] == "true"
             for sample in metrics["samples"]
         ))
+
+    def test_review_value_token_mask_covers_explicit_decision_and_reviewed_text(self):
+        payload = {
+            "action": "NONE",
+            "intent_decision": "REVISE",
+            "reviewed_intent": "move closer to the river",
+            "revised_intent": "watch the river from higher ground",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will watch from higher ground.",
+        }
+        completion = json.dumps(payload, separators=(",", ":"))
+        input_ids = [ord(char) for char in completion]
+        labels = list(input_ids)
+
+        mask = review_value_token_mask(
+            FakeOffsetTokenizer(), completion, input_ids, labels
+        )
+
+        self.assertEqual(
+            sum(mask),
+            len("REVISE")
+            + len("move closer to the river")
+            + len("watch the river from higher ground"),
+        )
+
+    def test_review_value_token_mask_is_empty_for_none_and_coverage_tracks_review_classes(self):
+        examples = []
+        encoded = []
+        decisions = {
+            "ADOPT": ("warn Flint about the cave", ""),
+            "ABANDON": ("approach the cave entrance", ""),
+            "REVISE": ("move closer to the river", "watch the river from higher ground"),
+            "NONE": ("", ""),
+        }
+        for decision, (reviewed, revised) in decisions.items():
+            payload = {
+                "action": "NONE",
+                "intent_decision": decision,
+                "reviewed_intent": reviewed,
+                "revised_intent": revised,
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "I will think about that.",
+            }
+            completion = json.dumps(payload, separators=(",", ":"))
+            input_ids = [ord(char) for char in completion]
+            labels = list(input_ids)
+            mask = review_value_token_mask(
+                FakeOffsetTokenizer(), completion, input_ids, labels
+            )
+            examples.append(("prompt", completion))
+            encoded.append((input_ids, labels, [False] * len(labels), 1.0, 8.0, mask))
+            if decision == "NONE":
+                self.assertFalse(any(mask))
+            else:
+                self.assertTrue(any(mask))
+
+        coverage = validate_review_token_coverage(examples, encoded)
+        self.assertEqual(set(coverage), {"ADOPT", "ABANDON", "REVISE"})
+        self.assertTrue(all(count > 0 for count in coverage.values()))
 
     def test_incoming_context_is_a_separate_training_group(self):
         target = json.dumps({
