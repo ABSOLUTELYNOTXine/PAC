@@ -112,20 +112,20 @@ def training_prompt(prompt: str) -> str:
     for marker, line in context_defaults:
         if marker in prefix:
             continue
-        if "\\nMESSAGE=" in prefix:
+        if "\nMESSAGE=" in prefix:
             prefix = prefix.replace(
-                "\\nMESSAGE=",
-                f"\\n{line}\\nMESSAGE=",
+                "\nMESSAGE=",
+                f"\n{line}\nMESSAGE=",
                 1,
             )
-        elif "\\nTASK=reply-json" in prefix:
+        elif "\nTASK=reply-json" in prefix:
             prefix = prefix.replace(
-                "\\nTASK=reply-json",
-                f"\\n{line}\\nTASK=reply-json",
+                "\nTASK=reply-json",
+                f"\n{line}\nTASK=reply-json",
                 1,
             )
         else:
-            prefix += f"\\n{line}"
+            prefix += f"\n{line}"
 
     message = _message_from_prompt(prefix)
     if "MODE=private-intention-review" in prefix:
@@ -136,7 +136,7 @@ def training_prompt(prompt: str) -> str:
         contract = OUTPUT_CONTRACT
     if "TASK=reply-json" in prefix:
         prefix = prefix.split("TASK=reply-json", 1)[0].rstrip()
-    return f"{prefix}\\n{contract}"
+    return f"{prefix}\n{contract}"
 
 def parse_structured_output(text: str) -> dict[str, object] | None:
     first = text.find("{")
