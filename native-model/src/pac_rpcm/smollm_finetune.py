@@ -252,6 +252,31 @@ def _normalise_for_echo(value: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
 
 
+def review_target_status(prompt: str, payload: dict[str, object]) -> str | None:
+    """Return the status of the exact review target visible in the prompt."""
+    decision = payload.get("intent_decision", "NONE")
+    if decision == "NONE":
+        return None
+    reviewed = payload.get("reviewed_intent")
+    if not isinstance(reviewed, str) or not reviewed.strip():
+        raise ValueError("review decision must name an existing intention")
+    if "INTENTIONS=" not in prompt:
+        raise ValueError("review decision has no INTENTIONS context")
+    section = prompt.split("INTENTIONS=", 1)[1].split("\\n", 1)[0]
+    for line in section.split(" | "):
+        if "intention=" not in line or "status=" not in line:
+            continue
+        status = line.split("status=", 1)[1].split(";", 1)[0].strip()
+        target = line.split("intention=", 1)[1].strip()
+        if target == reviewed:
+            if status not in {"CONSIDERED", "ADOPTED"}:
+                break
+            if decision == "ADOPT" and status != "CONSIDERED":
+                raise ValueError("ADOPT is only valid for a CONSIDERED intention")
+            return status
+    raise ValueError("reviewed intention is not present in the prompt's INTENTIONS context")
+
+
 def load_examples(path: Path) -> list[tuple[str, str]]:
     examples: list[tuple[str, str]] = []
     seen_prompts: set[str] = set()
@@ -276,6 +301,13 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
+        if payload.get("intent_decision", "NONE") != "NONE":
+            try:
+                review_target_status(prompt, payload)
+            except ValueError as error:
+                raise ValueError(
+                    f"review target is not present and eligible in prompt at corpus line {line_number}: {error}"
+                ) from error
         # The runtime asks the model to choose an open-vocabulary intent label
         # before its spoken reply, so canonicalise legacy rows to that order.
         canonical_payload = {
@@ -307,7 +339,7 @@ def split_examples(
     # Keep implemented motor actions separate, but treat free-form intent
     # descriptions as one open class so varied wording can still reach holdout.
     # Initiative prompts retain their own speech/silence strata.
-    grouped_indices: dict[tuple[str, str, str, str], list[int]] = {}
+    grouped_indices: dict[tuple[str, str, str, str, str], list[int]] = {}
     for index, (prompt, completion) in enumerate(examples):
         try:
             payload = json.loads(completion)
@@ -332,8 +364,11 @@ def split_examples(
         review_decision = payload.get("intent_decision", "NONE")
         if not isinstance(review_decision, str) or review_decision not in INTENTION_REVIEW_DECISIONS:
             raise ValueError(f"unsupported intention review decision at example {index}: {review_decision!r}")
+        review_status = "none"
+        if review_decision != "NONE":
+            review_status = review_target_status(prompt, payload).lower()
         grouped_indices.setdefault(
-            (action_group, interaction_type, initiative_mode, review_decision), []
+            (action_group, interaction_type, initiative_mode, review_decision, review_status), []
         ).append(index)
 
     rng = random.Random(seed)
