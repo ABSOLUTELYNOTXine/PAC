@@ -232,7 +232,7 @@ public final class PACReasoningCore {
                 : "The subject reviewed this intention during an exchange with subject "
                         + contextSubject + ".";
         return switch (decision) {
-            case NONE -> false;
+            case NONE, PROPOSE -> false;
             case ADOPT -> adoptProposedIntention(reviewedIntent,
                     rationale + " It was retained as a personal goal, not executed.", occurredAt);
             case ABANDON -> abandonProposedIntention(reviewedIntent,
