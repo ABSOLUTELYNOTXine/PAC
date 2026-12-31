@@ -19,7 +19,7 @@ class PACLanguageArchitectureTests(unittest.TestCase):
     def test_committed_seed_corpus_contains_grounded_open_intentions(self) -> None:
         corpus = Path(__file__).parents[1] / "datasets" / "language" / "seed_dialogues.jsonl"
         examples = __import__("pac_rpcm.language_training", fromlist=["load_examples"]).load_examples(corpus)
-        self.assertGreaterEqual(len(examples), 570)
+        self.assertGreaterEqual(len(examples), 590)
         prompts = [prompt for prompt, _ in examples]
         self.assertEqual(len(prompts), len(set(prompts)))
         self.assertTrue(all("TASK=reply-json" in prompt and "MESSAGE=" in prompt for prompt in prompts))

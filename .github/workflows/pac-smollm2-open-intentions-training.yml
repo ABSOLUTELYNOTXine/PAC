@@ -56,6 +56,8 @@ jobs:
 
           from pac_rpcm.smollm_finetune import (
               EXECUTABLE_ACTIONS,
+              _has_recent_conversation_context,
+              _message_from_prompt,
               intention_loss_class,
               load_examples,
               split_examples,
@@ -68,24 +70,51 @@ jobs:
               intention_loss_class(json.loads(target)["action"])
               for _, target in examples
           )
-          held_out_open = [
-              json.loads(target)["action"]
-              for _, target in held_out
+          open_examples = [
+              (prompt, target) for prompt, target in examples
               if intention_loss_class(json.loads(target)["action"]) == "UNMAPPED_INTENT"
+          ]
+          recent_open = [
+              (prompt, target) for prompt, target in open_examples
+              if _has_recent_conversation_context(prompt)
+          ]
+          initiative_open = [
+              (prompt, target) for prompt, target in open_examples
+              if _message_from_prompt(prompt).startswith("Speak to ")
+          ]
+          held_out_open = [
+              (prompt, target) for prompt, target in held_out
+              if intention_loss_class(json.loads(target)["action"]) == "UNMAPPED_INTENT"
+          ]
+          held_out_recent_open = [
+              (prompt, target) for prompt, target in held_out_open
+              if _has_recent_conversation_context(prompt)
+          ]
+          held_out_initiative_open = [
+              (prompt, target) for prompt, target in held_out_open
+              if _message_from_prompt(prompt).startswith("Speak to ")
           ]
           print(f"Total examples: {len(examples)}")
           print(f"Training examples: {len(train)}")
           print(f"Held-out examples: {len(held_out)}")
           print(f"Loss classes: {dict(counts)}")
+          print(f"Open-intention examples with recent context: {len(recent_open)}")
+          print(f"Open-intention initiative examples: {len(initiative_open)}")
           print(f"Held-out open-intention examples: {len(held_out_open)}")
+          print(f"Held-out contextual open-intention examples: {len(held_out_recent_open)}")
+          print(f"Held-out initiative open-intention examples: {len(held_out_initiative_open)}")
           if len(examples) < 570:
               raise SystemExit("Expanded PAC conversation corpus is missing.")
           if not EXECUTABLE_ACTIONS.issubset({
               json.loads(target)["action"] for _, target in examples
           }):
               raise SystemExit("One or more implemented Minecraft actions are absent from the corpus.")
-          if counts.get("UNMAPPED_INTENT", 0) < 36 or not held_out_open:
+          if counts.get("UNMAPPED_INTENT", 0) < 55 or not held_out_open:
               raise SystemExit("Free-form intentions are missing from training or holdout.")
+          if len(recent_open) < 20 or len(initiative_open) < 5:
+              raise SystemExit("Contextual and initiative free-form intentions are missing.")
+          if not held_out_recent_open or not held_out_initiative_open:
+              raise SystemExit("Holdout lacks contextual or initiative free-form intentions.")
           PY
 
       - name: Fine-tune SmolLM2 on the expanded PAC dialogue corpus

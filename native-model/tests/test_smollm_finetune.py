@@ -965,9 +965,23 @@ class PACSmolFineTuneTests(unittest.TestCase):
             count for action, count in action_counts.items()
             if action not in EXECUTABLE_ACTIONS
         )
-        self.assertGreaterEqual(unmapped_examples, 36)
+        self.assertGreaterEqual(unmapped_examples, 55)
         self.assertIn("craft three oak doors", action_counts)
         self.assertIn("warn the others about the threat", action_counts)
+        open_examples = [
+            (prompt, target) for prompt, target in examples
+            if json.loads(target)["action"] not in EXECUTABLE_ACTIONS
+        ]
+        recent_open_examples = [
+            (prompt, target) for prompt, target in open_examples
+            if _has_recent_conversation_context(prompt)
+        ]
+        initiative_open_examples = [
+            (prompt, target) for prompt, target in open_examples
+            if _message_from_prompt(prompt).startswith("Speak to ")
+        ]
+        self.assertGreaterEqual(len(recent_open_examples), 20)
+        self.assertGreaterEqual(len(initiative_open_examples), 5)
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",
