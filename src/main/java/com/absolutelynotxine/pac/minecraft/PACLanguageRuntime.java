@@ -497,7 +497,7 @@ public final class PACLanguageRuntime {
     static String cognitiveFocusContext(PACMind mind) {
         if (mind == null) return "ATTENTION=idle\nQUESTIONS=No active cognitive goal or intention is currently prioritized.";
         return "ATTENTION=" + shorten(mind.motivationSnapshot().attendedConcept(), 120)
-                + "\\nQUESTIONS=" + shorten(mind.reasoningCore().languageGoals(3), 160);
+                + "\nQUESTIONS=" + shorten(mind.reasoningCore().languageGoals(3), 160);
     }
 
     static String groundingRules() {
