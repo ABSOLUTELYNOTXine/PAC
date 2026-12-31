@@ -4,6 +4,7 @@ import com.absolutelynotxine.pac.communication.SpeechMessage;
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.Relationship;
 import com.absolutelynotxine.pac.core.PACMind;
+import com.absolutelynotxine.pac.core.PACReasoningCore;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -61,9 +62,23 @@ public final class PACLanguageRuntime {
     private static final Pattern PARTIAL_ACTION_PATTERN = Pattern.compile(
             "\"action\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\]){1,256})\"",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern PARTIAL_INTENT_DECISION_PATTERN = Pattern.compile(
+            "\"intent_decision\"\\s*:\\s*\"(NONE|ADOPT|ABANDON|REVISE)\"",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern PARTIAL_REVIEWED_INTENT_PATTERN = Pattern.compile(
+            "\"reviewed_intent\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\]){1,512})\"",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern PARTIAL_REVISED_INTENT_PATTERN = Pattern.compile(
+            "\"revised_intent\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\]){1,512})\"",
+            Pattern.CASE_INSENSITIVE);
     private static final String TURN_OUTPUT_CONTRACT = """
             TASK=reply-json
-            OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+            OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+            intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
+            reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
+            revised_intent must contain a new concise intention only when intent_decision is REVISE; otherwise use an empty string.
+            ADOPT makes the selected proposal a continuing personal goal, not an instruction to execute it. ABANDON stops pursuing it while preserving its history. REVISE abandons the previous wording and stores the replacement as a new proposal.
+            Review fields describe a decision about an existing intention. The action field remains your immediate intention for this turn.
             The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not have to use a special naming format.
             Use NONE when you have no immediate action you currently intend to take. The existing Minecraft adapter recognizes FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM. These are implemented capabilities, not a limit on the intentions you may express.
             When a different grounded intention better describes what you choose, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive. Use your own concise wording rather than forcing a new intention into an unrelated existing label.
@@ -82,7 +97,12 @@ public final class PACLanguageRuntime {
             """;
     private static final String INITIATIVE_OUTPUT_CONTRACT = """
             TASK=reply-json
-            OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+            OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+            intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
+            reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
+            revised_intent must contain a new concise intention only when intent_decision is REVISE; otherwise use an empty string.
+            ADOPT makes the selected proposal a continuing personal goal, not an instruction to execute it. ABANDON stops pursuing it while preserving its history. REVISE abandons the previous wording and stores the replacement as a new proposal.
+            Review fields describe a decision about an existing intention. The action field remains your immediate intention for this turn.
             The action field may contain a short, free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
             The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
             Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Do not invent an update just to fill the reply. Silence does not erase an independently selected intention.
@@ -157,13 +177,46 @@ public final class PACLanguageRuntime {
         COLLECT_VISIBLE_ITEM
     }
 
+    public record IntentionReview(
+            PACReasoningCore.IntentionReviewDecision decision,
+            String reviewedIntent,
+            String revisedIntent
+    ) {
+        public IntentionReview {
+            decision = decision == null
+                    ? PACReasoningCore.IntentionReviewDecision.NONE : decision;
+            reviewedIntent = normalizeReviewIntent(reviewedIntent);
+            revisedIntent = normalizeReviewIntent(revisedIntent);
+            boolean valid = switch (decision) {
+                case NONE -> reviewedIntent.isBlank() && revisedIntent.isBlank();
+                case ADOPT, ABANDON -> !reviewedIntent.isBlank() && revisedIntent.isBlank();
+                case REVISE -> !reviewedIntent.isBlank() && !revisedIntent.isBlank()
+                        && !reviewedIntent.equalsIgnoreCase(revisedIntent);
+            };
+            if (!valid) {
+                decision = PACReasoningCore.IntentionReviewDecision.NONE;
+                reviewedIntent = "";
+                revisedIntent = "";
+            }
+        }
+
+        static IntentionReview none() {
+            return new IntentionReview(PACReasoningCore.IntentionReviewDecision.NONE, "", "");
+        }
+
+        public boolean hasDecision() {
+            return decision != PACReasoningCore.IntentionReviewDecision.NONE;
+        }
+    }
+
     public record LanguageTurn(
             String reply,
             ActionIntent action,
             String unmappedIntent,
             String reportPerson,
             boolean negativeSocialReport,
-            UUID visibleItemTargetId
+            UUID visibleItemTargetId,
+            IntentionReview intentionReview
     ) {
         public LanguageTurn {
             reply = sanitizeGeneratedText(reply);
@@ -181,12 +234,21 @@ public final class PACLanguageRuntime {
             }
             reportPerson = reportPerson == null ? "" : reportPerson.strip();
             if (reportPerson.length() > 64) reportPerson = reportPerson.substring(0, 64);
+            intentionReview = intentionReview == null ? IntentionReview.none() : intentionReview;
+        }
+
+        public LanguageTurn(
+                String reply, ActionIntent action, String unmappedIntent, String reportPerson,
+                boolean negativeSocialReport, UUID visibleItemTargetId) {
+            this(reply, action, unmappedIntent, reportPerson,
+                    negativeSocialReport, visibleItemTargetId, IntentionReview.none());
         }
 
         public LanguageTurn(
                 String reply, ActionIntent action, String reportPerson,
                 boolean negativeSocialReport, UUID visibleItemTargetId) {
-            this(reply, action, "", reportPerson, negativeSocialReport, visibleItemTargetId);
+            this(reply, action, "", reportPerson, negativeSocialReport, visibleItemTargetId,
+                    IntentionReview.none());
         }
 
         public LanguageTurn(
@@ -201,7 +263,7 @@ public final class PACLanguageRuntime {
         LanguageTurn withVisibleItemTarget(UUID targetId) {
             return new LanguageTurn(
                     reply, action, unmappedIntent, reportPerson,
-                    negativeSocialReport, targetId);
+                    negativeSocialReport, targetId, intentionReview);
         }
 
         /** A silent reply suppresses speech without erasing the separately parsed action. */
@@ -211,6 +273,10 @@ public final class PACLanguageRuntime {
 
         public boolean hasUnmappedIntent() {
             return !unmappedIntent.isBlank();
+        }
+
+        public boolean hasIntentionReview() {
+            return intentionReview.hasDecision();
         }
 
         public boolean hasAction() {
@@ -261,9 +327,10 @@ public final class PACLanguageRuntime {
                     ? object.get("report_sentiment").getAsString().strip() : "neutral";
             boolean negativeReport = reportSentiment.equalsIgnoreCase("negative")
                     && !reportPerson.isBlank();
+            IntentionReview intentionReview = parseIntentionReview(object);
             return new LanguageTurn(
                     sanitizeGeneratedText(reply), action, unmappedIntent,
-                    reportPerson, negativeReport, null);
+                    reportPerson, negativeReport, null, intentionReview);
         } catch (RuntimeException malformed) {
             LOGGER.warn("PAC language output did not match the structured turn contract.", malformed);
             return recoverPartialReply(cleaned);
@@ -289,20 +356,21 @@ public final class PACLanguageRuntime {
             }
         }
 
+        IntentionReview recoveredReview = recoverPartialIntentionReview(generated);
         Matcher replyMatcher = PARTIAL_REPLY_PATTERN.matcher(generated);
         if (!replyMatcher.find()) {
             return new LanguageTurn(
-                    SILENCE, recoveredAction, recoveredUnmappedIntent, "", false, null);
+                    SILENCE, recoveredAction, recoveredUnmappedIntent, "", false, null, recoveredReview);
         }
         try {
             String quoted = "\"" + replyMatcher.group(1) + "\"";
             String reply = JsonParser.parseString(quoted).getAsString();
             return new LanguageTurn(
                     sanitizeGeneratedText(reply), recoveredAction,
-                    recoveredUnmappedIntent, "", false, null);
+                    recoveredUnmappedIntent, "", false, null, recoveredReview);
         } catch (RuntimeException malformedEscape) {
             return new LanguageTurn(
-                    SILENCE, recoveredAction, recoveredUnmappedIntent, "", false, null);
+                    SILENCE, recoveredAction, recoveredUnmappedIntent, "", false, null, recoveredReview);
         }
     }
 
@@ -316,6 +384,52 @@ public final class PACLanguageRuntime {
             normalized = normalized.substring(0, 256).stripTrailing();
         }
         return normalized;
+    }
+
+    private static String normalizeReviewIntent(String value) {
+        String normalized = normalizeIntentText(value);
+        return normalized.length() > 240 ? normalized.substring(0, 240).stripTrailing() : normalized;
+    }
+
+    private static IntentionReview parseIntentionReview(JsonObject object) {
+        try {
+            String rawDecision = object.has("intent_decision") && !object.get("intent_decision").isJsonNull()
+                    ? object.get("intent_decision").getAsString().strip() : "NONE";
+            PACReasoningCore.IntentionReviewDecision decision =
+                    PACReasoningCore.IntentionReviewDecision.valueOf(rawDecision.toUpperCase(Locale.ROOT));
+            String reviewed = object.has("reviewed_intent") && !object.get("reviewed_intent").isJsonNull()
+                    ? object.get("reviewed_intent").getAsString() : "";
+            String revised = object.has("revised_intent") && !object.get("revised_intent").isJsonNull()
+                    ? object.get("revised_intent").getAsString() : "";
+            return new IntentionReview(decision, reviewed, revised);
+        } catch (RuntimeException malformedReview) {
+            return IntentionReview.none();
+        }
+    }
+
+    private static IntentionReview recoverPartialIntentionReview(String generated) {
+        Matcher decisionMatcher = PARTIAL_INTENT_DECISION_PATTERN.matcher(generated);
+        if (!decisionMatcher.find()) return IntentionReview.none();
+        PACReasoningCore.IntentionReviewDecision decision;
+        try {
+            decision = PACReasoningCore.IntentionReviewDecision.valueOf(
+                    decisionMatcher.group(1).toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException malformedDecision) {
+            return IntentionReview.none();
+        }
+        String reviewed = recoverPartialJsonString(generated, PARTIAL_REVIEWED_INTENT_PATTERN);
+        String revised = recoverPartialJsonString(generated, PARTIAL_REVISED_INTENT_PATTERN);
+        return new IntentionReview(decision, reviewed, revised);
+    }
+
+    private static String recoverPartialJsonString(String generated, Pattern pattern) {
+        Matcher matcher = pattern.matcher(generated);
+        if (!matcher.find()) return "";
+        try {
+            return JsonParser.parseString("\\\"" + matcher.group(1) + "\\\"").getAsString();
+        } catch (RuntimeException malformedString) {
+            return "";
+        }
     }
 
     private static boolean isExecutableIntent(String value) {
@@ -497,7 +611,8 @@ public final class PACLanguageRuntime {
     static String cognitiveFocusContext(PACMind mind) {
         if (mind == null) return "ATTENTION=idle\nQUESTIONS=No active cognitive goal or intention is currently prioritized.";
         return "ATTENTION=" + shorten(mind.motivationSnapshot().attendedConcept(), 120)
-                + "\nQUESTIONS=" + shorten(mind.reasoningCore().languageGoals(3), 160);
+                + "\nQUESTIONS=" + shorten(mind.reasoningCore().languageGoals(3), 160)
+                + "\nINTENTIONS=" + shorten(mind.reasoningCore().languageIntentContext(3), 220);
     }
 
     static String groundingRules() {
