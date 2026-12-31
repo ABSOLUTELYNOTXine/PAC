@@ -474,13 +474,13 @@ class PACSmolFineTuneTests(unittest.TestCase):
         rows = []
         for index in range(40):
             prompt = (
-                "[PAC_DIALOGUE_V1]\\nMODE=private-intention-review\\n"
-                f"SUBJECT=Ash{index}\\n"
-                "AFFECT=valence=0.08, arousal=0.22, social_belonging=0.60, grief_load=0.01, uncertainty=0.35\\n"
-                "MOTIVATION=curiosity=0.72, social_approach=0.54, attention_activation=0.62, focus=idle\\n"
-                "INTENTIONS=No proposed intentions are currently awaiting review.\\n"
-                f"MEMORY=The subject recalls route information {index} but has no current personal intention.\\n"
-                f"MESSAGE=You have a quiet moment for private deliberation {index}.\\nTASK=reply-json"
+                "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+                f"SUBJECT=Ash{index}\n"
+                "AFFECT=valence=0.08, arousal=0.22, social_belonging=0.60, grief_load=0.01, uncertainty=0.35\n"
+                "MOTIVATION=curiosity=0.72, social_approach=0.54, attention_activation=0.62, focus=idle\n"
+                "INTENTIONS=No proposed intentions are currently awaiting review.\n"
+                f"MEMORY=The subject recalls route information {index} but has no current personal intention.\n"
+                f"MESSAGE=You have a quiet moment for private deliberation {index}.\nTASK=reply-json"
             )
             payload = {
                 "action": "NONE",
@@ -496,7 +496,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "private-proposals.jsonl"
             path.write_text(
-                "\\n".join(json.dumps(row) for row in rows) + "\\n",
+                "\n".join(json.dumps(row) for row in rows) + "\n",
                 encoding="utf-8",
             )
             examples = load_examples(path)
