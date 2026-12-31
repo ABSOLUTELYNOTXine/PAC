@@ -150,9 +150,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_review_target_must_match_prompt_visible_status(self):
         considered_prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\\n"
-            "MESSAGE=Should I keep this intention?\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\n"
+            "MESSAGE=Should I keep this intention?\nTASK=reply-json"
         )
         considered_payload = {
             "intent_decision": "ADOPT",
@@ -200,9 +200,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
                     else "check the upper river bend after the rain stops"
                 )
                 prompt = (
-                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-                    f"INTENTIONS=- status={status}; intention={reviewed}\\n"
-                    f"MESSAGE=Should I review this goal {status} {index}?\\nTASK=reply-json"
+                    "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+                    f"INTENTIONS=- status={status}; intention={reviewed}\n"
+                    f"MESSAGE=Should I review this goal {status} {index}?\nTASK=reply-json"
                 )
                 completion = json.dumps({
                     "action": "NONE",
@@ -231,9 +231,9 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_load_examples_rejects_a_review_target_not_visible_in_prompt(self):
         prompt = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\\n"
-            "MESSAGE=Should I keep that intention?\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+            "MESSAGE=Should I keep that intention?\nTASK=reply-json"
         )
         completion = json.dumps({
             "action": "NONE",
@@ -247,7 +247,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "mismatched.jsonl"
             path.write_text(
-                json.dumps({"prompt": prompt, "completion": completion}) + "\\n",
+                json.dumps({"prompt": prompt, "completion": completion}) + "\n",
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ValueError, "not present and eligible"):
