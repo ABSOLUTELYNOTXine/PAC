@@ -197,16 +197,83 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertIn("ATTENTION=idle", built)
         self.assertIn("INTENTIONS=No proposed intentions are currently awaiting review.", built)
         self.assertIn("intent_decision must be NONE, ADOPT, ABANDON or REVISE", built)
+        self.assertEqual(_message_from_prompt(built), "What are you considering?")
+        self.assertTrue(built.index("INTENTIONS=") < built.index("MESSAGE="))
 
         explicit = source.replace(
             "MESSAGE=What are you considering?",
             "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\n"
             "MESSAGE=What are you considering?",
         )
+        explicit_prompt = training_prompt(explicit)
         self.assertIn(
             "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave",
-            training_prompt(explicit),
+            explicit_prompt,
         )
+        self.assertEqual(_message_from_prompt(explicit_prompt), "What are you considering?")
+
+    def test_load_examples_preserves_explicit_review_decision_and_target(self):
+        rows = []
+        for index in range(40):
+            payload = {
+                "action": "NONE",
+                "intent_decision": "ADOPT" if index == 0 else "NONE",
+                "reviewed_intent": "warn Flint about the cave" if index == 0 else "",
+                "revised_intent": "",
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "I will keep that in mind." if index == 0 else f"Reply {index}.",
+            }
+            rows.append({
+                "prompt": (
+                    f"[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    f"INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\\n"
+                    f"MESSAGE=Message {index}?\\nTASK=reply-json"
+                ),
+                "completion": json.dumps(payload),
+            })
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "review.jsonl"
+            path.write_text(
+                "\\n".join(json.dumps(row) for row in rows) + "\\n",
+                encoding="utf-8",
+            )
+            examples = load_examples(path)
+
+        canonical = json.loads(examples[0][1])
+        self.assertEqual(canonical["intent_decision"], "ADOPT")
+        self.assertEqual(canonical["reviewed_intent"], "warn Flint about the cave")
+        self.assertEqual(canonical["revised_intent"], "")
+
+    def test_held_out_metrics_measure_review_schema_and_decision_accuracy(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\\n"
+            "MESSAGE=Should I keep that intention?\\nTASK=reply-json"
+        )
+        payload = {
+            "action": "NONE",
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "warn Flint about the cave",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will keep that as a goal, but I have not acted on it.",
+        }
+        target = json.dumps(payload)
+        metrics = evaluate_generation(
+            FakeEvaluationModel(),
+            FakeEvaluationTokenizer([target]),
+            [(prompt, target)],
+            torch.device("cpu"),
+        )
+
+        self.assertEqual(metrics["valid_schema_rate"], 1.0)
+        self.assertEqual(metrics["valid_review_schema_rate"], 1.0)
+        self.assertEqual(metrics["review_decision_accuracy"], 1.0)
+        self.assertEqual(metrics["samples"][0]["expected_intent_decision"], "ADOPT")
+        self.assertEqual(metrics["samples"][0]["predicted_intent_decision"], "ADOPT")
 
     def test_open_intent_labels_are_valid_but_not_assumed_executable(self):
         payload = {
