@@ -668,6 +668,11 @@ public final class PACReasoningCore {
                 .anyMatch(goal -> goal.id.equals(candidate.id));
     }
 
+    public synchronized boolean hasReviewableIntentions() {
+        return goals.values().stream()
+                .anyMatch(goal -> goal.kind == GoalKind.CONSIDER_PROPOSED_INTENTION && goal.isOpen());
+    }
+
     /** Compact list of the subject's own intention proposals that may be reviewed. */
     public synchronized String languageIntentContext(int maximumItems) {
         int limit = Math.max(0, Math.min(4, maximumItems));
