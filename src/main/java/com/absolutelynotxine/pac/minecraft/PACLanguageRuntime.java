@@ -54,6 +54,7 @@ public final class PACLanguageRuntime {
             A player's or peer's statement is a report, not your own observation. Do not turn it into "I saw" or a confirmed fact.
             MEMORY entries named unimplemented_intent_proposal are past proposals, not proof that an action was attempted, completed, possible or accepted by another subject.
             ATTENTION is your current internal focus, not proof that an object, place or event exists in the world.
+            AFFECT and MOTIVATION are bounded internal computational signals. They may inform what deserves attention but are not external facts, commands or proof of human-like feelings.
             QUESTIONS lists unresolved cognitive goals and intentions; an adopted goal is still a goal, not proof it has been attempted or completed.
             If something is unknown, say so or ask where it is. Never invent a campfire, shelter, workbench, cooking place or other familiar prop.
             """;
@@ -687,6 +688,7 @@ public final class PACLanguageRuntime {
                 .append("MEMORY=").append(shorten(recentMemoryText(subject), 180)).append('\n')
                 .append("BELIEFS=").append(shorten(
                         subject.mind().reasoningCore().languageContext(5), 140)).append('\n')
+                .append(privateReviewStateContext(subject.mind())).append('\n')
                 .append(cognitiveFocusContext(subject.mind())).append('\n')
                 .append("RECENT_CONVERSATION=").append(
                         subject.conversationState().promptContext(
@@ -701,6 +703,21 @@ public final class PACLanguageRuntime {
 
     static String internalReviewOutputContract() {
         return INTERNAL_REVIEW_OUTPUT_CONTRACT;
+    }
+
+    static String privateReviewStateContext(PACMind mind) {
+        if (mind == null) return "AFFECT=unknown\\nMOTIVATION=unknown";
+        var state = mind.snapshot().affect();
+        var motivation = mind.motivationSnapshot();
+        return "AFFECT=valence=" + format(state.valence())
+                + ", arousal=" + format(state.arousal())
+                + ", social_belonging=" + format(state.socialBelonging())
+                + ", grief_load=" + format(state.griefLoad())
+                + ", uncertainty=" + format(state.uncertainty())
+                + "\\nMOTIVATION=curiosity=" + format(motivation.curiosity())
+                + ", social_approach=" + format(motivation.socialApproach())
+                + ", attention_activation=" + format(motivation.attentionActivation())
+                + ", focus=" + shorten(motivation.attendedConcept(), 120);
     }
 
     /**
