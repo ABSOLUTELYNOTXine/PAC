@@ -542,6 +542,44 @@ class PACSmolFineTuneTests(unittest.TestCase):
         train_actions = {json.loads(target)["action"] for _, target in train}
         self.assertEqual(train_actions, set(action_counts))
 
+    def test_validation_split_stratifies_each_intention_review_decision(self):
+        examples = []
+        decisions = {
+            "ADOPT": ("warn Flint about the cave", ""),
+            "ABANDON": ("approach the cave entrance", ""),
+            "REVISE": ("move closer to the river", "watch the river from higher ground"),
+        }
+        for decision, (reviewed, revised) in decisions.items():
+            for index in range(3):
+                completion = {
+                    "action": "NONE",
+                    "intent_decision": decision,
+                    "reviewed_intent": reviewed,
+                    "revised_intent": revised,
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                    "reply": f"I have considered that choice {index}.",
+                }
+                prompt = (
+                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    f"INTENTIONS=- status=CONSIDERED; intention={reviewed}\\n"
+                    f"MESSAGE=Should I review this intention {index}?\\nTASK=reply-json"
+                )
+                examples.append((prompt, json.dumps(completion)))
+
+        train, validation = split_examples(examples, 0.15, 73)
+        expected_decisions = set(decisions)
+        train_decisions = {
+            json.loads(target)["intent_decision"] for _, target in train
+        }
+        validation_decisions = {
+            json.loads(target)["intent_decision"] for _, target in validation
+        }
+
+        self.assertEqual(train_decisions, expected_decisions)
+        self.assertEqual(validation_decisions, expected_decisions)
+        self.assertEqual(len(validation), 3)
+
     def test_validation_split_keeps_proactive_initiative_examples_in_holdout(self):
         examples = []
         for index in range(40):
