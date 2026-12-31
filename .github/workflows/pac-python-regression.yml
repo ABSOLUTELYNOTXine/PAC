@@ -6,6 +6,7 @@ on:
       - prototype/cognitive-substrate
       - work/pac-open-intentions
       - work/pac-intention-review
+      - work/pac-internal-deliberation
     paths:
       - "native-model/src/**"
       - "native-model/tests/**"
