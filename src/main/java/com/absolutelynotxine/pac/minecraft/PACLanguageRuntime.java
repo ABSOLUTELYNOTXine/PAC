@@ -193,10 +193,6 @@ public final class PACLanguageRuntime {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Internal intention review must be captured on the subject's server thread."));
         }
-        if (!subject.mind().reasoningCore().hasReviewableIntentions()) {
-            return CompletableFuture.completedFuture(new LanguageTurn(
-                    SILENCE, ActionIntent.NONE, "", "", false, null));
-        }
         Prompt prompt = buildInternalReviewPrompt(subject);
         return submit(subject.getUUID(), prompt)
                 .thenApply(PACLanguageRuntime::parseLanguageTurn)
