@@ -244,7 +244,9 @@ public final class PACReasoningCore {
                 .replaceAll("\\s{2,}", " ")
                 .strip();
         if (normalized.isBlank()) throw new IllegalArgumentException("proposedIntent must not be blank");
-        if (normalized.length() > 256) normalized = normalized.substring(0, 256).stripTrailing();
+        // GoalState stores targets at 240 characters; use the same limit for
+        // lookups so long model proposals can still be adopted or abandoned.
+        if (normalized.length() > 240) normalized = normalized.substring(0, 240).stripTrailing();
         return normalized;
     }
 
@@ -509,7 +511,9 @@ public final class PACReasoningCore {
                 clamp(priority, 0.0D, 1.0D), shorten(rationale, 300), createdAt));
         while (goals.size() > MAX_GOALS) {
             String weakest = goals.values().stream()
-                    .min(Comparator.comparingDouble((GoalState goal) -> goal.priority)
+                    .min(Comparator.comparingInt((GoalState goal) ->
+                                    goal.status == GoalStatus.ADOPTED ? 2 : goal.isOpen() ? 1 : 0)
+                            .thenComparingDouble(goal -> goal.priority)
                             .thenComparingLong(goal -> goal.updatedAt))
                     .map(goal -> goal.id).orElse(null);
             if (weakest == null) break;
@@ -614,6 +618,22 @@ public final class PACReasoningCore {
             result.append(" (").append(goal.rationale()).append(")\n");
         }
         return result.toString();
+    }
+
+    /**
+     * Returns the highest-priority goals that are still open for attention.
+     * Adopted intentions remain eligible until they are completed or abandoned.
+     */
+    public synchronized List<GoalSnapshot> prioritizedGoals(int maximumItems) {
+        int limit = Math.max(0, Math.min(4, maximumItems));
+        if (limit == 0) return List.of();
+        return goals.values().stream()
+                .filter(GoalState::isOpen)
+                .map(GoalState::snapshot)
+                .sorted(Comparator.comparingDouble(GoalSnapshot::priority).reversed()
+                        .thenComparing(Comparator.comparingLong(GoalSnapshot::updatedAt).reversed()))
+                .limit(limit)
+                .toList();
     }
 
     public UUID subjectId() { return subjectId; }

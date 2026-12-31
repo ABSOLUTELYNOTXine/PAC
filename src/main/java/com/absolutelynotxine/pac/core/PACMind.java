@@ -369,12 +369,36 @@ public final class PACMind {
         workspace.advance(elapsedSeconds);
         cognitiveClockTicks = Math.max(cognitiveClockTicks, simulationTick);
         reasoningCore.advance(cognitiveClockTicks);
+        if (Math.floorMod(cognitiveClockTicks, 10L) == 0L) {
+            refreshCognitiveGoalAttention();
+        }
 
         // This is an internal relevance signal, not a command or a goal object.
         double socialPressure = 1.0D - affect.socialBelonging();
         if (socialPressure > 0.45D) {
             workspace.admit("social_connection_tension", Experience.Kind.SOCIAL_OBSERVATION,
                     clamp((socialPressure - 0.35D) * 0.55D, 0.0D, 1.0D), cognitiveClockTicks);
+        }
+    }
+
+    /**
+     * Reintroduces the strongest open cognitive goals into the limited workspace.
+     * This is an attention update only: it does not issue movement or interaction commands.
+     * Re-admission is periodic, so active goals persist through normal workspace decay.
+     */
+    private void refreshCognitiveGoalAttention() {
+        for (PACReasoningCore.GoalSnapshot goal : reasoningCore.prioritizedGoals(2)) {
+            boolean adopted = goal.status() == PACReasoningCore.GoalStatus.ADOPTED;
+            double activation = clamp(
+                    (adopted ? 0.42D : 0.24D)
+                            + goal.priority() * (adopted ? 0.52D : 0.62D),
+                    0.0D, 0.90D
+            );
+            String concept = "cognitive_goal:"
+                    + goal.kind().name().toLowerCase(java.util.Locale.ROOT)
+                    + ":" + goal.target();
+            workspace.admit(concept, Experience.Kind.REFLECTION,
+                    activation, cognitiveClockTicks);
         }
     }
 

@@ -64,4 +64,77 @@ class PACMindMotivationTest {
 
         assertTrue(mind.motivationSnapshot().socialApproach() < before);
     }
+
+    @Test
+    void openIntentionsAreReintroducedIntoAttentionAfterWorkspaceDecay() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.experience(new Experience(
+                1L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:move closer to the river",
+                UUID.randomUUID(),
+                Map.of(
+                        "personal_relevance", 0.75D,
+                        "novelty", 0.85D,
+                        "proposal_only", 1.0D,
+                        "executed", 0.0D
+                )
+        ));
+
+        mind.advance(0.05D, 10L);
+        String expectedFocus =
+                "cognitive_goal:consider_proposed_intention:move closer to the river";
+        assertTrue(mind.snapshot().attendedContents().stream()
+                .anyMatch(entry -> entry.concept().equals(expectedFocus)));
+        assertEquals(expectedFocus, mind.motivationSnapshot().attendedConcept());
+
+        // The workspace is allowed to decay, but an unresolved personal goal
+        // is periodically admitted again while the subject's internal clock runs.
+        mind.advance(120.0D, 2410L);
+        assertTrue(mind.snapshot().attendedContents().stream()
+                .anyMatch(entry -> entry.concept().equals(expectedFocus)));
+
+        assertTrue(mind.reasoningCore().abandonProposedIntention(
+                "move closer to the river", "The subject chose another priority.", 2420L));
+        mind.advance(120.0D, 4810L);
+        assertFalse(mind.snapshot().attendedContents().stream()
+                .anyMatch(entry -> entry.concept().equals(expectedFocus)));
+    }
+
+    @Test
+    void adoptedIntentionsReceiveMoreAttentionThanUnadoptedProposals() {
+        PACMind considered = new PACMind(UUID.randomUUID());
+        PACMind adopted = new PACMind(UUID.randomUUID());
+        UUID context = UUID.randomUUID();
+
+        considered.experience(new Experience(
+                1L, Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:warn Flint about the cave",
+                context,
+                Map.of("personal_relevance", 0.75D, "proposal_only", 1.0D, "executed", 0.0D)
+        ));
+        adopted.experience(new Experience(
+                1L, Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:warn Flint about the cave",
+                context,
+                Map.of("personal_relevance", 0.75D, "proposal_only", 1.0D, "executed", 0.0D)
+        ));
+        assertTrue(adopted.reasoningCore().adoptProposedIntention(
+                "warn Flint about the cave", "The subject decided to retain this goal.", 2L));
+
+        considered.advance(0.05D, 10L);
+        adopted.advance(0.05D, 10L);
+
+        String key = "cognitive_goal:consider_proposed_intention:warn Flint about the cave";
+        double consideredActivation = considered.snapshot().attendedContents().stream()
+                .filter(entry -> entry.concept().equals(key))
+                .mapToDouble(WorkspaceEntry::activation)
+                .findFirst().orElseThrow();
+        double adoptedActivation = adopted.snapshot().attendedContents().stream()
+                .filter(entry -> entry.concept().equals(key))
+                .mapToDouble(WorkspaceEntry::activation)
+                .findFirst().orElseThrow();
+
+        assertTrue(adoptedActivation > consideredActivation);
+    }
 }

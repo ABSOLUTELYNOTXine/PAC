@@ -315,4 +315,45 @@ final class PACReasoningCoreTest {
         assertEquals(1, savedGoals.size());
         assertEquals("ABANDONED", savedGoals.getCompound(0).getString("status"));
     }
+
+    @Test
+    void longIntentProposalCanStillBeAdoptedAfterTargetPersistenceLimit() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        String longIntent = "consider " + "a".repeat(245);
+
+        PACReasoningCore.GoalSnapshot proposal = core.considerProposedIntention(
+                longIntent, UUID.randomUUID(), 0.7D, 10L
+        );
+
+        assertEquals(240, proposal.target().length());
+        assertTrue(core.adoptProposedIntention(
+                longIntent, "The subject chose to keep the proposal.", 20L
+        ));
+        assertEquals(PACReasoningCore.GoalStatus.ADOPTED,
+                core.snapshot().activeGoals().get(0).status());
+    }
+
+    @Test
+    void adoptedIntentionsOutliveCompletedAndAbandonedGoalHistoryAtCapacity() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.considerProposedIntention("old abandoned proposal", null, 0.1D, 1L);
+        assertTrue(core.abandonProposedIntention(
+                "old abandoned proposal", "The subject rejected it.", 2L));
+
+        core.considerProposedIntention("long-term adopted intention", null, 0.1D, 3L);
+        assertTrue(core.adoptProposedIntention(
+                "long-term adopted intention", "The subject chose to keep this goal.", 4L));
+
+        for (int index = 0; index < PACReasoningCore.MAX_GOALS + 4; index++) {
+            core.considerProposedIntention(
+                    "new consideration " + index, null, 0.9D, 10L + index);
+        }
+
+        assertTrue(core.snapshot().activeGoals().stream()
+                .anyMatch(goal -> goal.target().equals("long-term adopted intention")
+                        && goal.status() == PACReasoningCore.GoalStatus.ADOPTED));
+        assertFalse(core.snapshot().activeGoals().stream()
+                .anyMatch(goal -> goal.target().equals("old abandoned proposal")));
+        assertTrue(core.snapshot().activeGoalCount() <= PACReasoningCore.MAX_GOALS);
+    }
 }
