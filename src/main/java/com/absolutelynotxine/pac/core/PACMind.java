@@ -26,6 +26,7 @@ public final class PACMind {
     private AffectState affect;
     private boolean alive = true;
     private long cognitiveClockTicks;
+    private long lastInternalIntentionReviewTick = Long.MIN_VALUE;
 
     public PACMind(UUID subjectId) {
         this(subjectId, new PACMemory(), new SocialModel(), new GlobalWorkspace(),
@@ -406,6 +407,30 @@ public final class PACMind {
         return cognitiveClockTicks;
     }
 
+    /**
+     * Claims a private review slot only when the subject has an open personal
+     * intention. The timestamp is persisted so reloads cannot restart the cadence.
+     */
+    public synchronized boolean tryBeginInternalIntentionReview(
+            long simulationTick, long minimumIntervalTicks
+    ) {
+        if (!alive || minimumIntervalTicks < 1L
+                || !reasoningCore.hasReviewableIntentions()) {
+            return false;
+        }
+        if (lastInternalIntentionReviewTick != Long.MIN_VALUE
+                && simulationTick >= lastInternalIntentionReviewTick
+                && simulationTick - lastInternalIntentionReviewTick < minimumIntervalTicks) {
+            return false;
+        }
+        lastInternalIntentionReviewTick = simulationTick;
+        return true;
+    }
+
+    public synchronized long lastInternalIntentionReviewTick() {
+        return lastInternalIntentionReviewTick;
+    }
+
     /** Adds an individually grounded world relation to the subject's beliefs. */
     public synchronized PACReasoningCore.BeliefSnapshot recordWorldRelation(
             String subject, String predicate, String object, boolean positive,
@@ -462,6 +487,7 @@ public final class PACMind {
         root.putBoolean("alive", alive);
         root.putInt("mindSchemaVersion", 3);
         root.putLong("cognitiveClockTicks", cognitiveClockTicks);
+        root.putLong("lastInternalIntentionReviewTick", lastInternalIntentionReviewTick);
         // Derived legacy field allows older builds to read a compatible clock.
         root.putLong("cognitiveClockMillis", cognitiveClockTicks * 50L);
 
@@ -587,6 +613,8 @@ public final class PACMind {
         restored.reasoningCore = PACReasoningCore.load(
                 root.getCompound("reasoning_core"), id, currentDimension);
         restored.alive = !root.contains("alive") || root.getBoolean("alive");
+        restored.lastInternalIntentionReviewTick = root.contains("lastInternalIntentionReviewTick")
+                ? root.getLong("lastInternalIntentionReviewTick") : Long.MIN_VALUE;
         long migratedClockTicks;
         if (root.contains("cognitiveClockTicks")) {
             migratedClockTicks = root.getLong("cognitiveClockTicks");
