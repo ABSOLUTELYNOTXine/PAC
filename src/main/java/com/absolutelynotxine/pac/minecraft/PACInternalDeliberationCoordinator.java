@@ -58,17 +58,15 @@ public final class PACInternalDeliberationCoordinator {
                 && canReviewWhenQuiet(
                         subject.isAlive(),
                         subject.hasPendingConversationContact(),
-                        PACLanguageRuntime.isSubjectBusy(subject.getUUID()),
-                        subject.mind().reasoningCore().hasReviewableIntentions());
+                        PACLanguageRuntime.isSubjectBusy(subject.getUUID()));
     }
 
     static boolean canReviewWhenQuiet(
             boolean alive,
             boolean pendingConversation,
-            boolean languageBusy,
-            boolean hasReviewableIntention
+            boolean languageBusy
     ) {
-        return alive && !pendingConversation && !languageBusy && hasReviewableIntention;
+        return alive && !pendingConversation && !languageBusy;
     }
 
     static boolean isReviewSlot(UUID subjectId, long simulationTick, long intervalTicks) {
