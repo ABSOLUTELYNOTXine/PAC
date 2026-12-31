@@ -523,9 +523,23 @@ public final class PACLanguageRuntime {
         if (!prompt.user().isBlank()) completeContext += "\n" + prompt.user();
         int maxOutputTokens = prompt.maxOutputTokens() > 0
                 ? prompt.maxOutputTokens() : current.maxOutputTokens();
+        String persona = prompt.system().contains("MODE=private-intention-review")
+                ? buildInternalReviewPersonaInstruction()
+                : buildSpokenPersonaInstruction();
         String generated = PACSmolLanguageModel.getInstance().generate(
-                buildSpokenPersonaInstruction(), completeContext, maxOutputTokens);
+                persona, completeContext, maxOutputTokens);
         return sanitizeGeneratedText(generated);
+    }
+
+    private static String buildInternalReviewPersonaInstruction() {
+        return """
+                You are an individual PAC tribe subject performing a private internal review.
+                There is no addressee and no social exchange is taking place.
+                Do not speak to a player or another subject. Do not narrate thoughts as dialogue.
+                Do not propose or execute an immediate motor action.
+                Review only the exact personal intentions supplied in the current context.
+                Return the structured JSON contract supplied in the context. The reply must remain [SILENCE].
+                """;
     }
 
     private static String buildSpokenPersonaInstruction() {
