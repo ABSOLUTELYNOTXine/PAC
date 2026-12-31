@@ -496,7 +496,12 @@ public final class PACReasoningCore {
         GoalState existing = goals.get(id);
         if (existing != null && existing.isOpen()) {
             existing.priority = Math.max(existing.priority, clamp(priority, 0.0D, 1.0D));
-            existing.rationale = shorten(rationale, 300);
+            if (existing.status == GoalStatus.ADOPTED) {
+                existing.rationale = shorten(existing.rationale
+                        + " A matching proposal was encountered again; the subject still retains this goal.", 300);
+            } else {
+                existing.rationale = shorten(rationale, 300);
+            }
             existing.updatedAt = Math.max(existing.updatedAt, createdAt);
             return;
         }
