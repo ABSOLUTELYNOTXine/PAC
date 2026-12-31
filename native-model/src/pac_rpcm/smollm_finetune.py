@@ -496,7 +496,7 @@ def intention_token_priority_weight(intention: str, token_count: int) -> float:
     if token_count < 1:
         raise ValueError("intention token count must be positive")
     normalized = normalize_intent_text(intention)
-    if normalized in EXECUTABLE_ACTIONS:
+    if normalized in EXECUTABLE_ACTIONS - {"NONE"}:
         return ACTION_TOKEN_LOSS_WEIGHT
     return 1.0 + (ACTION_TOKEN_LOSS_WEIGHT - 1.0) / token_count
 
