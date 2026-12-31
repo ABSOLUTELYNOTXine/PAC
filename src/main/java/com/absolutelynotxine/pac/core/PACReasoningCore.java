@@ -32,6 +32,7 @@ public final class PACReasoningCore {
     private static final int REASONING_INTERVAL_TICKS = 10;
     private static final int MAX_INFERENCES_PER_PASS = 96;
     private static final double SURPRISE_THRESHOLD = 0.25D;
+    private static final String UNIMPLEMENTED_INTENT_PREFIX = "unimplemented_intent_proposal:";
     private static final List<String> TRANSITIVE_PREDICATES =
             List.of("is_a", "part_of", "located_in");
 
@@ -94,6 +95,16 @@ public final class PACReasoningCore {
                 + experience.kind().name().toLowerCase(Locale.ROOT) + " episode: "
                 + shorten(experience.concept(), 128), experience.occurredAt());
 
+        if (isUnexecutedIntentProposal(experience)) {
+            String proposedIntent = experience.concept()
+                    .substring(UNIMPLEMENTED_INTENT_PREFIX.length()).strip();
+            if (!proposedIntent.isBlank()) {
+                considerProposedIntention(proposedIntent, experience.relatedSubject(),
+                        experience.evidence("personal_relevance", 0.5D), experience.occurredAt());
+            }
+            return;
+        }
+
         double novelty = clamp(experience.evidence("novelty", 0.0D), 0.0D, 1.0D);
         if (novelty >= 0.60D) {
             String noveltyTarget = experience.concept();
@@ -117,6 +128,124 @@ public final class PACReasoningCore {
         } else if (experience.kind() == Experience.Kind.ACTION_OUTCOME) {
             observeActionOutcome(experience, eventId);
         }
+    }
+
+    private static boolean isUnexecutedIntentProposal(Experience experience) {
+        return experience.kind() == Experience.Kind.REFLECTION
+                && experience.concept().startsWith(UNIMPLEMENTED_INTENT_PREFIX)
+                && experience.evidence("proposal_only", 0.0D) >= 0.5D
+                && experience.evidence("executed", 1.0D) <= 0.0D;
+    }
+
+    /**
+     * Promotes a preserved language proposal into an individually owned,
+     * revisitable cognitive goal. This records consideration only: it does not
+     * schedule a motor action, mark an attempt, or assert that the proposal is feasible.
+     */
+    public synchronized GoalSnapshot considerProposedIntention(
+            String proposedIntent, UUID contextSubject, double personalRelevance, long occurredAt
+    ) {
+        String intention = normalizeProposedIntention(proposedIntent);
+        String context = contextSubject == null
+                ? "a conversation"
+                : "a conversation with subject " + contextSubject;
+        String rationale = "The subject proposed this intention during " + context
+                + ". It remains under consideration and has not been adopted, attempted, or executed.";
+        double priority = clamp(0.30D + clamp(personalRelevance, 0.0D, 1.0D) * 0.40D,
+                0.0D, 1.0D);
+        String id = goalId(GoalKind.CONSIDER_PROPOSED_INTENTION, intention);
+        GoalState previous = goals.get(id);
+        upsertGoal(GoalKind.CONSIDER_PROPOSED_INTENTION, intention, priority, rationale, occurredAt);
+        GoalState goal = goals.get(id);
+        if (goal != null && (previous == null || previous.status != GoalStatus.ADOPTED)) {
+            addTrace("intention_proposal",
+                    "Preserved a subject-generated intention for consideration: "
+                            + intention + ". No motor action was executed.", occurredAt);
+        }
+        return goal == null ? null : goal.snapshot();
+    }
+
+    /**
+     * Adopts a proposal as an ongoing personal goal without implying execution.
+     * The existing motor adapter remains the only authority for implemented actions.
+     */
+    public synchronized boolean adoptProposedIntention(
+            String proposedIntent, String rationale, long occurredAt
+    ) {
+        GoalState goal = proposedIntentionGoal(proposedIntent);
+        if (goal == null || !goal.isOpen()) return false;
+        goal.status = GoalStatus.ADOPTED;
+        String reason = rationale == null || rationale.isBlank()
+                ? "The subject chose to retain this intention as a personal goal."
+                : shorten(rationale, 220);
+        goal.rationale = shorten(reason
+                + " Adoption does not mean the intention has been attempted or executed.", 300);
+        goal.outcome = "Adopted as a personal goal; no action execution is implied.";
+        goal.updatedAt = occurredAt;
+        addTrace("intention_adopted",
+                "The subject adopted a proposed intention as a continuing personal goal: "
+                        + goal.target + ". No motor action was executed by this decision.", occurredAt);
+        revision++;
+        return true;
+    }
+
+    /** Abandons a considered or adopted intention while retaining its history. */
+    public synchronized boolean abandonProposedIntention(
+            String proposedIntent, String rationale, long occurredAt
+    ) {
+        GoalState goal = proposedIntentionGoal(proposedIntent);
+        if (goal == null || !goal.isOpen()) return false;
+        goal.status = GoalStatus.ABANDONED;
+        goal.outcome = shorten(rationale == null || rationale.isBlank()
+                ? "The subject chose not to pursue this intention."
+                : rationale, 256);
+        goal.updatedAt = occurredAt;
+        addReflection(new Reflection(stableId("intention-review", goal.id + "|abandoned|" + occurredAt),
+                "intention_abandoned", goal.target, goal.priority, 0.0D, 0.0D,
+                "The subject abandoned a previously considered intention. " + goal.outcome, occurredAt));
+        addTrace("intention_abandoned",
+                "The subject abandoned the proposed intention: " + goal.target
+                        + ". It was not executed.", occurredAt);
+        revision++;
+        return true;
+    }
+
+    /**
+     * Replaces an earlier proposal with a revised one. The prior wording is
+     * retained as abandoned history; the revised wording becomes a new proposal.
+     */
+    public synchronized GoalSnapshot reviseProposedIntention(
+            String previousIntent, String revisedIntent, UUID contextSubject,
+            String rationale, long occurredAt
+    ) {
+        String revised = normalizeProposedIntention(revisedIntent);
+        String previous = normalizeProposedIntention(previousIntent);
+        if (previous.equalsIgnoreCase(revised)) {
+            GoalState existing = proposedIntentionGoal(previous);
+            return existing == null ? null : existing.snapshot();
+        }
+        abandonProposedIntention(previous,
+                rationale == null || rationale.isBlank()
+                        ? "The subject replaced this wording with a revised intention."
+                        : rationale,
+                occurredAt);
+        return considerProposedIntention(revised, contextSubject, 0.6D, occurredAt);
+    }
+
+    private GoalState proposedIntentionGoal(String proposedIntent) {
+        String intention = normalizeProposedIntention(proposedIntent);
+        return goals.get(goalId(GoalKind.CONSIDER_PROPOSED_INTENTION, intention));
+    }
+
+    private static String normalizeProposedIntention(String value) {
+        if (value == null) throw new IllegalArgumentException("proposedIntent must not be null");
+        String normalized = value.replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("[\\p{Cc}&&[^ ]]", " ")
+                .replaceAll("\\s{2,}", " ")
+                .strip();
+        if (normalized.isBlank()) throw new IllegalArgumentException("proposedIntent must not be blank");
+        if (normalized.length() > 256) normalized = normalized.substring(0, 256).stripTrailing();
+        return normalized;
     }
 
     private void observeActionOutcome(Experience experience, String eventId) {
@@ -346,7 +475,7 @@ public final class PACReasoningCore {
 
     public synchronized boolean completeGoal(String goalId, String outcome, long occurredAt) {
         GoalState goal = goals.get(goalId);
-        if (goal == null || goal.status != GoalStatus.ACTIVE) return false;
+        if (goal == null || !goal.isOpen()) return false;
         goal.status = GoalStatus.COMPLETED;
         goal.outcome = shorten(outcome == null ? "" : outcome, 256);
         goal.updatedAt = occurredAt;
@@ -365,7 +494,7 @@ public final class PACReasoningCore {
         if (normalizedTarget.isBlank()) return;
         String id = goalId(kind, normalizedTarget);
         GoalState existing = goals.get(id);
-        if (existing != null && existing.status == GoalStatus.ACTIVE) {
+        if (existing != null && existing.isOpen()) {
             existing.priority = Math.max(existing.priority, clamp(priority, 0.0D, 1.0D));
             existing.rationale = shorten(rationale, 300);
             existing.updatedAt = Math.max(existing.updatedAt, createdAt);
@@ -424,7 +553,7 @@ public final class PACReasoningCore {
                 .sorted(Comparator.comparingDouble(HypothesisSnapshot::posteriorConfidence).reversed())
                 .toList();
         List<GoalSnapshot> activeGoals = goals.values().stream()
-                .filter(goal -> goal.status == GoalStatus.ACTIVE)
+                .filter(GoalState::isOpen)
                 .map(GoalState::snapshot)
                 .sorted(Comparator.comparingDouble(GoalSnapshot::priority).reversed())
                 .toList();
@@ -467,16 +596,17 @@ public final class PACReasoningCore {
         int limit = Math.max(0, Math.min(5, maximumItems));
         if (limit == 0) return "No active epistemic goals.";
         List<GoalSnapshot> selected = goals.values().stream()
-                .filter(goal -> goal.status == GoalStatus.ACTIVE)
+                .filter(GoalState::isOpen)
                 .map(GoalState::snapshot)
                 .sorted(Comparator.comparingDouble(GoalSnapshot::priority).reversed())
                 .limit(limit).toList();
-        if (selected.isEmpty()) return "No unresolved cognitive question is currently prioritized.";
+        if (selected.isEmpty()) return "No active cognitive goal or intention is currently prioritized.";
         StringBuilder result = new StringBuilder();
         for (GoalSnapshot goal : selected) {
             result.append("- ").append(goal.kind().name().toLowerCase(Locale.ROOT))
-                    .append(": ").append(goal.target()).append(" (")
-                    .append(goal.rationale()).append(")\n");
+                    .append(": ").append(goal.target());
+            if (goal.status() == GoalStatus.ADOPTED) result.append(" [adopted as a personal goal]");
+            result.append(" (").append(goal.rationale()).append(")\n");
         }
         return result.toString();
     }
@@ -825,9 +955,10 @@ public final class PACReasoningCore {
 
     public enum GoalKind {
         UNDERSTAND_NOVEL_EXPERIENCE, RESOLVE_CONTRADICTION, EXPLAIN_SURPRISE,
-        TEST_HYPOTHESIS, REDUCE_UNCERTAINTY, IMPROVE_CAPABILITY
+        TEST_HYPOTHESIS, REDUCE_UNCERTAINTY, IMPROVE_CAPABILITY,
+        CONSIDER_PROPOSED_INTENTION
     }
-    public enum GoalStatus { ACTIVE, COMPLETED, ABANDONED }
+    public enum GoalStatus { ACTIVE, ADOPTED, COMPLETED, ABANDONED }
     public enum HypothesisStatus { PROPOSED, SUPPORTED, REFUTED, INCONCLUSIVE }
 
     public record BeliefSnapshot(String subject, String predicate, String object,
@@ -1007,6 +1138,9 @@ public final class PACReasoningCore {
                 String rationale, long createdAt) {
             this.id = id; this.kind = kind; this.target = target; this.priority = priority;
             this.rationale = rationale; this.createdAt = createdAt; this.updatedAt = createdAt;
+        }
+        private boolean isOpen() {
+            return status == GoalStatus.ACTIVE || status == GoalStatus.ADOPTED;
         }
         private GoalSnapshot snapshot() {
             return new GoalSnapshot(id, kind, target, priority, rationale, status,
