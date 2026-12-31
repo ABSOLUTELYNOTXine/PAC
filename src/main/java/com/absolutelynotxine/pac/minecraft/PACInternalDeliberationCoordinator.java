@@ -7,10 +7,11 @@ import org.apache.logging.log4j.Logger;
 import java.util.UUID;
 
 /**
- * Schedules private intention reviews during quiet periods.
+ * Schedules private intention reviews during gaps between social exchanges.
  *
- * A review never creates speech or issues motor commands. It only applies a
- * structured decision to one of the subject's already-persisted visible goals.
+ * A subject may review a goal while other tribe members are nearby, provided
+ * no conversation is pending and its language faculty is not already occupied.
+ * A review never creates speech or issues motor commands.
  */
 public final class PACInternalDeliberationCoordinator {
     private static final Logger LOGGER = LogManager.getLogger();
@@ -55,7 +56,6 @@ public final class PACInternalDeliberationCoordinator {
                 && !subject.isRemoved()
                 && canReviewWhenQuiet(
                         subject.isAlive(),
-                        subject.visiblePlayerId() != null || subject.visibleSubjectId() != null,
                         subject.hasPendingConversationContact(),
                         PACLanguageRuntime.isSubjectBusy(subject.getUUID()),
                         subject.mind().reasoningCore().hasReviewableIntentions());
@@ -63,13 +63,11 @@ public final class PACInternalDeliberationCoordinator {
 
     static boolean canReviewWhenQuiet(
             boolean alive,
-            boolean visibleContact,
             boolean pendingConversation,
             boolean languageBusy,
             boolean hasReviewableIntention
     ) {
-        return alive && !visibleContact && !pendingConversation
-                && !languageBusy && hasReviewableIntention;
+        return alive && !pendingConversation && !languageBusy && hasReviewableIntention;
     }
 
     static boolean isReviewSlot(UUID subjectId, long simulationTick, long intervalTicks) {
