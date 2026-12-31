@@ -12,7 +12,7 @@ from pac_rpcm.smollm_finetune import (
     EXECUTABLE_ACTIONS, encode_dialogue, is_valid_intent_text,
     is_valid_payload_schema, is_valid_review_payload_schema, load_examples,
     normalize_intent_text, training_prompt,
-    intention_token_priority_weight,
+    intention_token_priority_weight, review_token_priority_weight,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
@@ -601,7 +601,10 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 FakeOffsetTokenizer(), completion, input_ids, labels
             )
             examples.append(("prompt", completion))
-            encoded.append((input_ids, labels, [False] * len(labels), 1.0, 8.0, mask))
+            encoded.append((
+                input_ids, labels, [False] * len(labels), 1.0, 1.0,
+                mask, review_token_priority_weight(sum(mask))
+            ))
             if decision == "NONE":
                 self.assertFalse(any(mask))
             else:
@@ -973,6 +976,72 @@ class PACSmolFineTuneTests(unittest.TestCase):
                 priority_token_weight=[8.0],
             )
 
+    def test_review_fields_receive_a_separate_fixed_loss_budget(self):
+        self.assertEqual(review_token_priority_weight(0), 1.0)
+        for token_count in (1, 2, 5, 19, 48):
+            weight = review_token_priority_weight(token_count)
+            self.assertAlmostEqual(
+                token_count * (weight - 1.0),
+                ACTION_TOKEN_LOSS_WEIGHT - 1.0,
+            )
+            self.assertGreaterEqual(weight, 1.0)
+            self.assertLessEqual(weight, ACTION_TOKEN_LOSS_WEIGHT)
+        with self.assertRaisesRegex(ValueError, "must not be negative"):
+            review_token_priority_weight(-1)
+
+    def test_motor_action_and_intention_review_masks_use_independent_weights(self):
+        torch.manual_seed(31)
+        logits = torch.randn(1, 6, 9, dtype=torch.float32)
+        labels = torch.tensor([[1, 2, 3, 4, 5, 6]], dtype=torch.long)
+        action_mask = torch.tensor(
+            [[False, True, False, False, False, False]], dtype=torch.bool
+        )
+        review_mask = torch.tensor(
+            [[False, False, True, True, True, False]], dtype=torch.bool
+        )
+        action_weight = [8.0]
+        review_weight = [review_token_priority_weight(3)]
+
+        weighted_loss, per_example = weighted_causal_lm_batch_loss(
+            logits,
+            labels,
+            [1.0],
+            1,
+            priority_token_mask=action_mask,
+            priority_token_weight=action_weight,
+            review_token_mask=review_mask,
+            review_token_weight=review_weight,
+        )
+
+        token_losses = torch.nn.functional.cross_entropy(
+            logits[:, :-1, :].transpose(1, 2),
+            labels[:, 1:],
+            reduction="none",
+        )
+        token_weights = torch.tensor(
+            [[1.0, 8.0, review_weight[0], review_weight[0], 1.0]],
+            dtype=token_losses.dtype,
+        )
+        expected = (token_losses * token_weights).sum(dim=1) / token_weights.sum(dim=1)
+        torch.testing.assert_close(per_example, expected)
+        torch.testing.assert_close(weighted_loss, expected.squeeze(0))
+
+    def test_motor_and_review_priority_masks_reject_overlap(self):
+        logits = torch.zeros(1, 4, 5)
+        labels = torch.tensor([[1, 2, 3, 4]], dtype=torch.long)
+        shared = torch.tensor([[False, True, False, False]], dtype=torch.bool)
+        with self.assertRaisesRegex(ValueError, "must not overlap"):
+            weighted_causal_lm_batch_loss(
+                logits,
+                labels,
+                [1.0],
+                1,
+                priority_token_mask=shared,
+                priority_token_weight=8.0,
+                review_token_mask=shared,
+                review_token_weight=2.0,
+            )
+
     def test_weighted_batched_causal_loss_matches_per_example_reference(self):
         torch.manual_seed(19)
         logits = torch.randn(2, 4, 7, dtype=torch.float32, requires_grad=True)
@@ -1096,7 +1165,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertEqual(intention_token_priority_weight("STOP", 1), 8.0)
         self.assertEqual(intention_token_priority_weight("FOLLOW_SPEAKER", 4), 8.0)
 
-    def test_none_and_review_fields_share_the_fixed_open_intention_loss_budget(self):
+    def test_none_action_uses_its_own_fixed_open_intention_loss_budget(self):
         self.assertAlmostEqual(intention_token_priority_weight("NONE", 4), 1.0 + 7.0 / 4.0)
         for token_count in (4, 17, 63):
             weight = intention_token_priority_weight("NONE", token_count)
