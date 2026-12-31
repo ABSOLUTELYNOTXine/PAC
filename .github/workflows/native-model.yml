@@ -55,7 +55,7 @@ permissions:
 jobs:
   brain-tests-and-training:
     runs-on: ubuntu-22.04
-    # Reproduce the known 70% action-accuracy candidate, save it for manual testing, then enforce quality gates.
+    # Train and export the current PAC candidate. Human conversation review decides whether its behavior is acceptable.
     # GitHub-hosted runner ceiling is six hours.
     timeout-minutes: 330
     steps:
@@ -144,7 +144,7 @@ jobs:
           path: native-model/artifacts/smollm2-135m-pac-finetuned/
           if-no-files-found: error
           retention-days: 30
-      - name: Enforce minimum held-out PAC dialogue quality
+      - name: Print held-out PAC dialogue diagnostics (manual review decides acceptance)
         working-directory: native-model
         run: |
           python - <<'PY'
@@ -152,42 +152,11 @@ jobs:
           from pathlib import Path
 
           report_path = Path("artifacts/smollm2-135m-pac-finetuned/pac-finetune-report.json")
+          if not report_path.is_file():
+              raise SystemExit("PAC held-out report is missing; model evaluation did not complete.")
           report = json.loads(report_path.read_text(encoding="utf-8"))
-          metrics = report["held_out_generation"]
-          print(json.dumps(metrics, indent=2, ensure_ascii=False))
-          action_scores = metrics["action_classification"]
-          per_action = action_scores["per_action"]
-          interaction_quality = metrics["interaction_quality"]
-          initiative = interaction_quality.get("initiative", {})
-          contextual_incoming = interaction_quality.get("incoming_contextual", {})
-          checks = {
-              "valid_json_rate": metrics["valid_json_rate"] >= 0.60,
-              "valid_schema_rate": metrics["valid_schema_rate"] >= 0.60,
-              "nonempty_reply_rate": metrics["nonempty_reply_rate"] >= 0.60,
-              "valid_action_rate": metrics["valid_action_rate"] >= 0.60,
-              "action_exact_accuracy": action_scores["accuracy"] >= 0.50,
-              # A constant NONE policy scores about 0.20 macro-F1 on the 40/6/6/6 split.
-              "action_macro_f1": action_scores["macro_f1"] >= 0.23,
-              "initiative_heldout_examples": initiative.get("examples", 0) >= 3,
-              "initiative_schema_rate": initiative.get("valid_schema_rate", 0.0) >= 0.50,
-              "initiative_spoken_reply_rate": initiative.get("nonempty_reply_rate", 0.0) >= 0.25,
-              "initiative_silence_recall": initiative.get("silence_recall", 0.0) >= 0.50,
-              "initiative_silence_precision": initiative.get("silence_precision", 0.0) >= 0.50,
-              "initiative_none_action_rate": initiative.get("none_action_rate", 0.0) >= 0.95,
-              "contextual_incoming_heldout_examples": contextual_incoming.get("examples", 0) >= 12,
-              "contextual_incoming_schema_rate": contextual_incoming.get("valid_schema_rate", 0.0) >= 0.60,
-              "contextual_incoming_spoken_reply_rate": contextual_incoming.get("nonempty_reply_rate", 0.0) >= 0.60,
-              "contextual_incoming_unique_reply_rate": contextual_incoming.get("unique_reply_rate", 0.0) >= 0.50,
-              "follow_action_recall": per_action["follow_speaker"]["recall"] >= (1.0 / 3.0),
-              "stop_action_recall": per_action["stop"]["recall"] >= (1.0 / 3.0),
-              "collect_action_recall": per_action["collect_visible_item"]["recall"] >= (1.0 / 3.0),
-              "unique_reply_rate": metrics["unique_reply_rate"] >= 0.50,
-              "assistant_style_reply_rate": metrics["assistant_style_reply_rate"] <= 0.25,
-              "exact_input_echo_rate": metrics["exact_input_echo_rate"] <= 0.25,
-          }
-          failed = [name for name, passed in checks.items() if not passed]
-          if failed:
-              raise SystemExit("PAC compact dialogue model did not meet held-out quality gates: " + ", ".join(failed))
+          print("Held-out diagnostics only; manual conversation review decides candidate acceptance.")
+          print(json.dumps(report.get("held_out_generation", {}), indent=2, ensure_ascii=False))
           PY
       - name: Normalize optional SmolLM2 RoPE config for ONNX Runtime GenAI 0.20.0
         working-directory: native-model

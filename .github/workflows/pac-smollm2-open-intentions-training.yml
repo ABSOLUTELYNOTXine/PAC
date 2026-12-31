@@ -1,6 +1,15 @@
 name: PAC SmolLM2 Open Intentions Candidate Training
 
 on:
+  push:
+    branches:
+      - work/pac-open-intentions
+    paths:
+      - "native-model/datasets/language/**"
+      - "native-model/src/pac_rpcm/smollm_finetune.py"
+      - "native-model/tests/**"
+      - "src/main/java/com/absolutelynotxine/pac/minecraft/PACLanguageRuntime.java"
+      - ".github/workflows/pac-smollm2-open-intentions-training.yml"
   workflow_dispatch:
     inputs:
       epochs:
@@ -168,6 +177,9 @@ jobs:
               "valid_intent_rate": metrics.get("valid_intent_rate"),
               "known_action_rate": metrics.get("known_action_rate"),
               "unmapped_intent_rate": metrics.get("unmapped_intent_rate"),
+              "priority_token_weight_range": report.get("priority_token_weight_range"),
+              "open_intent_priority_weight_range": report.get("open_intent_priority_weight_range"),
+              "open_intent_extra_loss_budget": report.get("open_intent_extra_loss_budget"),
               "exact_intent_accuracy": classification.get("accuracy"),
               "intent_macro_f1": classification.get("macro_f1"),
               "interaction_quality": metrics.get("interaction_quality"),

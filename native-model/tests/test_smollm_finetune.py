@@ -11,6 +11,7 @@ from pac_rpcm.smollm_finetune import (
     ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
     EXECUTABLE_ACTIONS, encode_dialogue, is_valid_intent_text,
     is_valid_payload_schema, load_examples, normalize_intent_text,
+    intention_token_priority_weight,
     action_class_loss_weights, dialogue_training_group_key,
     dialogue_training_group_loss_weights, evaluate_generation, parse_structured_output,
     accumulation_group_example_count, score_action_predictions, split_examples,
@@ -559,6 +560,62 @@ class PACSmolFineTuneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "divisible"):
             accumulation_group_example_count(10, 0, 3, 8)
 
+    def test_weighted_batched_causal_loss_accepts_per_example_priority_weights(self):
+        torch.manual_seed(23)
+        logits = torch.randn(2, 4, 7, dtype=torch.float32)
+        labels = torch.tensor([
+            [1, 2, 3, 4],
+            [1, 4, 5, 6],
+        ], dtype=torch.long)
+        sample_weights = [0.75, 1.25]
+        priority_mask = torch.tensor([
+            [False, True, False, False],
+            [False, True, True, True],
+        ], dtype=torch.bool)
+        priority_weights = [8.0, 1.0 + 7.0 / 3.0]
+
+        weighted_loss, per_example = weighted_causal_lm_batch_loss(
+            logits,
+            labels,
+            sample_weights,
+            2,
+            priority_token_mask=priority_mask,
+            priority_token_weight=priority_weights,
+        )
+
+        token_losses = torch.nn.functional.cross_entropy(
+            logits[:, :-1, :].transpose(1, 2),
+            labels[:, 1:],
+            reduction="none",
+        )
+        token_weights = torch.where(
+            priority_mask[:, 1:],
+            torch.tensor(priority_weights, dtype=token_losses.dtype).unsqueeze(1),
+            torch.ones_like(token_losses),
+        )
+        expected_per_example = (
+            token_losses * token_weights
+        ).sum(dim=1) / token_weights.sum(dim=1)
+        expected_batch_loss = (
+            expected_per_example[0] * sample_weights[0]
+            + expected_per_example[1] * sample_weights[1]
+        ) / 2
+
+        torch.testing.assert_close(per_example, expected_per_example)
+        torch.testing.assert_close(weighted_loss, expected_batch_loss)
+
+    def test_weighted_batched_causal_loss_rejects_misaligned_priority_weights(self):
+        logits = torch.zeros(2, 3, 5)
+        labels = torch.tensor([[1, 2, 3], [1, 3, 4]], dtype=torch.long)
+        with self.assertRaisesRegex(ValueError, "one priority-token weight"):
+            weighted_causal_lm_batch_loss(
+                logits, labels, [1.0, 1.0], 2,
+                priority_token_mask=torch.tensor([
+                    [False, True, False], [False, True, False]
+                ], dtype=torch.bool),
+                priority_token_weight=[8.0],
+            )
+
     def test_weighted_batched_causal_loss_matches_per_example_reference(self):
         torch.manual_seed(19)
         logits = torch.randn(2, 4, 7, dtype=torch.float32, requires_grad=True)
@@ -611,7 +668,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             input_ids = [999, *completion_ids]
             labels = [-100, *completion_ids]
             mask = action_value_token_mask(tokenizer, completion, input_ids, labels)
-            encoded.append((input_ids, labels, mask, 1.0))
+            encoded.append((input_ids, labels, mask, 1.0, 2.5))
 
             action_start = completion.index('"action": "') + len('"action": "')
             escaped_action = json.dumps(action)[1:-1]
@@ -679,6 +736,23 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_training_prioritizes_action_tokens_with_an_eightfold_weight(self):
         self.assertEqual(ACTION_TOKEN_LOSS_WEIGHT, 8.0)
+        self.assertEqual(intention_token_priority_weight("STOP", 1), 8.0)
+        self.assertEqual(intention_token_priority_weight("FOLLOW_SPEAKER", 4), 8.0)
+
+    def test_free_form_intention_priority_has_a_fixed_extra_loss_budget(self):
+        self.assertEqual(intention_token_priority_weight("warn Flint", 1), 8.0)
+        for token_count in (2, 4, 7, 14, 28):
+            weight = intention_token_priority_weight(
+                "warn Flint about the cave", token_count
+            )
+            self.assertAlmostEqual(
+                token_count * (weight - 1.0),
+                ACTION_TOKEN_LOSS_WEIGHT - 1.0,
+            )
+            self.assertGreaterEqual(weight, 1.0)
+            self.assertLessEqual(weight, ACTION_TOKEN_LOSS_WEIGHT)
+        with self.assertRaisesRegex(ValueError, "token count"):
+            intention_token_priority_weight("warn Flint", 0)
 
     def test_action_token_loss_weight_rejects_invalid_values(self):
         logits = torch.zeros(1, 3, 5)

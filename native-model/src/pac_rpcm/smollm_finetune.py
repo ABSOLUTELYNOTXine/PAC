@@ -767,7 +767,7 @@ def weighted_causal_lm_batch_loss(
     priority_token_mask: torch.Tensor | None = None,
     priority_token_weight: float = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return per-example loss with extra weight only on exact action-field tokens."""
+    """Return per-example loss with extra weight only on exact intention-field tokens."""
     if logits.ndim != 3 or labels.ndim != 2:
         raise ValueError("batched PAC language logits/labels have invalid dimensions")
     if logits.shape[:2] != labels.shape:

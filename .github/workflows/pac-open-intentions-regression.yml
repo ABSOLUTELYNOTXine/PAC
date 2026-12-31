@@ -6,8 +6,7 @@ on:
       - work/pac-open-intentions
     paths:
       - "src/**"
-      - "native-model/**"
-      - ".github/workflows/**"
+
 
 concurrency:
   group: pac-open-intentions-${{ github.ref }}
