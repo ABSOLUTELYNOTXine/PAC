@@ -1079,7 +1079,13 @@ def weighted_causal_lm_batch_loss(
             except (TypeError, ValueError) as error:
                 raise ValueError(f"{field} must be a number or a sequence of numbers") from error
             if len(weights) != labels.shape[0]:
-                raise ValueError(f"one {field} is required per batched dialogue")
+                display_name = (
+                    "priority-token weight" if field == "priority_token_weight"
+                    else "review-token weight"
+                )
+                raise ValueError(
+                    f"one {display_name} ({field}) is required per batched dialogue"
+                )
         if any(not math.isfinite(weight) or weight < 1.0 for weight in weights):
             raise ValueError(f"{field} values must be finite and at least one")
         return weights
