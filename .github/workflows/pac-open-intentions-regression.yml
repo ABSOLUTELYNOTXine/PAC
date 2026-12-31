@@ -8,6 +8,7 @@ on:
       - "src/**"
   pull_request:
     branches:
+      - work/pac-open-intentions
       - work/pac-intention-review
     paths:
       - "src/**"

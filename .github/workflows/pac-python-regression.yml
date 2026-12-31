@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - prototype/cognitive-substrate
+      - work/pac-open-intentions
+      - work/pac-intention-review
     paths:
       - "native-model/src/**"
       - "native-model/tests/**"
