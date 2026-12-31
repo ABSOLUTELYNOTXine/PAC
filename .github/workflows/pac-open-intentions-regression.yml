@@ -7,7 +7,11 @@ on:
     paths:
       - "src/**"
       - "native-model/**"
-      - ".github/workflows/pac-open-intentions-regression.yml"
+      - ".github/workflows/**"
+
+concurrency:
+  group: pac-open-intentions-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
