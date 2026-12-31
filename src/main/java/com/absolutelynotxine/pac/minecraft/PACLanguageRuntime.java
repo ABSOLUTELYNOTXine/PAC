@@ -197,7 +197,24 @@ public final class PACLanguageRuntime {
                     SILENCE, ActionIntent.NONE, "", "", false, null));
         }
         Prompt prompt = buildInternalReviewPrompt(subject);
-        return submit(subject.getUUID(), prompt).thenApply(PACLanguageRuntime::parseLanguageTurn);
+        return submit(subject.getUUID(), prompt)
+                .thenApply(PACLanguageRuntime::parseLanguageTurn)
+                .thenApply(PACLanguageRuntime::sanitizeInternalReviewTurn);
+    }
+
+    static LanguageTurn sanitizeInternalReviewTurn(LanguageTurn generated) {
+        if (generated == null) {
+            return new LanguageTurn(SILENCE, ActionIntent.NONE, "", "", false, null);
+        }
+        return new LanguageTurn(
+                SILENCE,
+                ActionIntent.NONE,
+                "",
+                "",
+                false,
+                null,
+                generated.intentionReview()
+        );
     }
 
     /**
