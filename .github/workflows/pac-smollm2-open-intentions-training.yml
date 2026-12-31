@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/pac-open-intentions
+      - work/pac-self-proposed-intentions
     paths:
       - "native-model/datasets/language/**"
       - "native-model/src/pac_rpcm/smollm_finetune.py"
