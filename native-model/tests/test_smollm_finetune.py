@@ -374,6 +374,18 @@ class PACSmolFineTuneTests(unittest.TestCase):
         self.assertFalse(private_group.endswith(":incoming"))
         self.assertTrue(incoming_group.endswith(":incoming"))
 
+        stateful_prompt = prompt.replace(
+            "SUBJECT=Ash\\n",
+            "SUBJECT=Ash\\n"
+            "AFFECT=valence=-0.10, arousal=0.40, social_belonging=0.50, grief_load=0.05, uncertainty=0.65\\n"
+            "MOTIVATION=curiosity=0.68, social_approach=0.63, attention_activation=0.85, focus=cognitive_goal:river\\n",
+        )
+        stateful_built = training_prompt(stateful_prompt)
+        self.assertIn("AFFECT=valence=-0.10", stateful_built)
+        self.assertIn("MOTIVATION=curiosity=0.68", stateful_built)
+        self.assertNotIn("AFFECT=unknown", stateful_built)
+        self.assertNotIn("MOTIVATION=unknown", stateful_built)
+
     def test_private_review_payload_rejects_speech_actions_and_social_reports(self):
         prompt = (
             "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
