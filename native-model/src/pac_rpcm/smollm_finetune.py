@@ -98,7 +98,13 @@ def training_prompt(prompt: str) -> str:
     for marker, line in context_defaults:
         if marker in prefix:
             continue
-        if "\nTASK=reply-json" in prefix:
+        if "\nMESSAGE=" in prefix:
+            prefix = prefix.replace(
+                "\nMESSAGE=",
+                f"\n{line}\nMESSAGE=",
+                1,
+            )
+        elif "\nTASK=reply-json" in prefix:
             prefix = prefix.replace(
                 "\nTASK=reply-json",
                 f"\n{line}\nTASK=reply-json",
@@ -185,7 +191,7 @@ def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
     if not isinstance(payload, dict):
         return False
     keys = set(payload)
-    if keys not in {LEGACY_PAYLOAD_KEYS, REVIEW_PAYLOAD_KEYS}:
+    if keys != LEGACY_PAYLOAD_KEYS and keys != REVIEW_PAYLOAD_KEYS:
         return False
     reply = payload.get("reply")
     action = payload.get("action")
