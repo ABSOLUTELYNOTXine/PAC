@@ -9,7 +9,7 @@ import torch
 
 from pac_rpcm.smollm_finetune import (
     ACTION_TOKEN_LOSS_WEIGHT, CPU_MICRO_BATCH_SIZE, MAX_SEQUENCE_LENGTH,
-    EXECUTABLE_ACTIONS, INTENTION_REVIEW_DECISIONS, encode_dialogue, is_valid_intent_text,
+    EXECUTABLE_ACTIONS, encode_dialogue, is_valid_intent_text,
     is_valid_payload_schema, is_valid_review_payload_schema, load_examples,
     normalize_intent_text, training_prompt,
     intention_token_priority_weight,
@@ -190,8 +190,8 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
     def test_training_prompt_supplies_reviewable_intention_context(self):
         source = (
-            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
-            "MESSAGE=What are you considering?\\nTASK=reply-json"
+            "[PAC_DIALOGUE_V1]\nSUBJECT=Ash\n"
+            "MESSAGE=What are you considering?\nTASK=reply-json"
         )
         built = training_prompt(source)
         self.assertIn("ATTENTION=idle", built)
@@ -200,7 +200,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
 
         explicit = source.replace(
             "MESSAGE=What are you considering?",
-            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\n"
             "MESSAGE=What are you considering?",
         )
         self.assertIn(
