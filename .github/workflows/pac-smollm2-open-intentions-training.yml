@@ -8,6 +8,7 @@ on:
       - "native-model/datasets/language/**"
       - "native-model/src/pac_rpcm/smollm_finetune.py"
       - "native-model/tests/**"
+      - ".github/workflows/pac-smollm2-open-intentions-training.yml"
       - "src/main/java/com/absolutelynotxine/pac/minecraft/PACLanguageRuntime.java"
   workflow_dispatch:
     inputs:
@@ -32,7 +33,7 @@ permissions:
 jobs:
   train-dialogue-candidate:
     runs-on: ubuntu-22.04
-    timeout-minutes: 330
+    timeout-minutes: 360
     steps:
       - name: Check out PAC source
         uses: actions/checkout@v4
