@@ -57,6 +57,9 @@ class PACLanguageRuntimeTest {
         String contract = PACLanguageRuntime.initiativeOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent"));
+        assertTrue(contract.contains("intent_decision must be NONE, ADOPT, ABANDON or REVISE"));
+        assertTrue(contract.contains("ADOPT makes the selected proposal a continuing personal goal"));
         assertTrue(contract.contains("short, free-form description of an intention"));
         assertTrue(contract.contains("known Minecraft actions are not an exhaustive vocabulary"));
         assertTrue(contract.contains("Use exactly [SILENCE] when you deliberately choose not to speak"));
@@ -72,6 +75,8 @@ class PACLanguageRuntimeTest {
         String contract = PACLanguageRuntime.turnOutputContract();
 
         assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent"));
+        assertTrue(contract.contains("reviewed_intent must exactly match one entry in INTENTIONS"));
         assertTrue(contract.contains("FOLLOW_SPEAKER means leave this spot and accompany the speaker"));
         assertTrue(contract.contains("STOP means remain at the current position and stop moving"));
         assertTrue(contract.contains("COLLECT_VISIBLE_ITEM means pick up an item"));
@@ -240,6 +245,7 @@ class PACLanguageRuntimeTest {
         assertTrue(context.startsWith(
                 "ATTENTION=cognitive_goal:consider_proposed_intention:ask Flint about the cave"));
         assertTrue(context.contains("\nQUESTIONS="));
+        assertTrue(context.contains("\nINTENTIONS=- status=CONSIDERED; intention=ask Flint about the cave"));
         assertTrue(context.contains("consider_proposed_intention: ask Flint about the cave"));
     }
 }
