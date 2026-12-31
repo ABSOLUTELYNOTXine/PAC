@@ -437,13 +437,21 @@ final class PACReasoningCoreTest {
                 contextSubject,
                 5L
         ));
+        assertTrue(core.reviewProposedIntention(
+                "warn Flint about the cave",
+                PACReasoningCore.IntentionReviewDecision.ABANDON,
+                "",
+                contextSubject,
+                6L
+        ));
+        assertFalse(core.languageIntentContext(4).contains("warn Flint about the cave"));
 
         assertTrue(core.reviewProposedIntention(
                 "check the river crossing",
                 PACReasoningCore.IntentionReviewDecision.ABANDON,
                 "",
                 contextSubject,
-                6L
+                7L
         ));
         assertFalse(core.languageIntentContext(4).contains("check the river crossing"));
 
@@ -452,7 +460,7 @@ final class PACReasoningCoreTest {
                 PACReasoningCore.IntentionReviewDecision.REVISE,
                 "watch the ridge from higher ground",
                 contextSubject,
-                7L
+                8L
         ));
         assertFalse(core.languageIntentContext(4).contains("move closer to the ridge"));
         assertTrue(core.languageIntentContext(4).contains(
@@ -463,7 +471,7 @@ final class PACReasoningCoreTest {
                 PACReasoningCore.IntentionReviewDecision.ADOPT,
                 "",
                 contextSubject,
-                8L
+                9L
         ));
     }
 }
