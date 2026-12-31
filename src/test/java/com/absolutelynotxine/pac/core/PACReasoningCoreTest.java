@@ -504,9 +504,9 @@ final class PACReasoningCoreTest {
         assertTrue(proposal.rationale().contains("private reflection"));
         assertTrue(proposal.rationale().contains("not been adopted, attempted, or executed"));
         assertTrue(core.hasReviewableIntentions());
-        assertTrue(core.snapshot().reflections().stream()
-                .anyMatch(reflection -> reflection.kind().equals("intention_self_proposed")
-                        && reflection.explanation().contains("not been attempted or executed")));
+        assertTrue(core.snapshot().recentReflections().stream()
+                .anyMatch(reflection -> reflection.action().equals("intention_self_proposed")
+                        && reflection.summary().contains("not been attempted or executed")));
         assertTrue(core.snapshot().reasoningTrace().stream()
                 .anyMatch(step -> step.type().equals("intention_self_proposed")));
     }
