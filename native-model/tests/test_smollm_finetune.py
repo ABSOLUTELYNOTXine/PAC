@@ -18,7 +18,7 @@ from pac_rpcm.smollm_finetune import (
     accumulation_group_example_count, score_action_predictions, split_examples,
     weighted_causal_lm_batch_loss, action_value_token_mask, review_value_token_mask,
     validate_action_token_coverage, validate_review_token_coverage,
-    _has_recent_conversation_context, _message_from_prompt,
+    _has_recent_conversation_context, _message_from_prompt, review_target_status,
 )
 
 
@@ -146,6 +146,111 @@ class PACSmolFineTuneTests(unittest.TestCase):
             }
             path.write_text(json.dumps(bad) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
+                load_examples(path)
+
+    def test_review_target_must_match_prompt_visible_status(self):
+        considered_prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "INTENTIONS=- status=CONSIDERED; intention=warn Flint about the cave\\n"
+            "MESSAGE=Should I keep this intention?\\nTASK=reply-json"
+        )
+        considered_payload = {
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "warn Flint about the cave",
+        }
+        self.assertEqual(
+            review_target_status(considered_prompt, considered_payload),
+            "CONSIDERED",
+        )
+
+        adopted_prompt = considered_prompt.replace(
+            "status=CONSIDERED", "status=ADOPTED"
+        )
+        adopted_payload = {
+            "intent_decision": "ABANDON",
+            "reviewed_intent": "warn Flint about the cave",
+        }
+        self.assertEqual(
+            review_target_status(adopted_prompt, adopted_payload),
+            "ADOPTED",
+        )
+        with self.assertRaisesRegex(ValueError, "only valid for a CONSIDERED"):
+            review_target_status(adopted_prompt, considered_payload)
+
+        mismatched = dict(
+            considered_payload,
+            reviewed_intent="warn Flint about an unrelated place",
+        )
+        with self.assertRaisesRegex(ValueError, "not present"):
+            review_target_status(considered_prompt, mismatched)
+
+    def test_validation_split_keeps_considered_and_adopted_review_statuses_separate(self):
+        examples = []
+        for status, decisions in (
+            ("CONSIDERED", ("ABANDON", "REVISE")),
+            ("ADOPTED", ("ABANDON", "REVISE")),
+        ):
+            for index, decision in enumerate(decisions):
+                reviewed = (
+                    "warn Flint about the cave"
+                    if decision == "ABANDON" else "watch the river from high ground"
+                )
+                revised = (
+                    "" if decision == "ABANDON"
+                    else "check the upper river bend after the rain stops"
+                )
+                prompt = (
+                    "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+                    f"INTENTIONS=- status={status}; intention={reviewed}\\n"
+                    f"MESSAGE=Should I review this goal {status} {index}?\\nTASK=reply-json"
+                )
+                completion = json.dumps({
+                    "action": "NONE",
+                    "intent_decision": decision,
+                    "reviewed_intent": reviewed,
+                    "revised_intent": revised,
+                    "report_person": "",
+                    "report_sentiment": "neutral",
+                    "reply": "I have thought about keeping this goal.",
+                })
+                examples.append((prompt, completion))
+
+        train, validation = split_examples(examples, 0.25, 73)
+        for status in ("CONSIDERED", "ADOPTED"):
+            for decision in ("ABANDON", "REVISE"):
+                self.assertTrue(any(
+                    f"status={status}" in prompt
+                    and json.loads(target)["intent_decision"] == decision
+                    for prompt, target in train
+                ))
+                self.assertTrue(any(
+                    f"status={status}" in prompt
+                    and json.loads(target)["intent_decision"] == decision
+                    for prompt, target in validation
+                ))
+
+    def test_load_examples_rejects_a_review_target_not_visible_in_prompt(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\\nSUBJECT=Ash\\n"
+            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\\n"
+            "MESSAGE=Should I keep that intention?\\nTASK=reply-json"
+        )
+        completion = json.dumps({
+            "action": "NONE",
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "warn Flint about the cave",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "I will keep it in mind.",
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "mismatched.jsonl"
+            path.write_text(
+                json.dumps({"prompt": prompt, "completion": completion}) + "\\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "not present and eligible"):
                 load_examples(path)
 
     def test_review_payload_schema_accepts_only_valid_decision_field_combinations(self):
