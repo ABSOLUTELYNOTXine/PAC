@@ -206,4 +206,113 @@ final class PACReasoningCoreTest {
                         || goal.target().startsWith("attack:")
                         || goal.target().startsWith("jump:")));
     }
+
+    @Test
+    void unexecutedLanguageProposalBecomesItsOwnRevisitableGoal() {
+        UUID subjectId = UUID.randomUUID();
+        UUID speakerId = UUID.randomUUID();
+        PACReasoningCore core = new PACReasoningCore(subjectId);
+        core.observe(new Experience(50L, Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:move closer to the river", speakerId,
+                java.util.Map.of(
+                        "personal_relevance", 0.75D,
+                        "novelty", 0.85D,
+                        "proposal_only", 1.0D,
+                        "executed", 0.0D
+                )));
+
+        PACReasoningCore.GoalSnapshot proposal = core.snapshot().activeGoals().stream()
+                .filter(goal -> goal.kind() == PACReasoningCore.GoalKind.CONSIDER_PROPOSED_INTENTION)
+                .findFirst().orElseThrow();
+
+        assertEquals("move closer to the river", proposal.target());
+        assertEquals(PACReasoningCore.GoalStatus.ACTIVE, proposal.status());
+        assertTrue(proposal.rationale().contains("not been adopted, attempted, or executed"));
+        assertEquals(1, core.snapshot().activeGoalCount());
+        assertTrue(core.snapshot().reasoningTrace().stream()
+                .anyMatch(step -> step.type().equals("intention_proposal")
+                        && step.content().contains("No motor action was executed")));
+    }
+
+    @Test
+    void onlyExplicitProposalOnlyUnexecutedReflectionsBecomeIntentionGoals() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.observe(new Experience(1L, Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:craft an oak boat", null,
+                java.util.Map.of("proposal_only", 1.0D, "executed", 1.0D, "novelty", 0.9D)));
+        core.observe(new Experience(2L, Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:warn Flint about the cave", null,
+                java.util.Map.of("executed", 0.0D, "novelty", 0.9D)));
+
+        assertTrue(core.snapshot().activeGoals().stream()
+                .noneMatch(goal -> goal.kind()
+                        == PACReasoningCore.GoalKind.CONSIDER_PROPOSED_INTENTION));
+    }
+
+    @Test
+    void adoptedIntentionRemainsAnOpenPersonalGoalAcrossNbtRoundTrip() {
+        UUID subjectId = UUID.randomUUID();
+        PACReasoningCore core = new PACReasoningCore(subjectId);
+        core.considerProposedIntention("warn Flint about the cave",
+                UUID.randomUUID(), 0.75D, 10L);
+
+        assertTrue(core.adoptProposedIntention(
+                "warn Flint about the cave", "The subject independently chose to keep this goal.", 20L));
+
+        PACReasoningCore restored = PACReasoningCore.load(core.save(), subjectId);
+        PACReasoningCore.GoalSnapshot adopted = restored.snapshot().activeGoals().stream()
+                .filter(goal -> goal.kind() == PACReasoningCore.GoalKind.CONSIDER_PROPOSED_INTENTION)
+                .findFirst().orElseThrow();
+
+        assertEquals(PACReasoningCore.GoalStatus.ADOPTED, adopted.status());
+        assertTrue(adopted.rationale().contains("does not mean the intention has been attempted or executed"));
+        assertTrue(adopted.outcome().contains("no action execution is implied"));
+        assertTrue(restored.completeGoal(adopted.id(), "The subject later reports the goal is complete.", 40L));
+        assertTrue(restored.snapshot().activeGoals().stream()
+                .noneMatch(goal -> goal.id().equals(adopted.id())));
+    }
+
+    @Test
+    void revisingAnIntentionRetainsTheOldProposalAsAbandonedHistory() {
+        UUID subjectId = UUID.randomUUID();
+        PACReasoningCore core = new PACReasoningCore(subjectId);
+        core.considerProposedIntention("move closer to the river",
+                UUID.randomUUID(), 0.7D, 10L);
+
+        PACReasoningCore.GoalSnapshot revised = core.reviseProposedIntention(
+                "move closer to the river",
+                "watch the river from higher ground",
+                UUID.randomUUID(),
+                "The first wording was too broad; a safer vantage is preferred.",
+                20L
+        );
+
+        assertEquals("watch the river from higher ground", revised.target());
+        assertEquals(PACReasoningCore.GoalStatus.ACTIVE, revised.status());
+
+        net.minecraft.nbt.ListTag savedGoals = core.save().getList("goals", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        boolean oldProposalAbandoned = false;
+        for (int index = 0; index < savedGoals.size(); index++) {
+            net.minecraft.nbt.CompoundTag item = savedGoals.getCompound(index);
+            if (item.getString("target").equals("move closer to the river")) {
+                oldProposalAbandoned = item.getString("status").equals("ABANDONED");
+            }
+        }
+        assertTrue(oldProposalAbandoned);
+    }
+
+    @Test
+    void abandonedIntentionCanBeRejectedWithoutDeletingItsHistory() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.considerProposedIntention("retreat toward the others", null, 0.6D, 5L);
+
+        assertTrue(core.abandonProposedIntention(
+                "retreat toward the others", "The subject chose to remain here instead.", 15L));
+        assertFalse(core.abandonProposedIntention(
+                "retreat toward the others", "A duplicate review must not rewrite history.", 16L));
+
+        net.minecraft.nbt.ListTag savedGoals = core.save().getList("goals", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        assertEquals(1, savedGoals.size());
+        assertEquals("ABANDONED", savedGoals.getCompound(0).getString("status"));
+    }
 }
