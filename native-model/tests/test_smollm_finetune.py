@@ -1791,7 +1791,7 @@ class PACSmolFineTuneTests(unittest.TestCase):
             self.assertIn("MOTIVATION=", prompt)
             decision = payload["intent_decision"]
             if decision != "NONE":
-                intentions = prompt.split("INTENTIONS=", 1)[1].split("\\n", 1)[0]
+                intentions = prompt.split("INTENTIONS=", 1)[1].split("\n", 1)[0]
                 self.assertIn("intention=" + payload["reviewed_intent"], intentions)
                 status = "ADOPTED" if "status=ADOPTED" in intentions else "CONSIDERED"
                 if decision == "ADOPT":
