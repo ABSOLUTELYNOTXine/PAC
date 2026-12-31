@@ -41,6 +41,35 @@ class PACLanguageRuntimeTest {
     }
 
     @Test
+    void privateReviewStateContextIncludesAffectAndMotivationSignals() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.experience(new Experience(
+                1L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:check the river crossing",
+                UUID.randomUUID(),
+                Map.of(
+                        "personal_relevance", 0.75D,
+                        "novelty", 0.45D,
+                        "proposal_only", 1.0D,
+                        "executed", 0.0D
+                )
+        ));
+        mind.advance(0.05D, 10L);
+
+        String context = PACLanguageRuntime.privateReviewStateContext(mind);
+
+        assertTrue(context.startsWith("AFFECT=valence="));
+        assertTrue(context.contains(", social_belonging="));
+        assertTrue(context.contains(", grief_load="));
+        assertTrue(context.contains(", uncertainty="));
+        assertTrue(context.contains("\nMOTIVATION=curiosity="));
+        assertTrue(context.contains(", social_approach="));
+        assertTrue(context.contains(", attention_activation="));
+        assertTrue(context.contains("focus=cognitive_goal:"));
+    }
+
+    @Test
     void privateReviewSanitizerRemovesUnexpectedSpeechActionsAndSocialReports() {
         PACLanguageRuntime.LanguageTurn generated = PACLanguageRuntime.parseLanguageTurn(
                 """
