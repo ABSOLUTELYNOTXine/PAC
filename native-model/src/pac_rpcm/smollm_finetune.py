@@ -536,6 +536,15 @@ def intention_token_priority_weight(intention: str, token_count: int) -> float:
     return 1.0 + (ACTION_TOKEN_LOSS_WEIGHT - 1.0) / token_count
 
 
+def review_token_priority_weight(token_count: int) -> float:
+    """Give non-NONE review fields their own fixed extra-loss budget."""
+    if token_count < 0:
+        raise ValueError("review token count must not be negative")
+    if token_count == 0:
+        return 1.0
+    return 1.0 + (ACTION_TOKEN_LOSS_WEIGHT - 1.0) / token_count
+
+
 def action_value_token_mask(
     tokenizer,
     completion: str,
@@ -667,8 +676,8 @@ def validate_review_token_coverage(
         raise ValueError("PAC review-token coverage inputs must have matching lengths")
     coverage: dict[str, int] = {}
     for (_, completion), encoded in zip(examples, encoded_examples):
-        if len(encoded) != 6:
-            raise ValueError("PAC review-token coverage requires six-field encoded examples")
+        if len(encoded) != 7:
+            raise ValueError("PAC review-token coverage requires seven-field encoded examples")
         payload = json.loads(completion)
         decision = payload.get("intent_decision", "NONE")
         if decision == "NONE":
@@ -703,7 +712,7 @@ def validate_action_token_coverage(
         expected_actions.add(action)
     coverage = {action: 0 for action in expected_actions}
     for (_, completion), encoded in zip(examples, encoded_examples):
-        if len(encoded) not in {4, 5, 6}:
+        if len(encoded) not in {4, 5, 6, 7}:
             raise ValueError("PAC encoded intention example must include its token mask and sample weight")
         input_ids, labels, action_mask, _ = encoded[:4]
         if len(input_ids) != len(labels) or len(action_mask) != len(labels):
@@ -1012,8 +1021,10 @@ def weighted_causal_lm_batch_loss(
     gradient_accumulation: int,
     priority_token_mask: torch.Tensor | None = None,
     priority_token_weight: float | list[float] = 1.0,
+    review_token_mask: torch.Tensor | None = None,
+    review_token_weight: float | list[float] = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return per-example loss with extra weight only on exact intention-field tokens."""
+    """Weight immediate action and long-term review fields with separate budgets."""
     if logits.ndim != 3 or labels.ndim != 2:
         raise ValueError("batched PAC language logits/labels have invalid dimensions")
     if logits.shape[:2] != labels.shape:
@@ -1024,24 +1035,35 @@ def weighted_causal_lm_batch_loss(
         raise ValueError("gradient_accumulation must be positive")
     if labels.shape[1] < 2:
         raise ValueError("batched PAC dialogue must contain at least two tokens")
-    if isinstance(priority_token_weight, (int, float)):
-        priority_weights = [float(priority_token_weight)] * labels.shape[0]
-    else:
-        try:
-            priority_weights = [float(weight) for weight in priority_token_weight]
-        except (TypeError, ValueError) as error:
-            raise ValueError(
-                "priority_token_weight must be a number or a sequence of numbers"
-            ) from error
-        if len(priority_weights) != labels.shape[0]:
-            raise ValueError("one priority-token weight is required per batched dialogue")
-    if any(not math.isfinite(weight) or weight < 1.0 for weight in priority_weights):
-        raise ValueError("priority_token_weight values must be finite and at least one")
-    if priority_token_mask is not None:
-        if priority_token_mask.shape != labels.shape:
-            raise ValueError("priority token mask must align with PAC labels")
-        if priority_token_mask.dtype != torch.bool:
-            raise ValueError("priority token mask must use boolean values")
+
+    def normalize_weights(value: float | list[float], field: str) -> list[float]:
+        if isinstance(value, (int, float)):
+            weights = [float(value)] * labels.shape[0]
+        else:
+            try:
+                weights = [float(weight) for weight in value]
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"{field} must be a number or a sequence of numbers") from error
+            if len(weights) != labels.shape[0]:
+                raise ValueError(f"one {field} is required per batched dialogue")
+        if any(not math.isfinite(weight) or weight < 1.0 for weight in weights):
+            raise ValueError(f"{field} values must be finite and at least one")
+        return weights
+
+    priority_weights = normalize_weights(priority_token_weight, "priority-token weight")
+    review_weights = normalize_weights(review_token_weight, "review-token weight")
+    for mask, name in (
+        (priority_token_mask, "priority"),
+        (review_token_mask, "review"),
+    ):
+        if mask is not None:
+            if mask.shape != labels.shape:
+                raise ValueError(f"{name} token mask must align with PAC labels")
+            if mask.dtype != torch.bool:
+                raise ValueError(f"{name} token mask must use boolean values")
+    if priority_token_mask is not None and review_token_mask is not None:
+        if torch.any(priority_token_mask & review_token_mask):
+            raise ValueError("action and review token masks must not overlap")
 
     shift_logits = logits[:, :-1, :].contiguous()
     shift_labels = labels[:, 1:].contiguous()
@@ -1053,22 +1075,32 @@ def weighted_causal_lm_batch_loss(
     )
     supervised_mask = shift_labels.ne(-100)
     token_weights = supervised_mask.to(dtype=token_losses.dtype)
-    if priority_token_mask is not None and any(weight > 1.0 for weight in priority_weights):
-        priority_mask = priority_token_mask[:, 1:].to(
-            device=labels.device, dtype=torch.bool
-        )
-        if torch.any(priority_mask & ~supervised_mask):
-            raise ValueError("priority token mask marks a non-supervised target token")
-        priority_weight_tensor = torch.tensor(
-            priority_weights,
+
+    def apply_priority_mask(
+        mask: torch.Tensor | None,
+        weights: list[float],
+        name: str,
+    ) -> None:
+        nonlocal token_weights
+        if mask is None or not any(weight > 1.0 for weight in weights):
+            return
+        selected = mask[:, 1:].to(device=labels.device, dtype=torch.bool)
+        if torch.any(selected & ~supervised_mask):
+            raise ValueError(f"{name} token mask marks a non-supervised target token")
+        weight_tensor = torch.tensor(
+            weights,
             dtype=token_losses.dtype,
             device=labels.device,
         ).unsqueeze(1)
         token_weights = torch.where(
-            priority_mask,
-            priority_weight_tensor.expand_as(token_weights),
+            selected,
+            weight_tensor.expand_as(token_weights),
             token_weights,
         )
+
+    apply_priority_mask(priority_token_mask, priority_weights, "priority")
+    apply_priority_mask(review_token_mask, review_weights, "review")
+
     per_example_losses = (
         token_losses * token_weights
     ).sum(dim=1) / token_weights.sum(dim=1).clamp_min(1.0)
@@ -1079,6 +1111,7 @@ def weighted_causal_lm_batch_loss(
     )
     weighted_loss = torch.sum(per_example_losses * weights) / gradient_accumulation
     return weighted_loss, per_example_losses
+
 
 def train(
     dataset: Path,
@@ -1148,10 +1181,12 @@ def train(
         ]
         intention = json.loads(completion)["action"]
         priority_weight = intention_token_priority_weight(
-            intention, sum(action_mask) + sum(review_mask)
+            intention, sum(action_mask)
         )
+        review_priority_weight = review_token_priority_weight(sum(review_mask))
         encoded_train.append((
-            input_ids, labels, action_mask, sample_weight, priority_weight, review_mask
+            input_ids, labels, action_mask, sample_weight, priority_weight,
+            review_mask, review_priority_weight
         ))
     action_token_coverage = validate_action_token_coverage(
         train_examples, encoded_train
@@ -1163,6 +1198,7 @@ def train(
         train_examples, encoded_train
     )
     priority_weight_values = [row[4] for row in encoded_train]
+    review_priority_weight_values = [row[6] for row in encoded_train]
     open_intent_priority_weights = [
         row[4] for (_, completion), row in zip(train_examples, encoded_train)
         if intention_loss_class(json.loads(completion)["action"]) == "UNMAPPED_INTENT"
@@ -1204,25 +1240,27 @@ def train(
             )
             attention_mask = torch.zeros_like(input_ids)
             priority_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
+            review_token_mask = torch.zeros_like(input_ids, dtype=torch.bool)
             sample_weights: list[float] = []
             priority_weights: list[float] = []
+            review_weights: list[float] = []
             for row_index, (
                 input_values, label_values, action_values, action_weight,
-                intention_priority_weight, review_values,
+                intention_priority_weight, review_values, review_priority_weight,
             ) in enumerate(examples):
                 sequence_length = len(input_values)
                 input_ids[row_index, :sequence_length] = torch.tensor(input_values, dtype=torch.long)
                 labels[row_index, :sequence_length] = torch.tensor(label_values, dtype=torch.long)
-                priority_values = [
-                    action_value or review_value
-                    for action_value, review_value in zip(action_values, review_values)
-                ]
                 priority_token_mask[row_index, :sequence_length] = torch.tensor(
-                    priority_values, dtype=torch.bool
+                    action_values, dtype=torch.bool
+                )
+                review_token_mask[row_index, :sequence_length] = torch.tensor(
+                    review_values, dtype=torch.bool
                 )
                 attention_mask[row_index, :sequence_length] = 1
                 sample_weights.append(action_weight)
                 priority_weights.append(intention_priority_weight)
+                review_weights.append(review_priority_weight)
 
             output_values = model(
                 input_ids=input_ids,
@@ -1239,6 +1277,8 @@ def train(
                 accumulation_divisor,
                 priority_token_mask=priority_token_mask,
                 priority_token_weight=priority_weights,
+                review_token_mask=review_token_mask,
+                review_token_weight=review_weights,
             )
             if not torch.isfinite(weighted_loss) or not torch.isfinite(per_example_losses).all():
                 raise RuntimeError("PAC SmolLM2 fine-tuning produced a non-finite loss")
@@ -1294,10 +1334,10 @@ def train(
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
             "equal total contribution per implemented motor-action class and the open "
-            "UNMAPPED_INTENT class across dialogue modes; action and explicit non-NONE review "
-            "fields share a fixed per-example priority-token budget; implemented action tokens "
-            "retain the legacy 8x weight, while free-form intentions distribute their extra "
-            "loss budget across all prioritized intention and review tokens"
+            "UNMAPPED_INTENT class across dialogue modes; implemented motor-action tokens "
+            "retain the legacy 8x weight, while open-vocabulary and NONE action text each use "
+            "their own fixed extra-loss budget; explicit non-NONE review fields receive a "
+            "separate fixed extra-loss budget independent of the immediate action"
         ),
         "action_token_loss_weight": action_token_loss_weight,
         "open_intent_extra_loss_budget": action_token_loss_weight - 1.0,
@@ -1318,6 +1358,12 @@ def train(
         "action_token_target_coverage": action_token_coverage,
         "action_token_span_coverage": action_token_span_coverage,
         "review_token_coverage": review_token_coverage,
+        "review_priority_token_weight_range": {
+            "minimum": min(review_priority_weight_values, default=1.0),
+            "maximum": max(review_priority_weight_values, default=1.0),
+            "mean": sum(review_priority_weight_values) / max(1, len(review_priority_weight_values)),
+        },
+        "review_priority_token_count": sum(review_token_coverage.values()),
         "epochs": epochs,
         "max_sequence_length": max_sequence_length,
         "micro_batch_size": micro_batch_size,
