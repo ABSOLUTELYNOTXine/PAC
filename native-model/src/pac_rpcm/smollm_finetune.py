@@ -105,6 +105,8 @@ def training_prompt(prompt: str) -> str:
     """Build a mode-specific prompt matching the in-game output contract."""
     prefix = prompt.strip()
     context_defaults = (
+        ("AFFECT=", "AFFECT=unknown"),
+        ("MOTIVATION=", "MOTIVATION=unknown"),
         ("ATTENTION=", "ATTENTION=idle"),
         ("INTENTIONS=", "INTENTIONS=No proposed intentions are currently awaiting review."),
         ("VISIBLE_COLLECTIBLE_ITEM=", "VISIBLE_COLLECTIBLE_ITEM=none"),
