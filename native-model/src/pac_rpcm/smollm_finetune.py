@@ -1007,9 +1007,9 @@ def train(
         "action_class_loss_weights": class_loss_weights,
         "dialogue_group_loss_weights": dialogue_group_loss_weights,
         "training_loss_weighting": (
-            "equal total contribution per action class and dialogue group; action-label "
-            "tokens receive an 8x token loss weight so the bounded decision is not drowned "
-            "out by the longer natural-language reply"
+            "equal total contribution per implemented motor-action class and the open "
+            "UNMAPPED_INTENT class across dialogue modes; the full intention field receives "
+            "an 8x token loss weight so the selected intention is learned alongside the reply"
         ),
         "action_token_loss_weight": action_token_loss_weight,
         "action_priority_token_count": sum(action_token_span_coverage.values()),

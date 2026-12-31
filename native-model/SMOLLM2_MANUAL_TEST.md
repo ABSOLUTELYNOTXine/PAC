@@ -1,12 +1,16 @@
 # Manual SmolLM2 candidate test
 
-The training workflow publishes the merged PAC fine-tuned model as the
-`pac-smollm2-135m-manual-test` artifact immediately after training and before
-the held-out quality gate. A failed gate therefore does not discard the model.
+The dedicated **PAC SmolLM2 Open Intentions Candidate Training** workflow trains
+only the compact dialogue model from the expanded 573-example PAC corpus. It does
+not retrain PACBrain, export INT4 weights or build the Forge JAR. After fine-tuning,
+it uploads the merged candidate as `pac-smollm2-135m-manual-test`.
+
+The workflow prints held-out diagnostics but has no automatic quality gate:
+you decide whether the candidate's conversation quality is acceptable.
 
 ## Download and extract
 
-1. Open the PAC Native Models Training run in GitHub Actions.
+1. Open the **PAC SmolLM2 Open Intentions Candidate Training** run in GitHub Actions.
 2. Download the artifact named `pac-smollm2-135m-manual-test`.
 3. Extract it into `native-model/artifacts/smollm2-135m-pac-finetuned/`.
    The model folder must contain `config.json`, tokenizer files and
