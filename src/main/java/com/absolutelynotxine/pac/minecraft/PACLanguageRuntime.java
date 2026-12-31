@@ -426,7 +426,7 @@ public final class PACLanguageRuntime {
         Matcher matcher = pattern.matcher(generated);
         if (!matcher.find()) return "";
         try {
-            return JsonParser.parseString("\\\"" + matcher.group(1) + "\\\"").getAsString();
+            return JsonParser.parseString("\"" + matcher.group(1) + "\"").getAsString();
         } catch (RuntimeException malformedString) {
             return "";
         }
