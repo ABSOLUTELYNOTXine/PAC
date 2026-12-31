@@ -616,6 +616,22 @@ public final class PACReasoningCore {
         return result.toString();
     }
 
+    /**
+     * Returns the highest-priority goals that are still open for attention.
+     * Adopted intentions remain eligible until they are completed or abandoned.
+     */
+    public synchronized List<GoalSnapshot> prioritizedGoals(int maximumItems) {
+        int limit = Math.max(0, Math.min(4, maximumItems));
+        if (limit == 0) return List.of();
+        return goals.values().stream()
+                .filter(GoalState::isOpen)
+                .map(GoalState::snapshot)
+                .sorted(Comparator.comparingDouble(GoalSnapshot::priority).reversed()
+                        .thenComparing(Comparator.comparingLong(GoalSnapshot::updatedAt).reversed()))
+                .limit(limit)
+                .toList();
+    }
+
     public UUID subjectId() { return subjectId; }
 
     public synchronized CompoundTag save() {
