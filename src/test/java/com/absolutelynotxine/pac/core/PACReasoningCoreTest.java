@@ -358,6 +358,44 @@ final class PACReasoningCoreTest {
     }
 
     @Test
+    void reviewCanOnlyTargetTheHighestPriorityIntentionVisibleToTheLanguageFaculty() {
+        UUID speaker = UUID.randomUUID();
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        core.considerProposedIntention(
+                "warn Flint about the cave", speaker, 0.95D, 1L);
+        core.considerProposedIntention(
+                "check the river crossing", speaker, 0.20D, 2L);
+
+        assertTrue(core.languageIntentContext(1).contains(
+                "status=CONSIDERED; intention=warn Flint about the cave"));
+        assertFalse(core.languageIntentContext(1).contains("check the river crossing"));
+        assertFalse(core.reviewProposedIntention(
+                "check the river crossing",
+                PACReasoningCore.IntentionReviewDecision.ADOPT,
+                "",
+                speaker,
+                3L
+        ));
+
+        assertTrue(core.reviewProposedIntention(
+                "warn Flint about the cave",
+                PACReasoningCore.IntentionReviewDecision.ABANDON,
+                "",
+                speaker,
+                4L
+        ));
+        assertTrue(core.languageIntentContext(1).contains(
+                "status=CONSIDERED; intention=check the river crossing"));
+        assertTrue(core.reviewProposedIntention(
+                "check the river crossing",
+                PACReasoningCore.IntentionReviewDecision.ADOPT,
+                "",
+                speaker,
+                5L
+        ));
+    }
+
+    @Test
     void intentionContextListsOnlyReviewableConsideredAndAdoptedProposals() {
         PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
         core.considerProposedIntention("check the river crossing", null, 0.7D, 1L);
