@@ -69,6 +69,7 @@ jobs:
               _message_from_prompt,
               intention_loss_class,
               load_examples,
+              review_target_status,
               split_examples,
           )
 
@@ -116,7 +117,21 @@ jobs:
               json.loads(target).get("intent_decision", "NONE")
               for _, target in held_out
           )
+          def review_status_counts(rows):
+              return Counter(
+                  (
+                      json.loads(target).get("intent_decision", "NONE"),
+                      review_target_status(prompt, json.loads(target)) or "NONE",
+                  )
+                  for prompt, target in rows
+              )
+          review_status = review_status_counts(examples)
+          train_review_status = review_status_counts(train)
+          held_out_review_status = review_status_counts(held_out)
           print(f"Intention review decisions: {dict(review_counts)}")
+          print(f"Review decision/status strata: {dict(review_status)}")
+          print(f"Training review/status strata: {dict(train_review_status)}")
+          print(f"Held-out review/status strata: {dict(held_out_review_status)}")
           print(f"Training review decisions: {dict(train_review_counts)}")
           print(f"Held-out review decisions: {dict(held_out_review_counts)}")
           print(f"Total examples: {len(examples)}")
@@ -146,6 +161,19 @@ jobs:
               raise SystemExit("Training split is missing an intention review decision.")
           if any(held_out_review_counts[decision] < 1 for decision in required_review_decisions):
               raise SystemExit("Holdout is missing an intention review decision.")
+          required_review_statuses = (
+              ("ADOPT", "CONSIDERED"),
+              ("ABANDON", "CONSIDERED"),
+              ("REVISE", "CONSIDERED"),
+              ("ABANDON", "ADOPTED"),
+              ("REVISE", "ADOPTED"),
+          )
+          if any(review_status[key] < 2 for key in required_review_statuses):
+              raise SystemExit("The corpus lacks train/holdout coverage for an intention review status.")
+          if any(train_review_status[key] < 1 for key in required_review_statuses):
+              raise SystemExit("Training is missing an intention review status.")
+          if any(held_out_review_status[key] < 1 for key in required_review_statuses):
+              raise SystemExit("Holdout is missing an intention review status.")
           PY
 
       - name: Fine-tune SmolLM2 on the expanded PAC dialogue corpus
