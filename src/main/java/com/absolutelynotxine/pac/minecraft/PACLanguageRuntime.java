@@ -54,6 +54,7 @@ public final class PACLanguageRuntime {
             A player's or peer's statement is a report, not your own observation. Do not turn it into "I saw" or a confirmed fact.
             MEMORY entries named unimplemented_intent_proposal are past proposals, not proof that an action was attempted, completed, possible or accepted by another subject.
             ATTENTION is your current internal focus, not proof that an object, place or event exists in the world.
+            AFFECT and MOTIVATION are bounded internal computational signals. They may inform what deserves attention but are not external facts, commands or proof of human-like feelings.
             QUESTIONS lists unresolved cognitive goals and intentions; an adopted goal is still a goal, not proof it has been attempted or completed.
             If something is unknown, say so or ask where it is. Never invent a campfire, shelter, workbench, cooking place or other familiar prop.
             """;
@@ -110,7 +111,22 @@ public final class PACLanguageRuntime {
             Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
             Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object.
             """;
+    private static final String INTERNAL_REVIEW_OUTPUT_CONTRACT = """
+            TASK=reply-json
+            OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+            This is private internal deliberation. It is not a message to a player or another subject.
+            action must be exactly NONE. Do not select a motor action or propose a new immediate action during this review.
+            intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when there is no reason to change an existing intention.
+            reviewed_intent must exactly match one entry in INTENTIONS. Never invent a review target or review an intention that is not listed.
+            revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
+            ADOPT is valid only for status=CONSIDERED and means retain the intention as a personal goal, not execute it. For status=ADOPTED, do not choose ADOPT again. ABANDON ends pursuit while preserving history. REVISE replaces the old wording with a new proposal.
+            Review a goal only when your own current priorities, available evidence, or recent experience give you a reason to keep, drop or revise it. Do not manufacture a change merely because a review was requested.
+            reply must be exactly [SILENCE]. This review is private and must never produce spoken text.
+            report_person must be empty and report_sentiment must be neutral.
+            Never add Markdown, explanations, extra fields, or text outside the JSON object.
+            """;
     private static final int MAX_PROMPT_MEMORY_ITEMS = 8;
+    private static final int INTERNAL_REVIEW_MAX_OUTPUT_TOKENS = 192;
     private static final int MAX_REPLY_CHARS = SpeechMessage.MAX_CONTENT_LENGTH;
     private static final ConcurrentMap<UUID, Boolean> ACTIVE_SUBJECTS = new ConcurrentHashMap<>();
     private static volatile Settings settings;
@@ -163,6 +179,43 @@ public final class PACLanguageRuntime {
         return submit(subject.getUUID(), prompt)
                 .thenApply(raw -> parseLanguageTurn(raw)
                         .withVisibleItemTarget(prompt.visibleItemTargetId()));
+    }
+
+    /**
+     * Runs a private intention review without creating a social message.
+     * The caller applies only the structured review decision; action and reply
+     * fields are intentionally ignored by the internal-deliberation coordinator.
+     */
+    public static CompletableFuture<LanguageTurn> generateInternalReviewTurn(
+            PACSubjectEntity subject
+    ) {
+        if (subject == null || !subject.isAlive() || !isServerThread(subject)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("Internal intention review must be captured on the subject's server thread."));
+        }
+        if (!subject.mind().reasoningCore().hasReviewableIntentions()) {
+            return CompletableFuture.completedFuture(new LanguageTurn(
+                    SILENCE, ActionIntent.NONE, "", "", false, null));
+        }
+        Prompt prompt = buildInternalReviewPrompt(subject);
+        return submit(subject.getUUID(), prompt)
+                .thenApply(PACLanguageRuntime::parseLanguageTurn)
+                .thenApply(PACLanguageRuntime::sanitizeInternalReviewTurn);
+    }
+
+    static LanguageTurn sanitizeInternalReviewTurn(LanguageTurn generated) {
+        if (generated == null) {
+            return new LanguageTurn(SILENCE, ActionIntent.NONE, "", "", false, null);
+        }
+        return new LanguageTurn(
+                SILENCE,
+                ActionIntent.NONE,
+                "",
+                "",
+                false,
+                null,
+                generated.intentionReview()
+        );
     }
 
     /**
@@ -486,9 +539,25 @@ public final class PACLanguageRuntime {
     private static String request(Settings current, Prompt prompt) {
         String completeContext = prompt.system();
         if (!prompt.user().isBlank()) completeContext += "\n" + prompt.user();
+        int maxOutputTokens = prompt.maxOutputTokens() > 0
+                ? prompt.maxOutputTokens() : current.maxOutputTokens();
+        String persona = prompt.system().contains("MODE=private-intention-review")
+                ? buildInternalReviewPersonaInstruction()
+                : buildSpokenPersonaInstruction();
         String generated = PACSmolLanguageModel.getInstance().generate(
-                buildSpokenPersonaInstruction(), completeContext, current.maxOutputTokens());
+                persona, completeContext, maxOutputTokens);
         return sanitizeGeneratedText(generated);
+    }
+
+    private static String buildInternalReviewPersonaInstruction() {
+        return """
+                You are an individual PAC tribe subject performing a private internal review.
+                There is no addressee and no social exchange is taking place.
+                Do not speak to a player or another subject. Do not narrate thoughts as dialogue.
+                Do not propose or execute an immediate motor action.
+                Review only the exact personal intentions supplied in the current context.
+                Return the structured JSON contract supplied in the context. The reply must remain [SILENCE].
+                """;
     }
 
     private static String buildSpokenPersonaInstruction() {
@@ -602,6 +671,53 @@ public final class PACLanguageRuntime {
         return new Prompt(
                 context.toString(), "",
                 visibleItem == null ? null : visibleItem.entityId());
+    }
+
+    private static Prompt buildInternalReviewPrompt(PACSubjectEntity subject) {
+        StringBuilder context = new StringBuilder(1_000);
+        context.append("[PAC_DIALOGUE_V1]\n")
+                .append("MODE=private-intention-review\n")
+                .append("SUBJECT=").append(subject.getDisplayName().getString()).append('\n')
+                .append("LANGUAGE=English\n")
+                .append("GROUNDING_RULES=").append(GROUNDING_RULES.replaceAll("[\\r\\n]+", " ")).append('\n')
+                .append("ACTIVITY=").append(shorten(subject.describeCurrentAction(), 90)).append('\n')
+                .append("DESTINATION=").append(shorten(subject.describeCurrentDestination(), 90)).append('\n')
+                .append("PLAN=").append(shorten(tribePlanContext(subject), 160)).append('\n')
+                .append("INVENTORY=").append(shorten(subject.describeInventory(), 120)).append('\n')
+                .append("VISIBLE_COLLECTIBLE_ITEM=none\n")
+                .append("MEMORY=").append(shorten(recentMemoryText(subject), 180)).append('\n')
+                .append("BELIEFS=").append(shorten(
+                        subject.mind().reasoningCore().languageContext(5), 140)).append('\n')
+                .append(privateReviewStateContext(subject.mind())).append('\n')
+                .append(cognitiveFocusContext(subject.mind())).append('\n')
+                .append("RECENT_CONVERSATION=").append(
+                        subject.conversationState().promptContext(
+                                PACConversationStateData.LANGUAGE_CONTEXT_MAX_CHARS
+                        )).append('\n')
+                .append("MESSAGE=You have a quiet moment to reconsider your own current intentions. "
+                        + "Use only the intentions listed below. Keep them unchanged when no review is warranted.\n");
+        return new Prompt(
+                context.toString() + INTERNAL_REVIEW_OUTPUT_CONTRACT,
+                "", null, INTERNAL_REVIEW_MAX_OUTPUT_TOKENS);
+    }
+
+    static String internalReviewOutputContract() {
+        return INTERNAL_REVIEW_OUTPUT_CONTRACT;
+    }
+
+    static String privateReviewStateContext(PACMind mind) {
+        if (mind == null) return "AFFECT=unknown\nMOTIVATION=unknown";
+        var state = mind.snapshot().affect();
+        var motivation = mind.motivationSnapshot();
+        return "AFFECT=valence=" + format(state.valence())
+                + ", arousal=" + format(state.arousal())
+                + ", social_belonging=" + format(state.socialBelonging())
+                + ", grief_load=" + format(state.griefLoad())
+                + ", uncertainty=" + format(state.uncertainty())
+                + "\nMOTIVATION=curiosity=" + format(motivation.curiosity())
+                + ", social_approach=" + format(motivation.socialApproach())
+                + ", attention_activation=" + format(motivation.attentionActivation())
+                + ", focus=" + shorten(motivation.attendedConcept(), 120);
     }
 
     /**
@@ -770,9 +886,15 @@ public final class PACLanguageRuntime {
         }
     }
 
-    private record Prompt(String system, String user, UUID visibleItemTargetId) {
+    private record Prompt(
+            String system, String user, UUID visibleItemTargetId, int maxOutputTokens
+    ) {
+        private Prompt(String system, String user, UUID visibleItemTargetId) {
+            this(system, user, visibleItemTargetId, 0);
+        }
+
         private Prompt(String system, String user) {
-            this(system, user, null);
+            this(system, user, null, 0);
         }
     }
 

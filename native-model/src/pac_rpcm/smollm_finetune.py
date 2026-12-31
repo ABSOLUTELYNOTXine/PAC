@@ -87,10 +87,26 @@ Set report_sentiment to negative only for a grounded warning about that named pe
 Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 
 
+INTERNAL_REVIEW_OUTPUT_CONTRACT = """TASK=reply-json
+OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+This is private internal deliberation. It is not a message to a player or another subject.
+action must be exactly NONE. Do not select a motor action or propose a new immediate action during this review.
+intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when there is no reason to change an existing intention.
+reviewed_intent must exactly match one entry in INTENTIONS. Never invent a review target or review an intention that is not listed.
+revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
+ADOPT is valid only for status=CONSIDERED and means retain the intention as a personal goal, not execute it. For status=ADOPTED, do not choose ADOPT again. ABANDON ends pursuit while preserving history. REVISE replaces the old wording with a new proposal.
+Review a goal only when your own current priorities, available evidence, or recent experience give you a reason to keep, drop or revise it. Do not manufacture a change merely because a review was requested.
+reply must be exactly [SILENCE]. This review is private and must never produce spoken text.
+report_person must be empty and report_sentiment must be neutral.
+Never add Markdown, explanations, extra fields, or text outside the JSON object."""
+
+
 def training_prompt(prompt: str) -> str:
     """Build a mode-specific prompt matching the in-game output contract."""
     prefix = prompt.strip()
     context_defaults = (
+        ("AFFECT=", "AFFECT=unknown"),
+        ("MOTIVATION=", "MOTIVATION=unknown"),
         ("ATTENTION=", "ATTENTION=idle"),
         ("INTENTIONS=", "INTENTIONS=No proposed intentions are currently awaiting review."),
         ("VISIBLE_COLLECTIBLE_ITEM=", "VISIBLE_COLLECTIBLE_ITEM=none"),
@@ -114,11 +130,12 @@ def training_prompt(prompt: str) -> str:
             prefix += f"\n{line}"
 
     message = _message_from_prompt(prefix)
-    contract = (
-        INITIATIVE_OUTPUT_CONTRACT
-        if message.startswith("Speak to ")
-        else OUTPUT_CONTRACT
-    )
+    if "MODE=private-intention-review" in prefix:
+        contract = INTERNAL_REVIEW_OUTPUT_CONTRACT
+    elif message.startswith("Speak to "):
+        contract = INITIATIVE_OUTPUT_CONTRACT
+    else:
+        contract = OUTPUT_CONTRACT
     if "TASK=reply-json" in prefix:
         prefix = prefix.split("TASK=reply-json", 1)[0].rstrip()
     return f"{prefix}\n{contract}"
@@ -277,6 +294,17 @@ def review_target_status(prompt: str, payload: dict[str, object]) -> str | None:
     raise ValueError("reviewed intention is not present in the prompt's INTENTIONS context")
 
 
+def is_valid_private_review_payload(prompt: str, payload: dict[str, object]) -> bool:
+    if "MODE=private-intention-review" not in prompt:
+        return True
+    return (
+        payload.get("action") == "NONE"
+        and payload.get("reply") == "[SILENCE]"
+        and payload.get("report_person") == ""
+        and payload.get("report_sentiment") == "neutral"
+    )
+
+
 def load_examples(path: Path) -> list[tuple[str, str]]:
     examples: list[tuple[str, str]] = []
     seen_prompts: set[str] = set()
@@ -301,6 +329,8 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         payload = json.loads(completion)
         if not isinstance(payload, dict) or not is_valid_payload_schema(payload):
             raise ValueError(f"invalid structured reply target at corpus line {line_number}")
+        if not is_valid_private_review_payload(prompt, payload):
+            raise ValueError(f"private intention review must use NONE action, SILENCE reply and empty social-report fields at corpus line {line_number}")
         if payload.get("intent_decision", "NONE") != "NONE":
             try:
                 review_target_status(prompt, payload)
@@ -350,7 +380,9 @@ def split_examples(
             raise ValueError(f"unsupported action target at example {index}: {action!r}")
         action_group = intention_loss_class(action)
         message = _message_from_prompt(prompt)
-        if message.startswith("Speak to "):
+        if "MODE=private-intention-review" in prompt:
+            interaction_type = "internal_review"
+        elif message.startswith("Speak to "):
             interaction_type = "initiative"
         elif _has_recent_conversation_context(prompt):
             interaction_type = "incoming_contextual"
@@ -434,7 +466,9 @@ def dialogue_training_group_key(prompt: str, completion: str) -> str:
     action_group = intention_loss_class(action)
 
     message = _message_from_prompt(prompt)
-    if message.startswith("Speak to "):
+    if "MODE=private-intention-review" in prompt:
+        mode = "internal_review"
+    elif message.startswith("Speak to "):
         reply = payload.get("reply") if isinstance(payload, dict) else ""
         mode = (
             "initiative_silence"
@@ -807,7 +841,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
 
     for prompt, expected in selected:
         source_message = _message_from_prompt(prompt)
-        if source_message.startswith("Speak to "):
+        if "MODE=private-intention-review" in prompt:
+            interaction_type = "internal_review"
+        elif source_message.startswith("Speak to "):
             interaction_type = "initiative"
         elif _has_recent_conversation_context(prompt):
             interaction_type = "incoming_contextual"
@@ -918,7 +954,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 valid_review_schema += 1
                 bucket["valid_review_schema"] += 1
 
-        if interaction_type == "initiative" and predicted_action == "NONE":
+        if interaction_type in {"initiative", "internal_review"} and predicted_action == "NONE":
             bucket["none_action_predictions"] += 1
 
         expected_actions.append(expected_action)

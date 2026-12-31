@@ -19,6 +19,8 @@ from pac_rpcm.smollm_finetune import (
     weighted_causal_lm_batch_loss, action_value_token_mask, review_value_token_mask,
     validate_action_token_coverage, validate_review_token_coverage,
     _has_recent_conversation_context, _message_from_prompt, review_target_status,
+    is_valid_private_review_payload,
+    is_valid_private_review_payload,
 )
 
 
@@ -334,6 +336,286 @@ class PACSmolFineTuneTests(unittest.TestCase):
             explicit_prompt,
         )
         self.assertEqual(_message_from_prompt(explicit_prompt), "What are you considering?")
+
+    def test_private_review_prompt_uses_the_silent_non_actuating_contract(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "SUBJECT=Ash\nATTENTION=cognitive_goal:consider_proposed_intention:check the river crossing\n"
+            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+            "MESSAGE=You have a quiet moment to reconsider your own current intentions.\n"
+            "TASK=reply-json"
+        )
+        payload = {
+            "action": "NONE",
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "check the river crossing",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+
+        built = training_prompt(prompt)
+        self.assertIn("MODE=private-intention-review", built)
+        self.assertIn("action must be exactly NONE", built)
+        self.assertIn("reply must be exactly [SILENCE]", built)
+        self.assertIn("private internal deliberation", built)
+        self.assertIn("AFFECT=unknown", built)
+        self.assertIn("MOTIVATION=unknown", built)
+        self.assertEqual(_message_from_prompt(built),
+                         "You have a quiet moment to reconsider your own current intentions.")
+        self.assertTrue(is_valid_private_review_payload(prompt, payload))
+        private_group = dialogue_training_group_key(prompt, json.dumps(payload))
+        incoming_group = dialogue_training_group_key(
+            prompt.replace("MODE=private-intention-review\n", ""),
+            json.dumps(dict(payload, reply="I will keep that in mind.")),
+        )
+        self.assertTrue(private_group.endswith(":internal_review"))
+        self.assertFalse(private_group.endswith(":incoming"))
+        self.assertTrue(incoming_group.endswith(":incoming"))
+
+        stateful_prompt = prompt.replace(
+            "SUBJECT=Ash\n",
+            "SUBJECT=Ash\n"
+            "AFFECT=valence=-0.10, arousal=0.40, social_belonging=0.50, grief_load=0.05, uncertainty=0.65\n"
+            "MOTIVATION=curiosity=0.68, social_approach=0.63, attention_activation=0.85, focus=cognitive_goal:river\n",
+        )
+        stateful_built = training_prompt(stateful_prompt)
+        self.assertIn("AFFECT=valence=-0.10", stateful_built)
+        self.assertIn("MOTIVATION=curiosity=0.68", stateful_built)
+        self.assertNotIn("AFFECT=unknown", stateful_built)
+        self.assertNotIn("MOTIVATION=unknown", stateful_built)
+
+    def test_private_review_payload_rejects_speech_actions_and_social_reports(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+            "MESSAGE=You have a quiet moment.\nTASK=reply-json"
+        )
+        valid = {
+            "action": "NONE",
+            "intent_decision": "NONE",
+            "reviewed_intent": "",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+        self.assertTrue(is_valid_private_review_payload(prompt, valid))
+        self.assertFalse(is_valid_private_review_payload(
+            prompt, dict(valid, action="FOLLOW_SPEAKER")
+        ))
+        self.assertFalse(is_valid_private_review_payload(
+            prompt, dict(valid, reply="I will keep thinking about it.")
+        ))
+        self.assertFalse(is_valid_private_review_payload(
+            prompt, dict(valid, report_person="Flint", report_sentiment="negative")
+        ))
+
+    def test_internal_review_is_a_separate_training_and_holdout_interaction_type(self):
+        def row(index, mode):
+            message = (
+                "You have a quiet moment to reconsider your own current intentions."
+                if mode == "internal_review"
+                else f"Please keep this goal in mind {index}."
+            )
+            prompt = (
+                "[PAC_DIALOGUE_V1]\n"
+                + ("MODE=private-intention-review\n" if mode == "internal_review" else "")
+                + "SUBJECT=Ash\n"
+                + "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+                + f"MESSAGE={message}\nTASK=reply-json"
+            )
+            payload = {
+                "action": "NONE",
+                "intent_decision": "ADOPT",
+                "reviewed_intent": "check the river crossing",
+                "revised_intent": "",
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "[SILENCE]" if mode == "internal_review" else "I will keep that in mind.",
+            }
+            return prompt, json.dumps(payload)
+
+        examples = [
+            row(1, "internal_review"),
+            row(2, "internal_review"),
+            row(1, "incoming"),
+            row(2, "incoming"),
+        ]
+        self.assertTrue(dialogue_training_group_key(*examples[0]).endswith(":internal_review"))
+        self.assertTrue(dialogue_training_group_key(*examples[2]).endswith(":incoming"))
+        train, held_out = split_examples(examples, 0.5, 73)
+        for mode in ("internal_review", "incoming"):
+            self.assertTrue(any(
+                ("MODE=private-intention-review" in prompt) == (mode == "internal_review")
+                for prompt, _ in train
+            ))
+            self.assertTrue(any(
+                ("MODE=private-intention-review" in prompt) == (mode == "internal_review")
+                for prompt, _ in held_out
+            ))
+
+    def test_held_out_report_measures_private_review_as_a_non_speaking_mode(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "SUBJECT=Ash\n"
+            "INTENTIONS=- status=ADOPTED; intention=keep watch near the river crossing\n"
+            "MESSAGE=You have a quiet moment to reconsider your own current intentions.\n"
+            "TASK=reply-json"
+        )
+        payload = {
+            "action": "NONE",
+            "intent_decision": "NONE",
+            "reviewed_intent": "",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+        target = json.dumps(payload)
+        metrics = evaluate_generation(
+            FakeEvaluationModel(),
+            FakeEvaluationTokenizer([target]),
+            [(prompt, target)],
+            torch.device("cpu"),
+        )
+        internal = metrics["interaction_quality"]["internal_review"]
+        self.assertEqual(internal["examples"], 1)
+        self.assertEqual(internal["valid_review_schema_rate"], 1.0)
+        self.assertEqual(internal["silence_rate"], 1.0)
+        self.assertEqual(internal["none_action_rate"], 1.0)
+
+    def test_private_review_prompt_uses_the_silent_non_actuating_contract(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "SUBJECT=Ash\nATTENTION=cognitive_goal:consider_proposed_intention:check the river crossing\n"
+            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+            "MESSAGE=You have a quiet moment to reconsider your own current intentions.\n"
+            "TASK=reply-json"
+        )
+        payload = {
+            "action": "NONE",
+            "intent_decision": "ADOPT",
+            "reviewed_intent": "check the river crossing",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+
+        built = training_prompt(prompt)
+        self.assertIn("MODE=private-intention-review", built)
+        self.assertIn("action must be exactly NONE", built)
+        self.assertIn("reply must be exactly [SILENCE]", built)
+        self.assertIn("private internal deliberation", built)
+        self.assertEqual(
+            _message_from_prompt(built),
+            "You have a quiet moment to reconsider your own current intentions.",
+        )
+        self.assertTrue(is_valid_private_review_payload(prompt, payload))
+        private_group = dialogue_training_group_key(prompt, json.dumps(payload))
+        incoming_prompt = prompt.replace("MODE=private-intention-review\n", "")
+        incoming_payload = dict(payload, reply="I will keep that in mind.")
+        incoming_group = dialogue_training_group_key(incoming_prompt, json.dumps(incoming_payload))
+        self.assertTrue(private_group.endswith(":internal_review"))
+        self.assertTrue(incoming_group.endswith(":incoming"))
+
+    def test_private_review_payload_rejects_speech_actions_and_social_reports(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+            "MESSAGE=You have a quiet moment.\nTASK=reply-json"
+        )
+        valid = {
+            "action": "NONE",
+            "intent_decision": "NONE",
+            "reviewed_intent": "",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+        self.assertTrue(is_valid_private_review_payload(prompt, valid))
+        self.assertFalse(is_valid_private_review_payload(prompt, dict(valid, action="FOLLOW_SPEAKER")))
+        self.assertFalse(is_valid_private_review_payload(prompt, dict(valid, reply="I will keep thinking about it.")))
+        self.assertFalse(is_valid_private_review_payload(
+            prompt, dict(valid, report_person="Flint", report_sentiment="negative")
+        ))
+
+    def test_internal_review_is_a_separate_training_and_holdout_interaction_type(self):
+        def row(index, mode):
+            message = (
+                "You have a quiet moment to reconsider your own current intentions."
+                if mode == "internal_review"
+                else f"Please keep this goal in mind {index}."
+            )
+            prompt = (
+                "[PAC_DIALOGUE_V1]\n"
+                + ("MODE=private-intention-review\n" if mode == "internal_review" else "")
+                + "SUBJECT=Ash\n"
+                + "INTENTIONS=- status=CONSIDERED; intention=check the river crossing\n"
+                + f"MESSAGE={message}\nTASK=reply-json"
+            )
+            payload = {
+                "action": "NONE",
+                "intent_decision": "ADOPT",
+                "reviewed_intent": "check the river crossing",
+                "revised_intent": "",
+                "report_person": "",
+                "report_sentiment": "neutral",
+                "reply": "[SILENCE]" if mode == "internal_review" else "I will keep that in mind.",
+            }
+            return prompt, json.dumps(payload)
+
+        examples = [
+            row(1, "internal_review"),
+            row(2, "internal_review"),
+            row(1, "incoming"),
+            row(2, "incoming"),
+        ]
+        self.assertTrue(dialogue_training_group_key(*examples[0]).endswith(":internal_review"))
+        self.assertTrue(dialogue_training_group_key(*examples[2]).endswith(":incoming"))
+        train, held_out = split_examples(examples, 0.5, 73)
+        for mode in ("internal_review", "incoming"):
+            self.assertTrue(any(
+                ("MODE=private-intention-review" in prompt) == (mode == "internal_review")
+                for prompt, _ in train
+            ))
+            self.assertTrue(any(
+                ("MODE=private-intention-review" in prompt) == (mode == "internal_review")
+                for prompt, _ in held_out
+            ))
+
+    def test_held_out_report_measures_private_review_as_a_non_speaking_mode(self):
+        prompt = (
+            "[PAC_DIALOGUE_V1]\nMODE=private-intention-review\n"
+            "SUBJECT=Ash\n"
+            "INTENTIONS=- status=ADOPTED; intention=keep watch near the river crossing\n"
+            "MESSAGE=You have a quiet moment to reconsider your own current intentions.\n"
+            "TASK=reply-json"
+        )
+        payload = {
+            "action": "NONE",
+            "intent_decision": "NONE",
+            "reviewed_intent": "",
+            "revised_intent": "",
+            "report_person": "",
+            "report_sentiment": "neutral",
+            "reply": "[SILENCE]",
+        }
+        target = json.dumps(payload)
+        metrics = evaluate_generation(
+            FakeEvaluationModel(),
+            FakeEvaluationTokenizer([target]),
+            [(prompt, target)],
+            torch.device("cpu"),
+        )
+        internal = metrics["interaction_quality"]["internal_review"]
+        self.assertEqual(internal["examples"], 1)
+        self.assertEqual(internal["valid_review_schema_rate"], 1.0)
+        self.assertEqual(internal["silence_rate"], 1.0)
+        self.assertEqual(internal["none_action_rate"], 1.0)
 
     def test_load_examples_preserves_explicit_review_decision_and_target(self):
         rows = []
@@ -1492,6 +1774,40 @@ class PACSmolFineTuneTests(unittest.TestCase):
         ]
         self.assertGreaterEqual(len(recent_open_examples), 20)
         self.assertGreaterEqual(len(initiative_open_examples), 5)
+
+        private_review_examples = [
+            (prompt, target) for prompt, target in examples
+            if "MODE=private-intention-review" in prompt
+        ]
+        self.assertGreaterEqual(len(private_review_examples), 12)
+        private_review_strata = {}
+        for prompt, target in private_review_examples:
+            payload = json.loads(target)
+            self.assertEqual(payload["action"], "NONE")
+            self.assertEqual(payload["reply"], "[SILENCE]")
+            self.assertEqual(payload["report_person"], "")
+            self.assertEqual(payload["report_sentiment"], "neutral")
+            self.assertIn("AFFECT=", prompt)
+            self.assertIn("MOTIVATION=", prompt)
+            decision = payload["intent_decision"]
+            if decision != "NONE":
+                intentions = prompt.split("INTENTIONS=", 1)[1].split("\n", 1)[0]
+                self.assertIn("intention=" + payload["reviewed_intent"], intentions)
+                status = "ADOPTED" if "status=ADOPTED" in intentions else "CONSIDERED"
+                if decision == "ADOPT":
+                    self.assertEqual(status, "CONSIDERED")
+                private_review_strata[(decision, status)] = (
+                    private_review_strata.get((decision, status), 0) + 1
+                )
+        for review_key in (
+            ("ADOPT", "CONSIDERED"),
+            ("ABANDON", "CONSIDERED"),
+            ("REVISE", "CONSIDERED"),
+            ("ABANDON", "ADOPTED"),
+            ("REVISE", "ADOPTED"),
+        ):
+            self.assertGreaterEqual(private_review_strata.get(review_key, 0), 2)
+
         # Reports of discoveries are not commands to follow the speaker.
         observational_messages = {
             "I found running water east of here.",

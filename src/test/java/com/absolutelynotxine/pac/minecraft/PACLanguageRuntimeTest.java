@@ -3,6 +3,7 @@ package com.absolutelynotxine.pac.minecraft;
 import com.absolutelynotxine.pac.communication.SpeechMessage;
 import com.absolutelynotxine.pac.core.Experience;
 import com.absolutelynotxine.pac.core.PACMind;
+import com.absolutelynotxine.pac.core.PACReasoningCore;
 
 import java.util.Map;
 import java.util.UUID;
@@ -38,6 +39,93 @@ class PACLanguageRuntimeTest {
         assertEquals("[SILENCE]",
                 PACLanguageRuntime.sanitizeGeneratedText("[SILENCE] because nothing is relevant"));
         assertEquals("", PACLanguageRuntime.sanitizeGeneratedText("   "));
+    }
+
+    @Test
+    void privateReviewStateContextIncludesAffectAndMotivationSignals() {
+        PACMind mind = new PACMind(UUID.randomUUID());
+        mind.experience(new Experience(
+                1L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:check the river crossing",
+                UUID.randomUUID(),
+                Map.of(
+                        "personal_relevance", 0.75D,
+                        "novelty", 0.45D,
+                        "proposal_only", 1.0D,
+                        "executed", 0.0D
+                )
+        ));
+        mind.advance(0.05D, 10L);
+
+        String context = PACLanguageRuntime.privateReviewStateContext(mind);
+
+        assertTrue(context.startsWith("AFFECT=valence="));
+        assertTrue(context.contains(", social_belonging="));
+        assertTrue(context.contains(", grief_load="));
+        assertTrue(context.contains(", uncertainty="));
+        assertTrue(context.contains("\nMOTIVATION=curiosity="));
+        assertTrue(context.contains(", social_approach="));
+        assertTrue(context.contains(", attention_activation="));
+        assertTrue(context.contains("focus=cognitive_goal:"));
+    }
+
+    @Test
+    void privateReviewSanitizerRemovesUnexpectedSpeechActionsAndSocialReports() {
+        PACLanguageRuntime.LanguageTurn generated = PACLanguageRuntime.parseLanguageTurn(
+                """
+                {"action":"FOLLOW_SPEAKER","intent_decision":"REVISE",
+                 "reviewed_intent":"move closer to the river",
+                 "revised_intent":"watch the river from higher ground",
+                 "report_person":"Flint","report_sentiment":"negative",
+                 "reply":"Come with me. The river is dangerous."}
+                """
+        );
+
+        PACLanguageRuntime.LanguageTurn privateTurn =
+                PACLanguageRuntime.sanitizeInternalReviewTurn(generated);
+
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, privateTurn.action());
+        assertFalse(privateTurn.hasAction());
+        assertFalse(privateTurn.shouldSpeak());
+        assertEquals("[SILENCE]", privateTurn.reply());
+        assertEquals("", privateTurn.reportPerson());
+        assertFalse(privateTurn.negativeSocialReport());
+        assertEquals(PACReasoningCore.IntentionReviewDecision.REVISE,
+                privateTurn.intentionReview().decision());
+        assertEquals("watch the river from higher ground",
+                privateTurn.intentionReview().revisedIntent());
+    }
+
+    @Test
+    void privateIntentionReviewContractCannotSpeakOrIssueAnImmediateAction() {
+        String contract = PACLanguageRuntime.internalReviewOutputContract();
+
+        assertTrue(contract.startsWith("TASK=reply-json"));
+        assertTrue(contract.contains("action must be exactly NONE"));
+        assertTrue(contract.contains("reply must be exactly [SILENCE]"));
+        assertTrue(contract.contains("This is private internal deliberation"));
+        assertTrue(contract.contains("reviewed_intent must exactly match one entry in INTENTIONS"));
+        assertTrue(contract.contains("Never add Markdown, explanations, extra fields"));
+    }
+
+    @Test
+    void parsesPrivateReviewDecisionWithoutCreatingSpeechOrMotorIntent() {
+        PACLanguageRuntime.LanguageTurn turn = PACLanguageRuntime.parseLanguageTurn(
+                """
+                {"action":"NONE","intent_decision":"REVISE",
+                 "reviewed_intent":"move closer to the river",
+                 "revised_intent":"watch the river from higher ground",
+                 "report_person":"","report_sentiment":"neutral","reply":"[SILENCE]"}
+                """
+        );
+
+        assertEquals(PACLanguageRuntime.ActionIntent.NONE, turn.action());
+        assertFalse(turn.hasAction());
+        assertFalse(turn.shouldSpeak());
+        assertEquals("watch the river from higher ground",
+                turn.intentionReview().revisedIntent());
+        assertTrue(turn.hasIntentionReview());
     }
 
     @Test

@@ -43,4 +43,33 @@ final class PACMindReasoningPersistenceTest {
         assertTrue(snapshot.activeGoalCount() > 0);
         assertEquals(0, snapshot.selfModel().totalActionTrials());
     }
+
+    @Test
+    void privateIntentionReviewCadencePersistsAcrossMindReloads() {
+        UUID subjectId = UUID.randomUUID();
+        PACMind original = new PACMind(subjectId);
+        original.experience(new Experience(
+                10L,
+                Experience.Kind.REFLECTION,
+                "unimplemented_intent_proposal:warn Flint about the cave",
+                UUID.randomUUID(),
+                Map.of("proposal_only", 1.0D, "executed", 0.0D)
+        ));
+
+        assertFalse(new PACMind(UUID.randomUUID())
+                .tryBeginInternalIntentionReview(100L, 600L));
+        assertTrue(original.tryBeginInternalIntentionReview(100L, 600L));
+        assertFalse(original.tryBeginInternalIntentionReview(699L, 600L));
+        assertEquals(100L, original.lastInternalIntentionReviewTick());
+
+        PACMind restored = PACMind.load(original.save());
+        assertEquals(100L, restored.lastInternalIntentionReviewTick());
+        assertFalse(restored.tryBeginInternalIntentionReview(699L, 600L));
+        assertTrue(restored.tryBeginInternalIntentionReview(700L, 600L));
+        assertEquals(700L, restored.lastInternalIntentionReviewTick());
+
+        assertTrue(restored.reasoningCore().abandonProposedIntention(
+                "warn Flint about the cave", "The subject no longer considers this necessary.", 710L));
+        assertFalse(restored.tryBeginInternalIntentionReview(1_300L, 600L));
+    }
 }

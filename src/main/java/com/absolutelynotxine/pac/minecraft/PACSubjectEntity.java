@@ -143,6 +143,7 @@ public final class PACSubjectEntity extends PathfinderMob {
             behaviorController.tick(this, serverLevel);
         }
         PACPeerInteraction.tick(this, serverLevel);
+        PACInternalDeliberationCoordinator.tick(this, serverLevel);
         PACBrainInferenceCoordinator.tick(this, serverLevel);
     }
 

@@ -480,4 +480,21 @@ final class PACReasoningCoreTest {
                 9L
         ));
     }
+
+    @Test
+    void reportsReviewableIntentionsOnlyWhileConsideredOrAdoptedGoalsRemainOpen() {
+        PACReasoningCore core = new PACReasoningCore(UUID.randomUUID());
+        assertFalse(core.hasReviewableIntentions());
+
+        core.considerProposedIntention("keep watch near the river crossing", null, 0.7D, 1L);
+        assertTrue(core.hasReviewableIntentions());
+
+        assertTrue(core.adoptProposedIntention(
+                "keep watch near the river crossing", "The subject chose this goal.", 2L));
+        assertTrue(core.hasReviewableIntentions());
+
+        assertTrue(core.abandonProposedIntention(
+                "keep watch near the river crossing", "The subject no longer needs this goal.", 3L));
+        assertFalse(core.hasReviewableIntentions());
+    }
 }
