@@ -9,7 +9,6 @@ on:
       - "native-model/src/pac_rpcm/smollm_finetune.py"
       - "native-model/tests/**"
       - "src/main/java/com/absolutelynotxine/pac/minecraft/PACLanguageRuntime.java"
-      - ".github/workflows/pac-smollm2-open-intentions-training.yml"
   workflow_dispatch:
     inputs:
       epochs:
@@ -143,12 +142,11 @@ jobs:
             --seed "$TRAIN_SEED"
 
       - name: Preserve the merged candidate for manual conversation testing
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pac-smollm2-135m-manual-test
           path: native-model/artifacts/smollm2-135m-pac-finetuned/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
       - name: Print held-out diagnostics without a quality gate
