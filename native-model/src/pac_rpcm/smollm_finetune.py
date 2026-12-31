@@ -42,48 +42,70 @@ EXECUTABLE_ACTIONS = frozenset({
     "NONE", "FOLLOW_SPEAKER", "STOP", "COLLECT_VISIBLE_ITEM",
 })
 MAX_INTENT_TEXT_CHARS = 256
+MAX_REVIEW_INTENT_CHARS = 240
+LEGACY_PAYLOAD_KEYS = frozenset({"reply", "action", "report_person", "report_sentiment"})
+REVIEW_PAYLOAD_KEYS = LEGACY_PAYLOAD_KEYS | frozenset({
+    "intent_decision", "reviewed_intent", "revised_intent",
+})
+INTENTION_REVIEW_DECISIONS = frozenset({"NONE", "ADOPT", "ABANDON", "REVISE"})
 
 OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
+reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
+revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
+ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
+Review decisions concern an existing item in INTENTIONS. The action field remains your immediate intention for this turn.
 The action field is a short free-form description of your immediate intention, or a concise label when that is clearer. It is not a closed enumeration and does not require a special naming format.
 Use NONE when you have no immediate action you currently intend to take. FOLLOW_SPEAKER, STOP and COLLECT_VISIBLE_ITEM are currently implemented Minecraft actions, not a limit on the intentions you may express.
-When another grounded intention better describes your decision, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive. Use your own concise wording.
+When another grounded intention better describes your decision, describe it naturally, for example "move closer to the river", "craft an oak door", "warn Flint about the cave" or "retreat toward the others". These examples are illustrative, not exhaustive.
 An action description is an intention proposal, not permission to execute an arbitrary game effect. Unimplemented intentions remain valid proposals and are not executed by guessing.
 For incoming messages:
 - FOLLOW_SPEAKER means leave this spot and accompany the speaker or travel with them. Choose it only when you independently decide to accompany them.
 - STOP means remain at the current position and stop moving. Choose it only when you decide to hold your position.
 - COLLECT_VISIBLE_ITEM means pick up an item. Choose it only when you decide to collect the real visible item named in the supplied context.
 - NONE means no immediate action intention is being proposed. It does not mean agreement, obedience or acceptance.
-Choose an intention based on the whole context, your current plans, needs, observations and relationships. You may accept, refuse, postpone or reinterpret a request. The selected intention must agree with the decision expressed in the reply. Do not infer an intention merely from a request or from a phrase you are writing.
-The reply field must be one plain JSON string containing one or two short natural spoken sentences, or exactly [SILENCE] when you deliberately choose not to speak. Silence is a valid communicative choice, not a fallback for uncertainty, missing context or malformed output. A silent turn may still carry an independent intention.
+Choose actions and reviews based on the whole context, your current goals, observations and relationships. You may refuse, postpone or reinterpret requests. Never infer approval from a request.
+The reply field must be one plain JSON string containing one or two short natural spoken sentences, or exactly [SILENCE] when you deliberately choose not to speak. Silence is a valid communicative choice and does not erase a separately selected action or intention review.
 Never put an object, array, action label, or second JSON structure inside reply.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 
-
 INITIATIVE_OUTPUT_CONTRACT = """TASK=reply-json
-OUTPUT=Return exactly one JSON object with these four string fields in this order: action, report_person, report_sentiment, reply.
+OUTPUT=Return exactly one JSON object with these seven string fields in this order: action, intent_decision, reviewed_intent, revised_intent, report_person, report_sentiment, reply.
+intent_decision must be NONE, ADOPT, ABANDON or REVISE. Use NONE when no existing proposal is being reviewed.
+reviewed_intent must exactly match one entry in INTENTIONS. Use an empty string when intent_decision is NONE. Never invent a review target.
+revised_intent must contain a concise replacement only when intent_decision is REVISE; otherwise use an empty string.
+ADOPT retains the selected proposal as a continuing personal goal, not an instruction to execute it. ABANDON stops pursuing it while preserving its history. REVISE abandons the old wording and stores the replacement as a new proposal.
+Review decisions concern an existing item in INTENTIONS. The action field remains your immediate intention for this turn.
 The action field may contain a short, free-form description of an intention you independently choose, or NONE when you have no immediate intention. The known Minecraft actions are not an exhaustive vocabulary. New descriptions are proposals and are retained without being executed by guesswork.
 The reply field must be one plain JSON string. Use one or two short natural spoken sentences when you have something useful to share that is grounded in personal memory, recent conversation, current activity, or current perception.
-Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Do not invent an update just to fill the reply. Silence does not erase an independently selected intention.
+Use exactly [SILENCE] when you deliberately choose not to speak or have no useful grounded information to share. Silence does not erase an independently selected action or intention review.
 Set report_person only when deliberately passing on a grounded warning about a named person; use that person's exact name. Otherwise use an empty string.
 Set report_sentiment to negative only for a grounded warning about that named person. Otherwise use neutral and an empty report_person.
 Do not put an object or nested JSON inside reply. Do not add Markdown, explanations, extra fields, or text before or after the JSON object."""
 
+
 def training_prompt(prompt: str) -> str:
     """Build a mode-specific prompt matching the in-game output contract."""
     prefix = prompt.strip()
-    if "VISIBLE_COLLECTIBLE_ITEM=" not in prefix:
-        visible_item_line = "VISIBLE_COLLECTIBLE_ITEM=none"
+    context_defaults = (
+        ("ATTENTION=", "ATTENTION=idle"),
+        ("INTENTIONS=", "INTENTIONS=No proposed intentions are currently awaiting review."),
+        ("VISIBLE_COLLECTIBLE_ITEM=", "VISIBLE_COLLECTIBLE_ITEM=none"),
+    )
+    for marker, line in context_defaults:
+        if marker in prefix:
+            continue
         if "\nTASK=reply-json" in prefix:
             prefix = prefix.replace(
                 "\nTASK=reply-json",
-                f"\n{visible_item_line}\nTASK=reply-json",
+                f"\n{line}\nTASK=reply-json",
                 1,
             )
         else:
-            prefix += f"\n{visible_item_line}"
+            prefix += f"\n{line}"
 
     message = _message_from_prompt(prefix)
     contract = (
@@ -128,11 +150,42 @@ def normalize_intent_text(value: str) -> str:
     return normalized
 
 
+def _valid_review_fields(payload: dict[str, object]) -> bool:
+    decision = payload.get("intent_decision", "NONE")
+    reviewed = payload.get("reviewed_intent", "")
+    revised = payload.get("revised_intent", "")
+    if not isinstance(decision, str) or decision not in INTENTION_REVIEW_DECISIONS:
+        return False
+    if not isinstance(reviewed, str) or not isinstance(revised, str):
+        return False
+    if len(reviewed) > MAX_REVIEW_INTENT_CHARS or len(revised) > MAX_REVIEW_INTENT_CHARS:
+        return False
+    if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in reviewed + revised):
+        return False
+    if decision == "NONE":
+        return not reviewed.strip() and not revised.strip()
+    if decision in {"ADOPT", "ABANDON"}:
+        return (
+            is_valid_intent_text(reviewed)
+            and len(reviewed.strip()) <= MAX_REVIEW_INTENT_CHARS
+            and not revised.strip()
+        )
+    if decision == "REVISE":
+        return (
+            is_valid_intent_text(reviewed)
+            and is_valid_intent_text(revised)
+            and len(reviewed.strip()) <= MAX_REVIEW_INTENT_CHARS
+            and len(revised.strip()) <= MAX_REVIEW_INTENT_CHARS
+            and reviewed.strip().casefold() != revised.strip().casefold()
+        )
+    return False
+
+
 def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
     if not isinstance(payload, dict):
         return False
-    required = {"reply", "action", "report_person", "report_sentiment"}
-    if set(payload) != required:
+    keys = set(payload)
+    if keys not in {LEGACY_PAYLOAD_KEYS, REVIEW_PAYLOAD_KEYS}:
         return False
     reply = payload.get("reply")
     action = payload.get("action")
@@ -140,11 +193,9 @@ def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
     sentiment = payload.get("report_sentiment")
     if not isinstance(reply, str) or not reply.strip():
         return False
-    # Reject common data-generation placeholders even though they are non-empty strings.
     reply_text = reply.strip()
     if reply_text.casefold() in {"undefined", "null", "n/a", "tbd", "placeholder"}:
         return False
-    # Reply is spoken text, never a second JSON object or array serialized as a string.
     if reply_text.startswith("{") or (
         reply_text.startswith("[") and reply_text.casefold() != "[silence]"
     ):
@@ -157,8 +208,15 @@ def is_valid_payload_schema(payload: dict[str, object] | None) -> bool:
         return False
     if sentiment == "neutral" and person.strip():
         return False
-    return True
+    return keys == LEGACY_PAYLOAD_KEYS or _valid_review_fields(payload)
 
+
+def is_valid_review_payload_schema(payload: dict[str, object] | None) -> bool:
+    return (
+        isinstance(payload, dict)
+        and set(payload) == REVIEW_PAYLOAD_KEYS
+        and is_valid_payload_schema(payload)
+    )
 
 def _message_from_prompt(prompt: str) -> str:
     if "MESSAGE=" not in prompt:
@@ -216,6 +274,9 @@ def load_examples(path: Path) -> list[tuple[str, str]]:
         # before its spoken reply, so canonicalise legacy rows to that order.
         canonical_payload = {
             "action": normalize_intent_text(payload["action"]),
+            "intent_decision": payload.get("intent_decision", "NONE"),
+            "reviewed_intent": payload.get("reviewed_intent", ""),
+            "revised_intent": payload.get("revised_intent", ""),
             "report_person": payload["report_person"],
             "report_sentiment": payload["report_sentiment"],
             "reply": payload["reply"],
@@ -573,6 +634,9 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
     selected = examples if limit <= 0 else examples[: min(limit, len(examples))]
     valid_json = 0
     valid_schema = 0
+    valid_review_schema = 0
+    review_decisions_expected: list[str] = []
+    review_decisions_predicted: list[str | None] = []
     nonempty_reply = 0
     valid_action = 0
     known_action = 0
@@ -599,6 +663,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "examples": 0,
             "valid_json": 0,
             "valid_schema": 0,
+            "valid_review_schema": 0,
             "spoken_replies": 0,
             "silence_replies": 0,
             "assistant_style_replies": 0,
@@ -638,10 +703,17 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         payload = parse_structured_output(text)
         candidate_reply = text
         schema_ok = False
+        review_schema_ok = False
+        predicted_review_decision: str | None = None
         expected_payload = parse_structured_output(expected)
         expected_action = (
             expected_payload.get("action") if expected_payload is not None else None
         )
+        expected_review_decision = (
+            expected_payload.get("intent_decision", "NONE")
+            if expected_payload is not None else "NONE"
+        )
+        review_decisions_expected.append(str(expected_review_decision))
         if not is_valid_intent_text(expected_action):
             raise ValueError("held-out PAC example has an invalid expected action label")
         expected_reply = expected_payload.get("reply") if expected_payload is not None else ""
@@ -681,9 +753,16 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                         assistant_style_replies += 1
                         bucket["assistant_style_replies"] += 1
             schema_ok = is_valid_payload_schema(payload)
+            review_schema_ok = is_valid_review_payload_schema(payload)
+            decision_value = payload.get("intent_decision", "NONE")
+            if isinstance(decision_value, str) and decision_value in INTENTION_REVIEW_DECISIONS:
+                predicted_review_decision = decision_value
             if schema_ok:
                 valid_schema += 1
                 bucket["valid_schema"] += 1
+            if review_schema_ok:
+                valid_review_schema += 1
+                bucket["valid_review_schema"] += 1
 
         if interaction_type == "initiative" and predicted_action == "NONE":
             bucket["none_action_predictions"] += 1
@@ -710,8 +789,12 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
                 "predicted_action": predicted_action or "INVALID_OR_MISSING",
                 "valid_json": str(payload is not None).lower(),
                 "valid_schema": str(schema_ok).lower(),
+                "valid_review_schema": str(review_schema_ok).lower(),
+                "expected_intent_decision": str(expected_review_decision),
+                "predicted_intent_decision": predicted_review_decision or "INVALID_OR_MISSING",
             })
             sampled_groups[sample_group] = sampled_groups.get(sample_group, 0) + 1
+        review_decisions_predicted.append(predicted_review_decision)
 
     denominator = float(len(selected)) if selected else 1.0
     interaction_quality: dict[str, dict[str, float | int]] = {}
@@ -722,6 +805,7 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
             "examples": counts["examples"],
             "valid_json_rate": counts["valid_json"] / count,
             "valid_schema_rate": counts["valid_schema"] / count,
+            "valid_review_schema_rate": counts["valid_review_schema"] / count,
             "nonempty_reply_rate": spoken / count,
             "silence_rate": counts["silence_replies"] / count,
             "expected_silence_examples": counts["expected_silences"],
@@ -736,6 +820,12 @@ def evaluate_generation(model, tokenizer, examples, device, limit=0) -> dict[str
         "examples": len(selected),
         "valid_json_rate": valid_json / denominator,
         "valid_schema_rate": valid_schema / denominator,
+        "valid_review_schema_rate": valid_review_schema / denominator,
+        "review_decision_accuracy": (
+            sum(expected == predicted for expected, predicted
+                in zip(review_decisions_expected, review_decisions_predicted))
+            / denominator
+        ),
         "nonempty_reply_rate": nonempty_reply / denominator,
         "valid_action_rate": valid_action / denominator,
         "valid_intent_rate": valid_action / denominator,
