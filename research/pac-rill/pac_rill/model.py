@@ -60,6 +60,9 @@ class PACRillLM(nn.Module):
         self.event_map = nn.Linear(d, d, bias=False)
         self.gate_map = nn.Linear(d * 4, d, bias=True)
         self.predict_map = nn.Linear(d, d, bias=False)
+        self.memory_query = nn.Linear(d, d, bias=False)
+        self.memory_key = nn.Linear(d, d, bias=False)
+        self.memory_value = nn.Linear(d, d, bias=False)
 
         self.output_bias = nn.Parameter(torch.zeros(self.config.vocab_size))
         self.age_logits = nn.Parameter(torch.linspace(-1.5, 0.0, w))
@@ -84,6 +87,9 @@ class PACRillLM(nn.Module):
             self.event_map,
             self.gate_map,
             self.predict_map,
+            self.memory_query,
+            self.memory_key,
+            self.memory_value,
         ):
             nn.init.xavier_uniform_(module.weight)
             if module.bias is not None:
@@ -166,8 +172,19 @@ class PACRillLM(nn.Module):
 
         current = self.byte(input_ids)
         fast, slow, event, ring = state
-        age_weights = torch.softmax(self.age_logits, dim=0).view(1, -1, 1)
-        local_memory = torch.sum(ring * age_weights, dim=1)
+        query = self.memory_query(fast + slow + event)
+        keys = self.memory_key(ring)
+        values = self.memory_value(ring)
+        attention_scores = torch.sum(
+            keys * query.unsqueeze(1),
+            dim=-1,
+        ) / math.sqrt(self.config.d_model)
+        attention_scores = attention_scores + self.age_logits.view(1, -1)
+        attention_weights = torch.softmax(attention_scores, dim=-1)
+        local_memory = torch.sum(
+            values * attention_weights.unsqueeze(-1),
+            dim=1,
+        )
         memory_input = current + self.memory_gain * local_memory
 
         predicted_input = self.predict_map(fast + slow)
