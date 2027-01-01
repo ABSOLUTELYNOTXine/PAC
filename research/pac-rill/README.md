@@ -116,6 +116,14 @@ The exported graph processes exactly one token per call. Inputs are token_ids (i
 
 The exporter runs ONNX graph validation, compares ONNX Runtime output against PyTorch, and checks a second batch size. The graph deliberately does not contain a Python-unrolled sequence loop. The host owns the byte-generation loop, ASCII output constraint, message-stop handling, and per-subject state.
 
+## INT8 ONNX deployment
+
+After exporting and verifying the FP32 graph, quantize its matrix weights:
+
+    python -m pac_rill.quantize_onnx --source exports/pac-rill-step.onnx --out exports/pac-rill-step-int8.onnx
+
+This uses ONNX Runtime dynamic per-channel INT8 weight quantization for MatMul/Gemm operators. It does not quantize recurrent state tensors or change the Python training checkpoint. Keep the FP32 graph as the reference and test response quality, latency, and actual file size on the target runtime before choosing the INT8 graph. Quantization can change outputs; it is not automatically better for every tiny model.
+
 ## Tests
 
     python -m unittest discover -s tests -v
