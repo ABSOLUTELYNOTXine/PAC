@@ -128,6 +128,20 @@ After downloading and extracting the training artifact, open a terminal in the e
 
 On Windows, double-click run-chat.bat. It creates a Python 3.11 virtual environment, installs the pinned runtime dependency, and starts the chat. Type English messages. The conversation state persists during that process. Use /reset to start a new conversation and /quit to exit. This free-chat harness is for testing the trained speech model; it does not replace the PAC cognitive core or its speech-intent interface. The model is small and experimental, so replies may be repetitive or inaccurate.
 
+## Talk to PAC-Rill
+
+The from-scratch byte model in this research branch is an architecture experiment. It has a trained checkpoint, but its generated language is not reliable enough for conversation. Use the SmolLM2 speech backend for the interactive chat.
+
+On Windows, double-click `run-chat-smollm2.bat`. The first launch creates a separate Python 3.11 environment, installs `requirements-chat.txt`, and downloads `HuggingFaceTB/SmolLM2-135M-Instruct` from Hugging Face. An internet connection is required for the first model download. Later launches use the local model cache.
+
+You can also pass command-line options through the batch file, for example:
+
+    run-chat-smollm2.bat --device cpu
+    run-chat-smollm2.bat --temperature 0.4
+    run-chat-smollm2.bat --model C:\\Models\\SmolLM2-135M-Instruct
+
+Type English messages. Use `/reset` to clear the current conversation and `/quit` to exit. The chat history stays in memory only while the program is running. The speech model does not observe Minecraft or select actions; the PAC cognitive core remains authoritative for perception, memory, planning, and actions.
+
 ## ONNX export and verification
 
 Export and numerically compare the single-token graph with PyTorch:
