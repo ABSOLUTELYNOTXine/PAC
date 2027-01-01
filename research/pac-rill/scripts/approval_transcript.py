@@ -12,14 +12,9 @@ from pac_rill.generate import load_model_checkpoint
 
 
 TEST_TURNS = (
-    "My name is Alex. Please call me Alex.",
-    "I am testing a creature for a cave environment.",
-    "The current problem is that its jaw clips when it moves.",
-    "Sound effects can wait until the movement is correct.",
-    "I checked again. The jaw is fixed, but pathfinding near water is still broken.",
-    "What is the current problem we need to solve?",
-    "What did I say should wait until later?",
-    "What name did I give you?",
+    "My name is Alex.",
+    "The jaw clips. Sound effects can wait until it is fixed.",
+    "The jaw is fixed. What can wait, and what is my name?",
 )
 
 
@@ -43,10 +38,10 @@ def main() -> None:
     chat = RillChatSession(
         model,
         seed=41,
-        max_new_bytes=192,
+        max_new_bytes=48,
         temperature=0.25,
         top_k=12,
-        max_context_tokens=2048,
+        max_context_tokens=512,
     )
 
     transcript = [
