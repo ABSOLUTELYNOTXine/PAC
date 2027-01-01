@@ -45,6 +45,9 @@ class PipelineTests(unittest.TestCase):
     def test_generator_never_returns_invalid_utf8(self) -> None:
         torch.manual_seed(4)
         model = PACRillLM(PACRillConfig(d_model=16, memory_window=3, microsteps=1))
+        with torch.no_grad():
+            model.output_bias.fill_(-10.0)
+            model.output_bias[65] = 10.0
         result = generate_bytes(
             model,
             "Say hello",
