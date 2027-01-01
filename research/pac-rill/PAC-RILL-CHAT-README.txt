@@ -24,7 +24,7 @@ Type in English and press Enter.
 - /reset clears the retained conversation transcript.
 - /quit closes the chat.
 
-The full transcript is retained in memory up to a 512-token context budget. When the limit is reached, the oldest completed user/assistant turns are removed as whole pairs. The transcript is not saved after exit.
+The full transcript is retained in memory up to a 512-token context budget. When the limit is reached, the oldest completed user/assistant turns are removed as whole pairs. PAC-Rill's own recurrent core uses a 256-slot content-addressable working-memory ring with learned query/key/value attention over recent byte embeddings. The transcript is not saved after exit.
 
 Model and project boundaries
 ----------------------------
