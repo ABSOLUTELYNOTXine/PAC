@@ -58,7 +58,7 @@ class PipelineTests(unittest.TestCase):
                 ]},
             ]
             (root / "dialogue.jsonl").write_text(
-                json.dumps(records[0]) + "\\n" + json.dumps(records[1]) + "\\n",
+                json.dumps(records[0]) + chr(10) + json.dumps(records[1]) + chr(10),
                 encoding="utf-8",
             )
             docs = load_training_documents(root)
