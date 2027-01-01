@@ -49,7 +49,7 @@ Allowed roles are system, user, and assistant. Every content field must be a str
 
 Alternatively, TXT files are accepted. Blank-line-separated paragraphs become independent documents. Plain text is useful for general language pretraining, but JSONL is preferred for PAC dialogue structure.
 
-The trainer rejects non-ASCII corpus content, requires at least two independent documents, and splits whole documents into train and validation sets. It never splits adjacent bytes from the same document across both sets. Keep validation conversations representative and free of near-duplicates from the training set.
+The trainer rejects non-ASCII corpus content, removes exact duplicate documents, requires at least two independent documents, and splits whole documents into train and validation sets. It never splits adjacent bytes from the same document across both sets. Keep validation conversations representative and free of near-duplicates from the training set.
 
 Training data must be permission-cleared and must not contain private player data, secrets, or identifying information. PAC's user-facing corpus should be English. Include grounded observations, concise natural replies, uncertainty when facts are unavailable, corrections, refusals to invent world details, and varied social situations. Do not teach the model to invent Minecraft items or claim it sees objects absent from the supplied context.
 
@@ -75,7 +75,7 @@ Resume the same run with:
 
     python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 10000 --resume checkpoints/pac-rill.last.pt
 
-The requested steps value is the total target count, not the number of additional updates. Resume rejects a changed corpus, train/validation split, or model configuration rather than silently continuing with mismatched state. Checkpoints are written atomically at evaluation intervals.
+The requested steps value is the total target count, not the number of additional updates. Resume rejects a changed corpus, train/validation split, model configuration, training hyperparameters, or compute-device type rather than silently continuing with mismatched state. A resume also requires the paired best inference checkpoint to remain available. Checkpoints are written atomically at evaluation intervals.
 
 ## Generate a response
 
@@ -102,7 +102,7 @@ The Python runtime shares model weights while maintaining an isolated recurrent 
         world_context="Visible: one oak tree, one stone block. No campfire is visible.",
     )
 
-user_text and world_context must be ASCII. world_context must be assembled by the authoritative PAC controller from the subject's actual perception. It is not proof that the model understands or obeys the facts. The validation layer must still check every factual claim or action proposal. PAC-Rill does not execute Minecraft actions.
+user_text and world_context must be ASCII. The session layer rejects non-ASCII content before inference. world_context must be assembled by the authoritative PAC controller from the subject's actual perception. It is not proof that the model understands or obeys the facts. The validation layer must still check every factual claim or action proposal. PAC-Rill does not execute Minecraft actions.
 
 Persist subject state with subjects.state_dict() and restore it with subjects.load_state_dict(...). Store this state alongside the matching model version and subject identities. Recurrent state from a different model version/configuration must not be reused.
 
