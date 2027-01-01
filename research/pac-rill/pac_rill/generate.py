@@ -61,7 +61,7 @@ def generate_reply(
         raise ValueError("PAC prompts must use ASCII English byte content")
 
     device = model.byte.weight.device
-    recurrent_state = state or model.initial_state(1, device=device)
+    recurrent_state = state if state is not None else model.initial_state(1, device=device)
     input_ids = torch.tensor([prompt_tokens], dtype=torch.long, device=device)
     generator = torch.Generator(device=device).manual_seed(seed)
     decoder = new_utf8_decoder()
@@ -74,7 +74,8 @@ def generate_reply(
 
         while len(generated) < max_new_bytes or has_pending_bytes(decoder):
             candidate_ids = allowed_pac_bytes(decoder)
-            if not has_pending_bytes(decoder):
+            has_visible_content = any(value not in (9, 10, 13, 32) for value in generated)
+            if not has_pending_bytes(decoder) and has_visible_content:
                 candidate_ids.extend((END_MESSAGE_ID, EOS_ID))
             candidates = torch.tensor(candidate_ids, dtype=torch.long, device=device)
             scores = next_logits[0].index_select(0, candidates)
@@ -135,6 +136,8 @@ def generate_reply(
 
     if stop_token not in (END_MESSAGE_ID, EOS_ID):
         raise RuntimeError("Generation ended without a valid message boundary")
+    if not any(value not in (9, 10, 13, 32) for value in generated):
+        raise RuntimeError("PAC-Rill produced no visible speech content; the cognitive core must handle silence")
     return GenerationResult(bytes(generated), recurrent_state, stop_token)
 
 
