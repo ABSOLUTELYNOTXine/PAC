@@ -98,6 +98,13 @@ def split_documents(
     return train_docs, validation_docs
 
 
+def split_fingerprint(train_docs: list[Tensor], validation_docs: list[Tensor]) -> str:
+    combined = hashlib.sha256()
+    combined.update(corpus_fingerprint(train_docs).encode("ascii"))
+    combined.update(corpus_fingerprint(validation_docs).encode("ascii"))
+    return combined.hexdigest()
+
+
 def _state_to_cpu(state: RillState | None) -> list[Tensor] | None:
     if state is None:
         return None
@@ -180,6 +187,7 @@ def make_training_checkpoint(
     shuffle_generator: torch.Generator,
     best_validation_loss: float,
     data_hash: str,
+    split_hash: str,
 ) -> dict[str, Any]:
     return {
         "format": "pac-rill-train-v2",
@@ -197,6 +205,7 @@ def make_training_checkpoint(
         "best_validation_loss": best_validation_loss,
         "parameter_count": model.parameter_count,
         "data_fingerprint": data_hash,
+        "split_fingerprint": split_hash,
     }
 
 
@@ -242,6 +251,7 @@ def main() -> None:
     train_docs, validation_docs = split_documents(
         documents, args.validation_fraction, args.seed
     )
+    split_hash = split_fingerprint(train_docs, validation_docs)
 
     config = PACRillConfig(
         d_model=args.width,
@@ -273,6 +283,8 @@ def main() -> None:
             raise ValueError("Resume file is not a PAC-Rill training checkpoint v2")
         if checkpoint.get("data_fingerprint") != data_hash:
             raise ValueError("Training data differs from the checkpoint; refusing an unsafe resume")
+        if checkpoint.get("split_fingerprint") != split_hash:
+            raise ValueError("Train/validation split differs from the checkpoint; refusing an unsafe resume")
         if checkpoint.get("config") != model.config_dict:
             raise ValueError("Model configuration differs from the checkpoint")
         model.load_state_dict(checkpoint["model_state"])
@@ -379,6 +391,7 @@ def main() -> None:
                     shuffle_generator,
                     best_validation_loss,
                     data_hash,
+                    split_hash,
                 ),
                 last_path,
             )
