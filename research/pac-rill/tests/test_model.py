@@ -130,7 +130,7 @@ class PACRillTests(unittest.TestCase):
 
     def test_content_attention_parameters_receive_gradients(self) -> None:
         tokens = torch.randint(0, self.model.config.vocab_size, (1, 12))
-        logits, _, _ = self.model(tokens)
+        logits, _ = self.model(tokens)
         logits.square().mean().backward()
         for module in (
             self.model.memory_query,
