@@ -1,6 +1,6 @@
 # PAC-Rill
 
-Status: experimental from-scratch demo checkpoint trained on a reviewed 250-conversation English corpus. It is not a production conversational model.
+Status: experimental from-scratch demo checkpoint trained on a reviewed 276-conversation English corpus. It is not a production conversational model.
 
 PAC-Rill is PAC's compact speech renderer, not its cognitive core. PAC decides whether to speak, what the subject intends to communicate, what it has observed, what it remembers, and which actions are available. PAC-Rill only verbalizes a speech intent selected by the cognitive core.
 
@@ -126,7 +126,7 @@ After downloading and extracting the training artifact, open a terminal in the e
     python -m pip install -r requirements.txt
     python -m pac_rill.chat --checkpoint checkpoints/pac-rill-chat-demo.pt
 
-Type English messages. The conversation state persists during that process. Use /reset to start a new conversation and /quit to exit. This free-chat harness is for testing the trained speech model; it does not replace the PAC cognitive core or its speech-intent interface. The model is small and experimental, so replies may be repetitive or inaccurate.
+On Windows, double-click run-chat.bat. It creates a Python 3.11 virtual environment, installs the pinned runtime dependency, and starts the chat. Type English messages. The conversation state persists during that process. Use /reset to start a new conversation and /quit to exit. This free-chat harness is for testing the trained speech model; it does not replace the PAC cognitive core or its speech-intent interface. The model is small and experimental, so replies may be repetitive or inaccurate.
 
 ## ONNX export and verification
 
