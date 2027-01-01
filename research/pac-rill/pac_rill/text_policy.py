@@ -1,23 +1,15 @@
 from __future__ import annotations
 
-import unicodedata
 
-
-def validate_latin_script(text: str, field_name: str = "text") -> None:
-    """Reject non-Latin letters; this is a script guard, not an English-language detector."""
+def validate_pac_ascii(text: str, field_name: str = "text") -> None:
+    """Enforce PAC's ASCII-only English content boundary."""
     for index, character in enumerate(text):
-        if not unicodedata.category(character).startswith("L"):
-            continue
-        name = unicodedata.name(character, "")
-        if "LATIN" not in name:
+        codepoint = ord(character)
+        if codepoint > 0x7F:
             raise ValueError(
-                f"{field_name} contains a non-Latin letter at character {index}: U+{ord(character):04X}"
+                f"{field_name} must be ASCII English text; found U+{codepoint:04X} at character {index}"
             )
-
-
-def is_latin_script_fragment(text: str) -> bool:
-    try:
-        validate_latin_script(text)
-        return True
-    except ValueError:
-        return False
+        if codepoint < 0x20 and character not in "\n\r\t":
+            raise ValueError(
+                f"{field_name} contains a disallowed control character at character {index}"
+            )
