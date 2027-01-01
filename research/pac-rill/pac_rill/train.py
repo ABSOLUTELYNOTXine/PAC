@@ -284,7 +284,7 @@ def main() -> None:
     )
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--out", type=Path, default=Path("checkpoints/pac-rill.pt"))
-    parser.add_argument("--steps", type=int, default=1500, help="total optimizer updates, not additional updates")
+    parser.add_argument("--steps", type=int, default=3000, help="total optimizer updates, not additional updates")
     parser.add_argument("--sequence-length", type=int, default=512)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--weight-decay", type=float, default=1e-4)
