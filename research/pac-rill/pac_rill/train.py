@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -53,8 +54,8 @@ def load_documents(root: Path) -> list[Tensor]:
                     documents.append(_load_jsonl_document(line, path, line_number))
             continue
 
-        text = path.read_text(encoding="utf-8")
-        paragraphs = [part.strip() for part in text.split("\n\n") if part.strip()]
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text.strip()) if part.strip()]
         for paragraph in paragraphs:
             documents.append(torch.tensor(ByteCodec.encode_document(paragraph), dtype=torch.long))
 
@@ -71,9 +72,9 @@ def load_documents(root: Path) -> list[Tensor]:
 def corpus_fingerprint(documents: list[Tensor]) -> str:
     digest = hashlib.sha256()
     for document in documents:
-        raw = bytes(int(value) & 0xFF for value in document.tolist())
         digest.update(len(document).to_bytes(8, "little"))
-        digest.update(raw)
+        for value in document.tolist():
+            digest.update(int(value).to_bytes(2, "little", signed=False))
         digest.update(b"\0")
     return digest.hexdigest()
 
