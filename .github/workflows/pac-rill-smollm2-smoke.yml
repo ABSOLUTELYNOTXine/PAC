@@ -42,7 +42,7 @@ jobs:
         with:
           name: pac-rill-smollm2-chat-${{ github.sha }}
           path: |
-            research/pac-rill/README.md
+            research/pac-rill/PAC-RILL-CHAT-README.txt
             research/pac-rill/chat_smollm2.py
             research/pac-rill/requirements.txt
             research/pac-rill/requirements-chat.txt
