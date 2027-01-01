@@ -132,21 +132,20 @@ class PACRillTests(unittest.TestCase):
         tokens = torch.randint(0, self.model.config.vocab_size, (1, 12))
         logits, _ = self.model(tokens)
         logits.square().mean().backward()
-        for module in (
-            self.model.memory_query,
-            self.model.memory_key,
-            self.model.memory_value,
-        ):
-            self.assertIsNotNone(module.weight.grad)
-            self.assertTrue(torch.isfinite(module.weight.grad).all())
+        self.assertIsNotNone(self.model.memory_query.weight.grad)
+        self.assertTrue(torch.isfinite(self.model.memory_query.weight.grad).all())
+        self.assertGreater(
+            float(self.model.memory_query.weight.grad.abs().sum().item()),
+            0.0,
+        )
 
     def test_parameter_count_is_compact(self) -> None:
         self.assertLess(self.model.parameter_count, 100_000)
 
     def test_default_parameter_count_matches_documented_footprint(self) -> None:
         model = PACRillLM(PACRillConfig())
-        self.assertEqual(model.parameter_count, 42_854)
-        self.assertEqual(model.parameter_count * 4, 171_416)
+        self.assertEqual(model.parameter_count, 38_246)
+        self.assertEqual(model.parameter_count * 4, 152_984)
 
     def test_single_step_rejects_invalid_state_and_token(self) -> None:
         state = self.model.initial_state(1)
