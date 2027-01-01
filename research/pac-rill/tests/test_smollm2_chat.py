@@ -1,8 +1,14 @@
+import sys
 import unittest
+from pathlib import Path
 
 import torch
 
-from pac_rill.chat_smollm2 import (
+CHAT_ROOT = Path(__file__).resolve().parents[1]
+if str(CHAT_ROOT) not in sys.path:
+    sys.path.insert(0, str(CHAT_ROOT))
+
+from chat_smollm2 import (
     SYSTEM_PROMPT,
     SmolRillChatSession,
     sanitize_pac_text,
