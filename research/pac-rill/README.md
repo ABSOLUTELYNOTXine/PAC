@@ -117,6 +117,17 @@ The world context must be assembled by the authoritative PAC controller from the
 
 Each subject has separate recurrent state, turn count, and deterministic seed while sharing immutable model weights. Persist state with subjects.state_dict() and restore with subjects.load_state_dict(...). Session snapshots are bound to the exact model fingerprint and generation settings.
 
+## Talk to the demo checkpoint
+
+After downloading and extracting the training artifact, open a terminal in the extracted research/pac-rill folder:
+
+    python -m venv .venv
+    .venv\\Scripts\\Activate.ps1
+    python -m pip install -r requirements.txt
+    python -m pac_rill.chat --checkpoint checkpoints/pac-rill-chat-demo.pt
+
+Type English messages. The conversation state persists during that process. Use /reset to start a new conversation and /quit to exit. This free-chat harness is for testing the trained speech model; it does not replace the PAC cognitive core or its speech-intent interface. The model is small and experimental, so replies may be repetitive or inaccurate.
+
 ## ONNX export and verification
 
 Export and numerically compare the single-token graph with PyTorch:
