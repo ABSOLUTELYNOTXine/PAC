@@ -53,7 +53,8 @@ class PipelineTests(unittest.TestCase):
             top_k=12,
             seed=5,
         )
-        result.decode("utf-8", errors="strict")
+        result.decode("ascii", errors="strict")
+        self.assertTrue(all(value < 128 for value in result))
 
     def test_generation_stops_at_message_boundary(self) -> None:
         model = PACRillLM(PACRillConfig(d_model=16, memory_window=3, microsteps=1)).eval()
