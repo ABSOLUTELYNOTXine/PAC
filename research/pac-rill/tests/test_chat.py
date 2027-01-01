@@ -61,7 +61,7 @@ class ChatTests(unittest.TestCase):
             max_new_bytes=8,
             temperature=0,
             top_k=1,
-            max_context_tokens=768,
+            max_context_tokens=1024,
         )
         chat.messages.extend(
             [
