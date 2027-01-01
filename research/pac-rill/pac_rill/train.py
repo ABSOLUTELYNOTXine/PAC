@@ -188,6 +188,8 @@ def make_training_checkpoint(
     best_validation_loss: float,
     data_hash: str,
     split_hash: str,
+    device_type: str,
+    training_settings: dict[str, Any],
 ) -> dict[str, Any]:
     return {
         "format": "pac-rill-train-v2",
@@ -206,6 +208,9 @@ def make_training_checkpoint(
         "parameter_count": model.parameter_count,
         "data_fingerprint": data_hash,
         "split_fingerprint": split_hash,
+        "device_type": device_type,
+        "cuda_rng_state": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        "training_settings": training_settings,
     }
 
 
@@ -252,6 +257,14 @@ def main() -> None:
         documents, args.validation_fraction, args.seed
     )
     split_hash = split_fingerprint(train_docs, validation_docs)
+    training_settings = {
+        "sequence_length": args.sequence_length,
+        "learning_rate": args.learning_rate,
+        "weight_decay": args.weight_decay,
+        "aux_weight": args.aux_weight,
+        "seed": args.seed,
+        "validation_fraction": args.validation_fraction,
+    }
 
     config = PACRillConfig(
         d_model=args.width,
@@ -285,6 +298,10 @@ def main() -> None:
             raise ValueError("Training data differs from the checkpoint; refusing an unsafe resume")
         if checkpoint.get("split_fingerprint") != split_hash:
             raise ValueError("Train/validation split differs from the checkpoint; refusing an unsafe resume")
+        if checkpoint.get("training_settings") != training_settings:
+            raise ValueError("Training settings differ from the checkpoint; refusing a non-reproducible resume")
+        if checkpoint.get("device_type") != device.type:
+            raise ValueError("Training device type differs from the checkpoint; exact resume is not guaranteed")
         if checkpoint.get("config") != model.config_dict:
             raise ValueError("Model configuration differs from the checkpoint")
         model.load_state_dict(checkpoint["model_state"])
@@ -297,6 +314,11 @@ def main() -> None:
         recurrent_state = _state_from_checkpoint(checkpoint["recurrent_state"], device)
         shuffle_generator.set_state(checkpoint["shuffle_rng_state"])
         torch.set_rng_state(checkpoint["torch_rng_state"])
+        if device.type == "cuda":
+            cuda_rng_state = checkpoint.get("cuda_rng_state")
+            if not isinstance(cuda_rng_state, list):
+                raise ValueError("Checkpoint does not contain CUDA RNG state")
+            torch.cuda.set_rng_state_all(cuda_rng_state)
         best_validation_loss = float(checkpoint["best_validation_loss"])
         if sorted(order) != list(range(len(train_docs))):
             raise ValueError("Checkpoint document order is invalid")
@@ -392,6 +414,8 @@ def main() -> None:
                     best_validation_loss,
                     data_hash,
                     split_hash,
+                    device.type,
+                    training_settings,
                 ),
                 last_path,
             )
