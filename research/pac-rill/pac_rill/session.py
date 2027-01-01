@@ -8,6 +8,7 @@ import torch
 from .codec import ASSISTANT_ID, BOS_ID, END_MESSAGE_ID, EOS_ID, SYSTEM_ID, USER_ID, ByteCodec
 from .generate import generate_reply
 from .model import PACRillLM, RillState
+from .text_policy import validate_pac_ascii
 
 
 def model_fingerprint(model: PACRillLM) -> str:
@@ -122,6 +123,9 @@ class RillSession:
             raise TypeError("user_text must be a string")
         if world_context is not None and not isinstance(world_context, str):
             raise TypeError("world_context must be a string or None")
+        validate_pac_ascii(user_text, "user_text")
+        if world_context is not None:
+            validate_pac_ascii(world_context, "world_context")
         with self._lock:
             prefix = [] if self.started else [BOS_ID]
             if world_context:
