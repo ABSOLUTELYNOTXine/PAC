@@ -15,7 +15,8 @@ from .codec import (
     ByteCodec,
 )
 from .model import PACRillConfig, PACRillLM, RillState
-from .utf8 import allowed_next_bytes, has_pending_bytes, new_utf8_decoder
+from .utf8 import allowed_pac_bytes, has_pending_bytes, new_utf8_decoder
+from .text_policy import validate_pac_ascii
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,10 @@ def generate_reply(
         raise ValueError("top_k must be positive")
     if not prompt_tokens:
         raise ValueError("prompt_tokens cannot be empty")
+    if any(token < 0 or token >= model.config.vocab_size for token in prompt_tokens):
+        raise ValueError("prompt contains a token outside the model vocabulary")
+    if any(128 <= token <= 255 for token in prompt_tokens):
+        raise ValueError("PAC prompts must use ASCII English byte content")
 
     device = model.byte.weight.device
     recurrent_state = state or model.initial_state(1, device=device)
@@ -68,7 +73,7 @@ def generate_reply(
         next_logits = logits[:, -1, :]
 
         while len(generated) < max_new_bytes or has_pending_bytes(decoder):
-            candidate_ids = allowed_next_bytes(decoder)
+            candidate_ids = allowed_pac_bytes(decoder)
             if not has_pending_bytes(decoder):
                 candidate_ids.extend((END_MESSAGE_ID, EOS_ID))
             candidates = torch.tensor(candidate_ids, dtype=torch.long, device=device)
@@ -141,6 +146,7 @@ def generate_bytes(
     top_k: int = 24,
     seed: int = 17,
 ) -> bytes:
+    validate_pac_ascii(prompt, "prompt")
     result = generate_reply(
         model,
         ByteCodec.encode_chat_prompt(prompt),
