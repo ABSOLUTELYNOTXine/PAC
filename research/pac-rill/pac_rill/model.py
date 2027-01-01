@@ -124,6 +124,8 @@ class PACRillLM(nn.Module):
         )
 
     def _validate_state(self, state: RillState, batch_size: int) -> None:
+        if not isinstance(state, RillState):
+            raise TypeError("state must be a RillState instance")
         d = self.config.d_model
         expected = (
             (batch_size, d),
@@ -147,6 +149,14 @@ class PACRillLM(nn.Module):
             raise ValueError("step input_ids must have shape [batch]")
         if input_ids.dtype != torch.long:
             raise TypeError("step input_ids must use torch.long")
+        if input_ids.shape[0] < 1:
+            raise ValueError("step batch must not be empty")
+        if input_ids.device != self.byte.weight.device:
+            raise ValueError("step input_ids and model must be on the same device")
+        if not torch.onnx.is_in_onnx_export() and not torch.jit.is_tracing():
+            self._validate_state(state, input_ids.shape[0])
+            if bool(torch.any(input_ids < 0)) or bool(torch.any(input_ids >= self.config.vocab_size)):
+                raise ValueError(f"step input_ids must be in [0, {self.config.vocab_size - 1}]")
 
         current = self.byte(input_ids)
         fast, slow, event, ring = state
