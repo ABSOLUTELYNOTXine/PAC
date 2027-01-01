@@ -29,7 +29,7 @@ These are implementation choices, not a claim that every component is unpreceden
 
 ## Default footprint
 
-Compact baseline configuration: width 48, memory window 8, and 2 shared microsteps. The dialogue-training workflow uses a larger width-96 model, a 24-slot recurrent window, and one shared microstep.
+Compact baseline configuration: width 48, memory window 8, and 2 shared microsteps. The dialogue-training workflow uses a width-64 model, a 24-slot recurrent window, and one shared microstep.
 
 - 35,942 trainable parameters.
 - 143,768 bytes of FP32 parameter storage, excluding serialization/runtime overhead.
@@ -81,7 +81,7 @@ The trainer writes:
 
 Resume the same run with:
 
-    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 10000 --resume checkpoints/pac-rill.last.pt
+    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 3000 --sequence-length 512 --learning-rate 0.0008 --seed 41 --width 64 --window 24 --microsteps 1 --resume checkpoints/pac-rill.last.pt
 
 The requested steps value is the total target count, not the number of additional updates. Resume rejects changed data, split, model configuration, training settings, or device type. The paired best inference checkpoint must remain available. Checkpoints are written atomically at evaluation intervals.
 
@@ -127,7 +127,7 @@ The model is experimental. Its current language quality is limited and it may pr
 
 Download and extract the `pac-rill-chat-demo` GitHub Actions artifact. It contains the trained PAC-Rill checkpoint and this package. Double-click `run-chat.bat`.
 
-The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency. The training workflow uses the larger width-96 checkpoint and uploads a dialogue-context score report plus a generated multi-turn approval transcript.
+The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency. The training workflow uses the width-64 checkpoint and uploads a dialogue-context score report plus a generated multi-turn approval transcript.
 
 Type English messages. Use `/reset` to clear the current transcript and `/quit` to exit. Each reply is conditioned on the retained transcript, not only on the recurrent state. The current chat keeps the complete dialogue within a 2,048-token context budget and removes only the oldest completed user/assistant turns when that limit is reached. The transcript remains in memory only while the process is running.
 
@@ -138,7 +138,7 @@ From `research/pac-rill`:
     py -3.11 -m venv .venv
     .venv\\Scripts\\activate
     python -m pip install -r requirements.txt
-    python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 6000 --sequence-length 192 --learning-rate 0.0008 --eval-every 250 --seed 41 --width 96 --window 24 --microsteps 1
+    python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 1500 --sequence-length 512 --learning-rate 0.0008 --eval-every 250 --seed 41 --width 64 --window 24 --microsteps 1
     run-chat.bat
 
 The chat harness uses the trained checkpoint directly. The model has no direct access to Minecraft; the PAC cognitive core must supply verified observations, memory, and speech intent. The model does not select or execute game actions.
