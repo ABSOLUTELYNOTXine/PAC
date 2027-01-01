@@ -71,7 +71,7 @@ From research/pac-rill:
     python -m venv .venv
     .venv\Scripts\Activate.ps1
     python -m pip install -r requirements-onnx.txt
-    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 1500 --sequence-length 512 --learning-rate 0.0008 --width 64 --window 256 --microsteps 1
+    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 3000 --sequence-length 512 --learning-rate 0.0008 --width 64 --window 256 --microsteps 1
 
 The steps value is the total optimizer-update target. Training carries recurrent state across contiguous chunks of the same document and detaches state at chunk boundaries (truncated backpropagation through time). State resets between documents.
 
@@ -81,7 +81,7 @@ The trainer writes:
 
 Resume the same run with:
 
-    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 3000 --sequence-length 512 --learning-rate 0.0008 --seed 41 --width 64 --window 256 --microsteps 1 --resume checkpoints/pac-rill.last.pt
+    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 6000 --sequence-length 512 --learning-rate 0.0008 --seed 41 --width 64 --window 256 --microsteps 1 --resume checkpoints/pac-rill.last.pt
 
 The requested steps value is the total target count, not the number of additional updates. Resume rejects changed data, split, model configuration, training settings, or device type. The paired best inference checkpoint must remain available. Checkpoints are written atomically at evaluation intervals.
 
