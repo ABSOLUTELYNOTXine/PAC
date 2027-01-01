@@ -112,6 +112,33 @@ class SessionTests(unittest.TestCase):
                 world_context="\u0412\u0438\u0434\u0438\u0442 \u0434\u0435\u0440\u0435\u0432\u043e",
             )
 
+    def test_active_session_rejects_mutated_model_weights(self) -> None:
+        session = RillSession(self.model)
+        session.state = self.model.initial_state(1)
+        session.started = True
+        with torch.no_grad():
+            self.model.output_bias[0].add_(0.25)
+        with self.assertRaisesRegex(RuntimeError, "weights changed"):
+            session.render("Say hello")
+        self.assertIsNone(session.state)
+        self.assertFalse(session.started)
+
+    def test_pool_invalidates_all_sessions_after_model_mutation(self) -> None:
+        pool = RillSessionPool(self.model, max_subjects=5)
+        first = pool.get("subject-one")
+        second = pool.get("subject-two")
+        first.state = self.model.initial_state(1)
+        first.started = True
+        second.state = self.model.initial_state(1)
+        second.started = True
+        with torch.no_grad():
+            self.model.output_bias[1].add_(0.25)
+        with self.assertRaisesRegex(RuntimeError, "weights changed"):
+            pool.get("subject-three")
+        self.assertEqual(pool.subject_ids(), ())
+        self.assertIsNone(first.state)
+        self.assertIsNone(second.state)
+
 
 if __name__ == "__main__":
     unittest.main()

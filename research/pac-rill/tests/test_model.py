@@ -22,7 +22,7 @@ class PACRillTests(unittest.TestCase):
         )
 
     def test_codec_round_trips_unicode(self) -> None:
-        text = "PAC: Hello, океан 🌊"
+        text = "PAC: Hello, caf\u00e9 \U0001F30A"
         self.assertEqual(ByteCodec.decode(ByteCodec.encode(text)), text)
         self.assertEqual(ByteCodec.encode("A")[0], 65)
 

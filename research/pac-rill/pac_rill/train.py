@@ -396,7 +396,11 @@ def main() -> None:
                 f"Non-finite loss at step {step + 1}; last checkpoint: {last_path}"
             )
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        torch.nn.utils.clip_grad_norm_(
+            model.parameters(),
+            max_norm=1.0,
+            error_if_nonfinite=True,
+        )
         optimizer.step()
 
         recurrent_state = next_state.detach()

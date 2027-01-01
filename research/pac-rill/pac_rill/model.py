@@ -149,8 +149,9 @@ class PACRillLM(nn.Module):
             raise ValueError("step input_ids must have shape [batch]")
         if input_ids.dtype != torch.long:
             raise TypeError("step input_ids must use torch.long")
-        if input_ids.shape[0] < 1:
-            raise ValueError("step batch must not be empty")
+        if not torch.onnx.is_in_onnx_export() and not torch.jit.is_tracing():
+            if input_ids.shape[0] < 1:
+                raise ValueError("step batch must not be empty")
         if input_ids.device != self.byte.weight.device:
             raise ValueError("step input_ids and model must be on the same device")
         if not torch.onnx.is_in_onnx_export() and not torch.jit.is_tracing():
@@ -197,9 +198,9 @@ class PACRillLM(nn.Module):
         scale = self.logit_scale.clamp(min=0.1, max=32.0)
         logits = F.linear(representation * scale, self.byte.weight, self.output_bias)
 
-        auxiliary_prediction_loss = F.mse_loss(
-            predicted_input, current.detach(), reduction="none"
-        ).mean(dim=-1)
+        auxiliary_prediction_loss = (
+            predicted_input - current.detach()
+        ).square().mean(dim=-1)
 
         ring = torch.cat((ring[:, 1:, :], current.unsqueeze(1)), dim=1)
         next_state = RillState(fast, slow, event, ring)

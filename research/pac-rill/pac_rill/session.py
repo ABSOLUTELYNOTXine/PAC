@@ -37,6 +37,7 @@ class RillSession:
         if max_new_bytes < 1 or temperature < 0 or top_k < 1:
             raise ValueError("Invalid generation settings")
         self.model = model
+        self._model_fingerprint = model_fingerprint(model)
         self.seed = int(seed)
         self.max_new_bytes = int(max_new_bytes)
         self.temperature = float(temperature)
@@ -46,6 +47,15 @@ class RillSession:
         self.started = False
         self._lock = RLock()
 
+    def _assert_model_unchanged(self) -> None:
+        if model_fingerprint(self.model) != self._model_fingerprint:
+            self.state = None
+            self.started = False
+            raise RuntimeError(
+                "PAC-Rill weights changed while this subject session was active; "
+                "create a new session for the new model version"
+            )
+
     def reset(self) -> None:
         with self._lock:
             self.state = None
@@ -54,9 +64,10 @@ class RillSession:
 
     def state_dict(self) -> dict[str, object]:
         with self._lock:
+            self._assert_model_unchanged()
             return {
-                "format": "pac-rill-session-v2",
-                "model_fingerprint": model_fingerprint(self.model),
+                "format": "pac-rill-session-v3",
+                "model_fingerprint": self._model_fingerprint,
                 "turn": self.turn,
                 "started": self.started,
                 "seed": self.seed,
@@ -71,11 +82,12 @@ class RillSession:
             }
 
     def load_state_dict(self, values: dict[str, object]) -> None:
-        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-v2":
+        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-v3":
             raise ValueError("Unsupported PAC-Rill session checkpoint")
-        if values.get("model_fingerprint") != model_fingerprint(self.model):
-            raise ValueError("Session state belongs to different model weights or configuration")
         with self._lock:
+            self._assert_model_unchanged()
+            if values.get("model_fingerprint") != self._model_fingerprint:
+                raise ValueError("Session state belongs to different model weights or configuration")
             turn = int(values.get("turn", 0))
             seed = int(values.get("seed", self.seed))
             started = bool(values.get("started", False))
@@ -139,6 +151,7 @@ class RillSession:
             validate_pac_ascii(world_context, "world_context")
 
         with self._lock:
+            self._assert_model_unchanged()
             prefix = [] if self.started else [BOS_ID]
             if world_context:
                 context = "Authoritative current context: " + world_context
@@ -179,10 +192,22 @@ class RillSessionPool:
         if max_subjects < 1:
             raise ValueError("max_subjects must be positive")
         self.model = model
+        self._model_fingerprint = model_fingerprint(model)
         self.max_subjects = max_subjects
         self.seed = int(seed)
         self._sessions: dict[str, RillSession] = {}
         self._lock = RLock()
+
+    def _assert_model_unchanged(self) -> None:
+        if model_fingerprint(self.model) != self._model_fingerprint:
+            stale_sessions = list(self._sessions.values())
+            self._sessions.clear()
+            for session in stale_sessions:
+                session.reset()
+            raise RuntimeError(
+                "PAC-Rill weights changed while this subject pool was active; "
+                "create a new pool for the new model version"
+            )
 
     def _subject_seed(self, subject_id: str) -> int:
         digest = hashlib.sha256(subject_id.encode("utf-8")).digest()
@@ -192,6 +217,7 @@ class RillSessionPool:
         if not isinstance(subject_id, str) or not subject_id.strip():
             raise ValueError("subject_id must be a non-empty string")
         with self._lock:
+            self._assert_model_unchanged()
             existing = self._sessions.get(subject_id)
             if existing is not None:
                 return existing
@@ -232,22 +258,25 @@ class RillSessionPool:
 
     def state_dict(self) -> dict[str, object]:
         with self._lock:
+            self._assert_model_unchanged()
             sessions = {
                 subject_id: session.state_dict()
                 for subject_id, session in self._sessions.items()
             }
             return {
-                "format": "pac-rill-session-pool-v2",
-                "model_fingerprint": model_fingerprint(self.model),
+                "format": "pac-rill-session-pool-v3",
+                "model_fingerprint": self._model_fingerprint,
                 "max_subjects": self.max_subjects,
                 "seed": self.seed,
                 "sessions": sessions,
             }
 
     def load_state_dict(self, values: dict[str, object]) -> None:
-        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-pool-v2":
+        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-pool-v3":
             raise ValueError("Unsupported PAC-Rill session-pool checkpoint")
-        if values.get("model_fingerprint") != model_fingerprint(self.model):
+        with self._lock:
+            self._assert_model_unchanged()
+        if values.get("model_fingerprint") != self._model_fingerprint:
             raise ValueError("Session pool belongs to different model weights or configuration")
         if int(values.get("seed", self.seed)) != self.seed:
             raise ValueError("Session-pool seed differs from saved state")
