@@ -128,45 +128,28 @@ After downloading and extracting the training artifact, open a terminal in the e
 
 On Windows, double-click run-chat.bat. It creates a Python 3.11 virtual environment, installs the pinned runtime dependency, and starts the chat. Type English messages. The conversation state persists during that process. Use /reset to start a new conversation and /quit to exit. This free-chat harness is for testing the trained speech model; it does not replace the PAC cognitive core or its speech-intent interface. The model is small and experimental, so replies may be repetitive or inaccurate.
 
-## Talk to PAC-Rill
+## Talk to PAC-Rill (from-scratch model)
 
-The from-scratch byte model in this research branch is an architecture experiment. It has a trained checkpoint, but its generated language is not reliable enough for conversation. Use the SmolLM2 speech backend for the interactive chat.
+This branch uses only the PAC-Rill model implemented in this repository. PAC-Rill is initialized randomly and trained from the reviewed project corpus. No pretrained language model, third-party model weights, external tokenizer, or hosted inference service is used.
 
-On Windows, double-click `run-chat-smollm2.bat`. The first launch creates a separate Python 3.11 environment, installs `requirements-chat.txt`, and downloads `HuggingFaceTB/SmolLM2-135M-Instruct` from Hugging Face. An internet connection is required for the first model download. Later launches use the local model cache.
+The model is experimental. Its current language quality is limited and it may produce repetitive, awkward, or incorrect replies. Do not treat the free-chat harness as a finished conversational agent. This limitation is not a reason to substitute another model.
 
-You can also pass command-line options through the batch file, for example:
+### Run on Windows
 
-    run-chat-smollm2.bat --device cpu
-    run-chat-smollm2.bat --temperature 0.4
-    run-chat-smollm2.bat --model C:\\Models\\SmolLM2-135M-Instruct
+The training workflow publishes a `pac-rill-chat-demo` artifact containing the trained PAC-Rill checkpoint and this package. Download and extract that artifact, then double-click `run-chat.bat`.
 
-Type English messages. Use `/reset` to clear the current conversation and `/quit` to exit. The chat history stays in memory only while the program is running. The speech model does not observe Minecraft or select actions; the PAC cognitive core remains authoritative for perception, memory, planning, and actions.
+The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download any model weights. An internet connection is needed only when pip must install the runtime dependency.
 
-## ONNX export and verification
+Type English messages. Use `/reset` to clear the current recurrent conversation state and `/quit` to exit. Conversation state remains in memory only while the process is running.
 
-Export and numerically compare the single-token graph with PyTorch:
+### Train locally instead
 
-    python -m pac_rill.export_onnx --checkpoint checkpoints/pac-rill.pt --out exports/pac-rill-step.onnx
+From `research/pac-rill`:
 
-The graph processes one token per call. Inputs are token_ids (int64[batch]), fast, slow, event (float[batch,width]), and ring (float[batch,window,width]). Outputs are logits and four updated state tensors. The exporter checks graph validity, PyTorch/ONNX output equivalence, and a second batch size.
+    py -3.11 -m venv .venv
+    .venv\\Scripts\\activate
+    python -m pip install -r requirements.txt
+    python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 5000 --sequence-length 96 --learning-rate 0.001 --eval-every 250 --seed 41
+    run-chat.bat
 
-Quantize matrix weights for a smaller deployment graph:
-
-    python -m pac_rill.quantize_onnx --source exports/pac-rill-step.onnx --out exports/pac-rill-step-int8.onnx
-
-Keep FP32 as the reference. Quantization can change output quality and must be benchmarked on the target runtime.
-
-## Tests
-
-    python -m unittest discover -s tests -v
-
-Windows CI uses windows-2022 and runs model, UTF-8/ASCII, corpus, resume, subject isolation, ONNX export, and quantization tests.
-
-## Known limits
-
-- The bundled demo checkpoint is experimental and trained on a small authored corpus; it is not a production checkpoint.
-- Parameter count does not establish language quality or a world record.
-- ASCII output does not guarantee English grammar or truthful statements.
-- Recurrent state is not autobiographical memory; durable memories belong to PAC's own memory subsystem.
-- The Python subject-session pool is not a Forge integration. Java/Forge ONNX packaging, game-save persistence, scheduling, and in-game behaviour tests remain separate implementation work.
-- The model does not demonstrate consciousness.
+The chat harness uses the trained checkpoint directly. The model has no direct access to Minecraft; the PAC cognitive core must supply verified observations, memory, and speech intent. The model does not select or execute game actions.
