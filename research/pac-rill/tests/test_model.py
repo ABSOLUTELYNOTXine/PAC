@@ -118,13 +118,35 @@ class PACRillTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model(torch.tensor([[65]]), invalid)
 
+    def test_content_attention_reads_the_memory_ring(self) -> None:
+        token = torch.tensor([65], dtype=torch.long)
+        empty_state = self.model.initial_state(1)
+        filled_state = empty_state._replace(
+            ring=torch.randn_like(empty_state.ring)
+        )
+        empty_logits, _, _ = self.model.step(token, empty_state)
+        filled_logits, _, _ = self.model.step(token, filled_state)
+        self.assertFalse(torch.allclose(empty_logits, filled_logits))
+
+    def test_content_attention_parameters_receive_gradients(self) -> None:
+        tokens = torch.randint(0, self.model.config.vocab_size, (1, 12))
+        logits, _, _ = self.model(tokens)
+        logits.square().mean().backward()
+        for module in (
+            self.model.memory_query,
+            self.model.memory_key,
+            self.model.memory_value,
+        ):
+            self.assertIsNotNone(module.weight.grad)
+            self.assertTrue(torch.isfinite(module.weight.grad).all())
+
     def test_parameter_count_is_compact(self) -> None:
         self.assertLess(self.model.parameter_count, 100_000)
 
     def test_default_parameter_count_matches_documented_footprint(self) -> None:
         model = PACRillLM(PACRillConfig())
-        self.assertEqual(model.parameter_count, 35_942)
-        self.assertEqual(model.parameter_count * 4, 143_768)
+        self.assertEqual(model.parameter_count, 42_854)
+        self.assertEqual(model.parameter_count * 4, 171_416)
 
     def test_single_step_rejects_invalid_state_and_token(self) -> None:
         state = self.model.initial_state(1)
