@@ -205,7 +205,7 @@ def main() -> None:
     print(rendered)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(rendered + "\\n", encoding="utf-8")
+        args.out.write_text(rendered + chr(10), encoding="utf-8")
     if not bool(result["passed"]):
         raise SystemExit(
             "PAC-Rill failed the dialogue-context benchmark. "
