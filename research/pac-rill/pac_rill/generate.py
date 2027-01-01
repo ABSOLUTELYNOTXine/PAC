@@ -1,13 +1,28 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
 
-from .codec import ByteCodec, EOS_ID
-from .model import PACRillConfig, PACRillLM
+from .codec import (
+    ASSISTANT_ID,
+    BOS_ID,
+    END_MESSAGE_ID,
+    EOS_ID,
+    USER_ID,
+    ByteCodec,
+)
+from .model import PACRillConfig, PACRillLM, RillState
 from .utf8 import allowed_next_bytes, has_pending_bytes, new_utf8_decoder
+
+
+@dataclass(frozen=True)
+class GenerationResult:
+    output: bytes
+    state: RillState
+    stop_token: int
 
 
 def load_model_checkpoint(path: Path, device: torch.device) -> PACRillLM:
@@ -22,39 +37,40 @@ def load_model_checkpoint(path: Path, device: torch.device) -> PACRillLM:
     return model
 
 
-def generate_bytes(
+def generate_reply(
     model: PACRillLM,
-    prompt: str,
+    prompt_tokens: list[int],
+    state: RillState | None = None,
     max_new_bytes: int = 160,
     temperature: float = 0.8,
     top_k: int = 24,
     seed: int = 17,
-) -> bytes:
+) -> GenerationResult:
     if max_new_bytes < 1:
         raise ValueError("max_new_bytes must be positive")
     if temperature < 0:
         raise ValueError("temperature cannot be negative")
     if top_k < 1:
         raise ValueError("top_k must be positive")
+    if not prompt_tokens:
+        raise ValueError("prompt_tokens cannot be empty")
 
     device = model.byte.weight.device
-    prompt_ids = torch.tensor(
-        [ByteCodec.encode_chat_prompt(prompt)],
-        dtype=torch.long,
-        device=device,
-    )
+    recurrent_state = state or model.initial_state(1, device=device)
+    input_ids = torch.tensor([prompt_tokens], dtype=torch.long, device=device)
     generator = torch.Generator(device=device).manual_seed(seed)
     decoder = new_utf8_decoder()
     generated: list[int] = []
+    stop_token = END_MESSAGE_ID
 
     with torch.inference_mode():
-        logits, state = model(prompt_ids)
+        logits, recurrent_state = model(input_ids, recurrent_state)
         next_logits = logits[:, -1, :]
-        for _ in range(max_new_bytes):
-            allowed = allowed_next_bytes(decoder)
-            candidate_ids = list(allowed)
+
+        while len(generated) < max_new_bytes or has_pending_bytes(decoder):
+            candidate_ids = allowed_next_bytes(decoder)
             if not has_pending_bytes(decoder):
-                candidate_ids.append(EOS_ID)
+                candidate_ids.extend((END_MESSAGE_ID, EOS_ID))
             candidates = torch.tensor(candidate_ids, dtype=torch.long, device=device)
             scores = next_logits[0].index_select(0, candidates)
 
@@ -69,8 +85,13 @@ def generate_bytes(
                 selected_index = int(torch.argmax(scores).item())
             else:
                 probabilities = torch.softmax(scores, dim=-1)
-                if not torch.isfinite(probabilities).all() or probabilities.sum() <= 0:
-                    raise FloatingPointError("Generation produced invalid sampling probabilities")
+                if (
+                    not torch.isfinite(probabilities).all()
+                    or float(probabilities.sum().item()) <= 0.0
+                ):
+                    raise FloatingPointError(
+                        "Generation produced invalid sampling probabilities"
+                    )
                 selected_index = int(
                     torch.multinomial(
                         probabilities,
@@ -78,19 +99,54 @@ def generate_bytes(
                         generator=generator,
                     ).item()
                 )
-            token_id = int(candidates[selected_index].item())
 
-            if token_id == EOS_ID:
+            token_id = int(candidates[selected_index].item())
+            if token_id in (END_MESSAGE_ID, EOS_ID):
+                stop_token = token_id
+                _, recurrent_state, _ = model.step(
+                    torch.tensor([token_id], dtype=torch.long, device=device),
+                    recurrent_state,
+                )
                 break
+
             decoder.decode(bytes((token_id,)), final=False)
             generated.append(token_id)
-            token = torch.tensor([token_id], dtype=torch.long, device=device)
-            next_logits, state, _ = model.step(token, state)
-    if has_pending_bytes(decoder):
-        pending_count = len(decoder.getstate()[0])
-        if pending_count:
-            generated = generated[:-pending_count]
-    return bytes(generated)
+            next_logits, recurrent_state, _ = model.step(
+                torch.tensor([token_id], dtype=torch.long, device=device),
+                recurrent_state,
+            )
+
+        if has_pending_bytes(decoder):
+            pending_count = len(decoder.getstate()[0])
+            if pending_count:
+                generated = generated[:-pending_count]
+
+        if len(generated) >= max_new_bytes and stop_token == END_MESSAGE_ID:
+            if not generated or not has_pending_bytes(decoder):
+                pass
+
+    if stop_token not in (END_MESSAGE_ID, EOS_ID):
+        raise RuntimeError("Generation ended without a valid message boundary")
+    return GenerationResult(bytes(generated), recurrent_state, stop_token)
+
+
+def generate_bytes(
+    model: PACRillLM,
+    prompt: str,
+    max_new_bytes: int = 160,
+    temperature: float = 0.8,
+    top_k: int = 24,
+    seed: int = 17,
+) -> bytes:
+    result = generate_reply(
+        model,
+        ByteCodec.encode_chat_prompt(prompt),
+        max_new_bytes=max_new_bytes,
+        temperature=temperature,
+        top_k=top_k,
+        seed=seed,
+    )
+    return result.output
 
 
 def main() -> None:
