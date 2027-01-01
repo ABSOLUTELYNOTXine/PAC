@@ -105,7 +105,10 @@ def main() -> None:
             print(f"[PAC-Rill could not answer: {exc}]")
 
     if args.prompt is not None:
-        send(args.prompt)
+        answer = chat.respond(args.prompt)
+        if not answer.strip():
+            raise RuntimeError("PAC-Rill produced an empty response during the smoke test")
+        print(f"PAC-Rill: {answer}")
         return
 
     print("PAC-Rill experimental chat")
