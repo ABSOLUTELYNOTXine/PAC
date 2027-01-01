@@ -1,0 +1,53 @@
+name: PAC-Rill demo training
+
+on:
+  push:
+    branches:
+      - research/pac-rill-from-scratch
+    paths:
+      - "research/pac-rill/data/demo_conversations.jsonl"
+      - "research/pac-rill/pac_rill/**"
+      - "research/pac-rill/tests/test_chat.py"
+      - ".github/workflows/pac-rill-demo-train.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pac-rill-demo-train-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  train:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: research/pac-rill/requirements-onnx.txt
+      - name: Install pinned dependencies
+        run: python -m pip install -r research/pac-rill/requirements-onnx.txt
+      - name: Report runtime
+        run: python -c "import torch, onnx, onnxruntime, numpy; print('torch', torch.__version__); print('onnx', onnx.__version__); print('onnxruntime', onnxruntime.__version__); print('numpy', numpy.__version__)"
+      - name: Train from random initialization
+        working-directory: research/pac-rill
+        run: python -m pac_rill.train --data data/demo --out checkpoints/pac-rill-chat-demo.pt --steps 5000 --sequence-length 96 --learning-rate 0.001 --eval-every 250 --seed 41
+      - name: Run single-turn chat smoke test
+        working-directory: research/pac-rill
+        run: python -m pac_rill.chat --checkpoint checkpoints/pac-rill-chat-demo.pt --prompt "Hello. What is your name?" --max-new-bytes 120 --temperature 0 --top-k 8
+      - name: Write training report
+        working-directory: research/pac-rill
+        run: |
+          python -c "import json, torch; p=torch.load('checkpoints/pac-rill-chat-demo.pt', map_location='cpu', weights_only=True); r={k:p[k] for k in ('format','config','step','parameter_count','validation_loss','data_fingerprint')}; open('reports/pac-rill-training-report.json','w',encoding='utf-8').write(json.dumps(r,indent=2))"
+      - name: Upload trained model and runnable chat package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pac-rill-chat-demo-${{ github.sha }}
+          path: |
+            research/pac-rill/
+          if-no-files-found: error
+          retention-days: 30
