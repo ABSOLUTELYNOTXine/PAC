@@ -121,6 +121,22 @@ class PACRillTests(unittest.TestCase):
     def test_parameter_count_is_compact(self) -> None:
         self.assertLess(self.model.parameter_count, 100_000)
 
+    def test_default_parameter_count_matches_documented_footprint(self) -> None:
+        model = PACRillLM(PACRillConfig())
+        self.assertEqual(model.parameter_count, 35_942)
+        self.assertEqual(model.parameter_count * 4, 143_768)
+
+    def test_single_step_rejects_invalid_state_and_token(self) -> None:
+        state = self.model.initial_state(1)
+        with self.assertRaises(ValueError):
+            self.model.step(torch.tensor([VOCAB_SIZE], dtype=torch.long), state)
+        with self.assertRaises(ValueError):
+            self.model.step(torch.tensor([65], dtype=torch.long), RillState(
+                torch.zeros(1, 23), state.slow, state.event, state.ring
+            ))
+        with self.assertRaises(ValueError):
+            self.model.step(torch.tensor([[65]], dtype=torch.long), state)
+
 
 if __name__ == "__main__":
     unittest.main()
