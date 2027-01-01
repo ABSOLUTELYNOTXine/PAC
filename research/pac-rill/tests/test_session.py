@@ -1,0 +1,61 @@
+import unittest
+
+import torch
+
+from pac_rill.model import PACRillConfig, PACRillLM
+from pac_rill.session import RillSession, RillSessionPool
+
+
+class SessionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        torch.manual_seed(11)
+        self.model = PACRillLM(
+            PACRillConfig(d_model=16, memory_window=3, microsteps=1)
+        ).eval()
+
+    def test_pool_isolates_subject_states(self) -> None:
+        pool = RillSessionPool(self.model, max_subjects=2)
+        first = pool.get("subject-a")
+        second = pool.get("subject-b")
+        first.state = self.model.initial_state(1)
+        _, first.state, _ = self.model.step(torch.tensor([65]), first.state)
+        self.assertIsNone(second.state)
+        self.assertFalse(torch.equal(first.state.fast, torch.zeros_like(first.state.fast)))
+        self.assertEqual(set(pool.subject_ids()), {"subject-a", "subject-b"})
+        with self.assertRaises(RuntimeError):
+            pool.get("subject-c")
+
+    def test_session_state_round_trips(self) -> None:
+        original = RillSession(self.model, seed=29)
+        original.state = self.model.initial_state(1)
+        _, original.state, _ = self.model.step(torch.tensor([91]), original.state)
+        original.started = True
+        original.turn = 4
+
+        saved = original.state_dict()
+        restored = RillSession(self.model, seed=29)
+        restored.load_state_dict(saved)
+        self.assertTrue(restored.started)
+        self.assertEqual(restored.turn, 4)
+        for left, right in zip(original.state, restored.state):
+            self.assertTrue(torch.equal(left, right))
+
+    def test_invalid_saved_session_state_is_rejected(self) -> None:
+        session = RillSession(self.model)
+        with self.assertRaises(ValueError):
+            session.load_state_dict(
+                {
+                    "turn": 0,
+                    "started": True,
+                    "state": [
+                        torch.zeros(1, 3),
+                        torch.zeros(1, 16),
+                        torch.zeros(1, 16),
+                        torch.zeros(1, 3, 16),
+                    ],
+                }
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
