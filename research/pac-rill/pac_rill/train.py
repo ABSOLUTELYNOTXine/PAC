@@ -8,7 +8,7 @@ import os
 import re
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import torch
 from torch import Tensor
@@ -19,7 +19,12 @@ from .model import PACRillConfig, PACRillLM, RillState
 from .text_policy import validate_pac_ascii
 
 
-def _load_jsonl_document(line: str, source: Path, line_number: int) -> Tensor:
+class TrainingDocument(NamedTuple):
+    tokens: Tensor
+    loss_mask: Tensor
+
+
+def _load_jsonl_document(line: str, source: Path, line_number: int) -> TrainingDocument:
     try:
         record = json.loads(line)
     except json.JSONDecodeError as exc:
@@ -32,13 +37,18 @@ def _load_jsonl_document(line: str, source: Path, line_number: int) -> Tensor:
             if not isinstance(message, dict) or not isinstance(message.get("content"), str):
                 raise ValueError(f"message {message_index} must contain string content")
             validate_pac_ascii(message["content"], f"{source}:{line_number} message {message_index}")
-        values = ByteCodec.encode_messages(messages)
+        values, mask = ByteCodec.encode_messages_with_mask(messages)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{source}:{line_number}: {exc}") from exc
-    return torch.tensor(values, dtype=torch.long)
+    if not any(mask):
+        raise ValueError(f"{source}:{line_number}: conversation has no assistant response targets")
+    return TrainingDocument(
+        torch.tensor(values, dtype=torch.long),
+        torch.tensor(mask, dtype=torch.bool),
+    )
 
 
-def load_documents(root: Path) -> list[Tensor]:
+def load_training_documents(root: Path) -> list[TrainingDocument]:
     if not root.exists():
         raise FileNotFoundError(f"Training data directory does not exist: {root}")
     paths = sorted(
@@ -50,7 +60,7 @@ def load_documents(root: Path) -> list[Tensor]:
             f"No .txt or .jsonl training documents found under: {root}"
         )
 
-    documents: list[Tensor] = []
+    documents: list[TrainingDocument] = []
     for path in paths:
         if path.suffix.lower() == ".jsonl":
             for line_number, line in enumerate(
@@ -64,15 +74,25 @@ def load_documents(root: Path) -> list[Tensor]:
         paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text.strip()) if part.strip()]
         for paragraph_index, paragraph in enumerate(paragraphs):
             validate_pac_ascii(paragraph, f"{path} paragraph {paragraph_index + 1}")
-            documents.append(torch.tensor(ByteCodec.encode_document(paragraph), dtype=torch.long))
+            values = ByteCodec.encode_document(paragraph)
+            documents.append(TrainingDocument(
+                torch.tensor(values, dtype=torch.long),
+                torch.ones(len(values), dtype=torch.bool),
+            ))
 
-    documents = [document for document in documents if document.numel() >= 3]
-    unique_documents: list[Tensor] = []
+    documents = [
+        document for document in documents
+        if document.tokens.numel() >= 3 and document.loss_mask.numel() == document.tokens.numel()
+    ]
+    unique_documents: list[TrainingDocument] = []
     seen_hashes: set[str] = set()
     duplicate_count = 0
     for document in documents:
-        raw = b"".join(int(value).to_bytes(2, "little", signed=False) for value in document.tolist())
-        fingerprint = hashlib.sha256(raw).hexdigest()
+        digest = hashlib.sha256()
+        for value in document.tokens.tolist():
+            digest.update(int(value).to_bytes(2, "little", signed=False))
+        digest.update(bytes(document.loss_mask.tolist()))
+        fingerprint = digest.hexdigest()
         if fingerprint in seen_hashes:
             duplicate_count += 1
             continue
@@ -90,21 +110,45 @@ def load_documents(root: Path) -> list[Tensor]:
     return documents
 
 
-def corpus_fingerprint(documents: list[Tensor]) -> str:
+def load_documents(root: Path) -> list[Tensor]:
+    """Compatibility helper returning only encoded token sequences."""
+    return [document.tokens for document in load_training_documents(root)]
+
+
+def _document_parts(document: TrainingDocument | Tensor) -> tuple[Tensor, Tensor]:
+    if isinstance(document, TrainingDocument):
+        return document.tokens, document.loss_mask
+    if isinstance(document, Tensor):
+        return document, torch.ones_like(document, dtype=torch.bool)
+    raise TypeError("documents must be TrainingDocument or Tensor instances")
+
+
+def corpus_fingerprint(documents: list[TrainingDocument] | list[Tensor]) -> str:
     digest = hashlib.sha256()
     for document in documents:
-        digest.update(len(document).to_bytes(8, "little"))
-        for value in document.tolist():
+        tokens, loss_mask = _document_parts(document)
+        digest.update(len(tokens).to_bytes(8, "little"))
+        for value in tokens.tolist():
             digest.update(int(value).to_bytes(2, "little", signed=False))
-        digest.update(b"\0")
+        digest.update(bytes(loss_mask.tolist()))
+        digest.update(b"\\0")
     return digest.hexdigest()
 
 
+def split_fingerprint(
+    train_docs: list[TrainingDocument] | list[Tensor],
+    validation_docs: list[TrainingDocument] | list[Tensor],
+) -> str:
+    combined = hashlib.sha256()
+    combined.update(corpus_fingerprint(train_docs).encode("ascii"))
+    combined.update(corpus_fingerprint(validation_docs).encode("ascii"))
+    return combined.hexdigest()
+
 def split_documents(
-    documents: list[Tensor],
+    documents: list[TrainingDocument] | list[Tensor],
     validation_fraction: float,
     seed: int,
-) -> tuple[list[Tensor], list[Tensor]]:
+) -> tuple[list[TrainingDocument] | list[Tensor], list[TrainingDocument] | list[Tensor]]:
     if len(documents) < 2:
         raise ValueError("At least two documents are required")
     if not 0.0 < validation_fraction < 0.5:
@@ -119,11 +163,6 @@ def split_documents(
     return train_docs, validation_docs
 
 
-def split_fingerprint(train_docs: list[Tensor], validation_docs: list[Tensor]) -> str:
-    combined = hashlib.sha256()
-    combined.update(corpus_fingerprint(train_docs).encode("ascii"))
-    combined.update(corpus_fingerprint(validation_docs).encode("ascii"))
-    return combined.hexdigest()
 
 
 def _state_to_cpu(state: RillState | None) -> list[Tensor] | None:
@@ -149,7 +188,7 @@ def atomic_torch_save(value: dict[str, Any], path: Path) -> None:
 
 def evaluate_documents(
     model: PACRillLM,
-    documents: list[Tensor],
+    documents: list[TrainingDocument] | list[Tensor],
     sequence_length: int,
     device: torch.device,
 ) -> float:
@@ -158,26 +197,30 @@ def evaluate_documents(
     total_tokens = 0
     with torch.no_grad():
         for document in documents:
+            tokens, loss_mask = _document_parts(document)
             state = model.initial_state(1, device=device)
-            for offset in range(0, document.numel() - 1, sequence_length):
-                end = min(offset + sequence_length, document.numel() - 1)
-                inputs = document[offset:end].unsqueeze(0).to(device)
-                targets = document[offset + 1:end + 1].unsqueeze(0).to(device)
+            for offset in range(0, tokens.numel() - 1, sequence_length):
+                end = min(offset + sequence_length, tokens.numel() - 1)
+                inputs = tokens[offset:end].unsqueeze(0).to(device)
+                targets = tokens[offset + 1:end + 1].unsqueeze(0).to(device)
+                target_mask = loss_mask[offset + 1:end + 1].to(device)
                 logits, state = model(inputs, state)
-                total_loss += float(
-                    F.cross_entropy(
-                        logits.reshape(-1, logits.shape[-1]),
-                        targets.reshape(-1),
-                        reduction="sum",
-                    ).item()
-                )
-                total_tokens += targets.numel()
+                if bool(target_mask.any()):
+                    selected_logits = logits.reshape(-1, logits.shape[-1])[target_mask]
+                    selected_targets = targets.reshape(-1)[target_mask]
+                    total_loss += float(
+                        F.cross_entropy(
+                            selected_logits,
+                            selected_targets,
+                            reduction="sum",
+                        ).item()
+                    )
+                    total_tokens += int(target_mask.sum().item())
                 state = state.detach()
     model.train()
     if total_tokens == 0:
-        raise ValueError("Validation split contains no prediction targets")
+        raise ValueError("Validation split contains no supervised prediction targets")
     return total_loss / total_tokens
-
 
 def make_model_checkpoint(
     model: PACRillLM,
@@ -272,7 +315,7 @@ def main() -> None:
     if device.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available")
 
-    documents = load_documents(args.data)
+    documents = load_training_documents(args.data)
     data_hash = corpus_fingerprint(documents)
     train_docs, validation_docs = split_documents(
         documents, args.validation_fraction, args.seed
@@ -371,25 +414,51 @@ def main() -> None:
             recurrent_state = None
 
         document = train_docs[order[document_position]]
-        if offset >= document.numel() - 1:
+        document_tokens, document_mask = _document_parts(document)
+        if offset >= document_tokens.numel() - 1:
             document_position += 1
             offset = 0
             recurrent_state = None
             continue
 
-        end = min(offset + args.sequence_length, document.numel() - 1)
-        inputs = document[offset:end].unsqueeze(0).to(device)
-        targets = document[offset + 1:end + 1].unsqueeze(0).to(device)
+        end = min(offset + args.sequence_length, document_tokens.numel() - 1)
+        inputs = document_tokens[offset:end].unsqueeze(0).to(device)
+        targets = document_tokens[offset + 1:end + 1].unsqueeze(0).to(device)
+        target_mask = document_mask[offset + 1:end + 1].to(device)
+        input_mask = document_mask[offset:end].to(device)
+        has_targets = bool(target_mask.any())
 
-        optimizer.zero_grad(set_to_none=True)
-        logits, next_state, auxiliary = model(
-            inputs, recurrent_state, return_aux=True
-        )
-        language_loss = F.cross_entropy(
-            logits.reshape(-1, logits.shape[-1]),
-            targets.reshape(-1),
-        )
-        prediction_loss = auxiliary.mean()
+        if has_targets:
+            optimizer.zero_grad(set_to_none=True)
+            logits, next_state, auxiliary = model(
+                inputs, recurrent_state, return_aux=True
+            )
+        else:
+            with torch.no_grad():
+                _, next_state = model(inputs, recurrent_state)
+            logits = None
+            auxiliary = None
+
+        offset = end
+        recurrent_state = next_state.detach()
+        if offset >= document_tokens.numel() - 1:
+            document_position += 1
+            offset = 0
+            recurrent_state = None
+
+        if not has_targets:
+            continue
+        if logits is None or auxiliary is None:
+            raise RuntimeError("Supervised training chunk did not produce loss tensors")
+
+        flat_mask = target_mask.reshape(-1)
+        selected_logits = logits.reshape(-1, logits.shape[-1])[flat_mask]
+        selected_targets = targets.reshape(-1)[flat_mask]
+        language_loss = F.cross_entropy(selected_logits, selected_targets)
+        if bool(input_mask.any()):
+            prediction_loss = auxiliary.reshape(-1)[input_mask.reshape(-1)].mean()
+        else:
+            prediction_loss = auxiliary.sum() * 0.0
         loss = language_loss + args.aux_weight * prediction_loss
         if not torch.isfinite(loss):
             raise FloatingPointError(
@@ -402,13 +471,6 @@ def main() -> None:
             error_if_nonfinite=True,
         )
         optimizer.step()
-
-        recurrent_state = next_state.detach()
-        offset = end
-        if offset >= document.numel() - 1:
-            document_position += 1
-            offset = 0
-            recurrent_state = None
         step += 1
 
         if step % args.eval_every == 0 or step == args.steps:

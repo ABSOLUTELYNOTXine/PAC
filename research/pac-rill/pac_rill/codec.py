@@ -36,13 +36,16 @@ class ByteCodec:
         return [BOS_ID, *ByteCodec.encode(text), EOS_ID]
 
     @staticmethod
-    def encode_messages(
+    def encode_messages_with_mask(
         messages: Iterable[Mapping[str, str]],
         add_bos: bool = True,
         add_eos: bool = True,
-    ) -> list[int]:
+    ) -> tuple[list[int], list[bool]]:
+        """Encode a conversation and mark assistant tokens as loss targets."""
         result: list[int] = [BOS_ID] if add_bos else []
+        loss_mask: list[bool] = [False] if add_bos else []
         count = 0
+        last_role: str | None = None
         for message in messages:
             if not isinstance(message, Mapping):
                 raise TypeError("each message must be a mapping")
@@ -53,14 +56,31 @@ class ByteCodec:
             if not isinstance(content, str):
                 raise TypeError("message content must be a string")
             result.append(ROLE_TO_ID[role])
-            result.extend(content.encode("utf-8", errors="strict"))
+            loss_mask.append(False)
+            raw = content.encode("utf-8", errors="strict")
+            result.extend(raw)
+            loss_mask.extend([role == "assistant"] * len(raw))
             result.append(END_MESSAGE_ID)
+            loss_mask.append(role == "assistant")
             count += 1
+            last_role = role
         if count == 0:
             raise ValueError("a conversation must contain at least one message")
         if add_eos:
             result.append(EOS_ID)
-        return result
+            loss_mask.append(last_role == "assistant")
+        return result, loss_mask
+
+    @staticmethod
+    def encode_messages(
+        messages: Iterable[Mapping[str, str]],
+        add_bos: bool = True,
+        add_eos: bool = True,
+    ) -> list[int]:
+        values, _ = ByteCodec.encode_messages_with_mask(
+            messages, add_bos=add_bos, add_eos=add_eos
+        )
+        return values
 
     @staticmethod
     def encode_chat_prompt(text: str) -> list[int]:

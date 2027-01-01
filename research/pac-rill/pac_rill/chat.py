@@ -10,7 +10,7 @@ from .generate import generate_reply, load_model_checkpoint
 from .model import PACRillLM, RillState
 from .text_policy import validate_pac_ascii
 
-CHAT_SYSTEM_PROMPT = "You are PAC-Rill, an experimental conversational speech model for a small Minecraft tribe. Speak in concise, natural English. Be curious, calm, and honest about uncertainty. Do not claim to see, own, remember, or do things unless the conversation states it. Never invent game items, places, or memories. Ask one relevant question when useful."
+CHAT_SYSTEM_PROMPT = "You are PAC-Rill. Speak natural English. Be curious and calm. Admit uncertainty. Never invent game observations, items, or memories."
 MAX_TURN_CHARS = 1000
 
 

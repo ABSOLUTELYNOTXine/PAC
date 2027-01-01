@@ -1,6 +1,6 @@
 # PAC-Rill
 
-Status: from-scratch research implementation; untrained until a reviewed corpus is supplied.
+Status: experimental from-scratch demo checkpoint trained on a reviewed 250-conversation English corpus. It is not a production conversational model.
 
 PAC-Rill is PAC's compact speech renderer, not its cognitive core. PAC decides whether to speak, what the subject intends to communicate, what it has observed, what it remembers, and which actions are available. PAC-Rill only verbalizes a speech intent selected by the cognitive core.
 
@@ -58,7 +58,7 @@ Example structure:
 
 TXT files are also accepted. Blank-line-separated paragraphs become independent documents, but JSONL is preferred because it preserves the message protocol.
 
-The trainer rejects non-ASCII content, removes exact duplicate documents, requires at least two independent documents, and splits whole documents into train and validation sets. It does not automatically detect near-duplicates or determine whether Latin-script text is English. Manually review the corpus and keep near-duplicates out of both partitions.
+The trainer rejects non-ASCII content, removes exact duplicate documents, requires at least two independent documents, and splits whole conversations into train and validation sets. For JSONL dialogue, system and user messages are context only; language-model loss is applied to assistant reply bytes and assistant message boundaries. This prevents repeated prompt text from dominating the training objective. It does not automatically detect near-duplicates or determine whether Latin-script text is English. Manually review the corpus and keep near-duplicates out of both partitions.
 
 Training data must be permission-cleared and must not contain private player data, secrets, or identifying information. The repository's examples are format demonstrations, not a production corpus.
 
@@ -119,7 +119,7 @@ Each subject has separate recurrent state, turn count, and deterministic seed wh
 
 ## Talk to the demo checkpoint
 
-After downloading and extracting the training artifact, open a terminal in the extracted research/pac-rill folder:
+After downloading and extracting the training artifact, open a terminal in the extracted folder containing README.md, pac_rill/, and checkpoints/:
 
     python -m venv .venv
     .venv\\Scripts\\Activate.ps1
@@ -150,7 +150,7 @@ Windows CI uses windows-2022 and runs model, UTF-8/ASCII, corpus, resume, subjec
 
 ## Known limits
 
-- No trained checkpoint or reviewed production corpus is included.
+- The bundled demo checkpoint is experimental and trained on a small authored corpus; it is not a production checkpoint.
 - Parameter count does not establish language quality or a world record.
 - ASCII output does not guarantee English grammar or truthful statements.
 - Recurrent state is not autobiographical memory; durable memories belong to PAC's own memory subsystem.

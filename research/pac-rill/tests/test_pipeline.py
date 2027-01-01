@@ -11,6 +11,7 @@ from pac_rill.model import PACRillConfig, PACRillLM
 from pac_rill.train import (
     corpus_fingerprint,
     load_documents,
+    load_training_documents,
     split_documents,
 )
 
@@ -41,6 +42,36 @@ class PipelineTests(unittest.TestCase):
                 corpus_fingerprint(train_docs),
                 corpus_fingerprint(validation_docs),
             )
+
+    def test_jsonl_training_masks_only_assistant_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            records = [
+                {"messages":[
+                    {"role":"system","content":"You are Rill."},
+                    {"role":"user","content":"Where are you?"},
+                    {"role":"assistant","content":"Near the river."},
+                ]},
+                {"messages":[
+                    {"role":"user","content":"Hello."},
+                    {"role":"assistant","content":"Hello there."},
+                ]},
+            ]
+            (root / "dialogue.jsonl").write_text(
+                "\\n".join(json.dumps(record) for record in records),
+                encoding="utf-8",
+            )
+            docs = load_training_documents(root)
+            self.assertEqual(len(docs), 2)
+            first = docs[0]
+            tokens = first.tokens.tolist()
+            mask = first.loss_mask.tolist()
+            user_start = tokens.index(USER_ID) + 1
+            assistant_start = tokens.index(ASSISTANT_ID) + 1
+            self.assertFalse(any(mask[user_start:user_start + len("Where are you?")]))
+            self.assertTrue(all(mask[assistant_start:assistant_start + len("Near the river.")]))
+            self.assertTrue(mask[assistant_start + len("Near the river.")])
+            self.assertFalse(mask[tokens.index(ASSISTANT_ID)])
 
     def test_generator_never_returns_invalid_utf8(self) -> None:
         torch.manual_seed(4)
