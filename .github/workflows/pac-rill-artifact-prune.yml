@@ -30,7 +30,7 @@ jobs:
           $targets = @()
           $page = 1
           do {
-            $result = Invoke-RestMethod -Method Get -Uri "$base?per_page=100&page=$page" -Headers $headers
+            $result = Invoke-RestMethod -Method Get -Uri "$($base)?per_page=100&page=$page" -Headers $headers
             foreach ($artifact in $result.artifacts) {
               if ($artifact.name -match "smollm2") {
                 $targets += $artifact
