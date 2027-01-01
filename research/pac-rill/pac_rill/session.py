@@ -24,7 +24,7 @@ def model_fingerprint(model: PACRillLM) -> str:
 
 
 class RillSession:
-    """One subject's private recurrent dialogue state over shared model weights."""
+    """One subject's private speech state over shared immutable model weights."""
 
     def __init__(
         self,
@@ -118,21 +118,41 @@ class RillSession:
             self.seed = seed
             self.started = started
 
-    def respond(self, user_text: str, world_context: str | None = None) -> str:
-        if not isinstance(user_text, str):
-            raise TypeError("user_text must be a string")
+    def render(
+        self,
+        speech_intent: str,
+        user_text: str | None = None,
+        world_context: str | None = None,
+    ) -> str:
+        """Verbalize an authoritative communicative intent selected by PAC's cognitive core."""
+        if not isinstance(speech_intent, str) or not speech_intent.strip():
+            raise ValueError("speech_intent must be a non-empty string")
+        if user_text is not None and not isinstance(user_text, str):
+            raise TypeError("user_text must be a string or None")
         if world_context is not None and not isinstance(world_context, str):
             raise TypeError("world_context must be a string or None")
-        validate_pac_ascii(user_text, "user_text")
+
+        validate_pac_ascii(speech_intent, "speech_intent")
+        if user_text is not None:
+            validate_pac_ascii(user_text, "user_text")
         if world_context is not None:
             validate_pac_ascii(world_context, "world_context")
+
         with self._lock:
             prefix = [] if self.started else [BOS_ID]
             if world_context:
-                prefix.extend((SYSTEM_ID, *ByteCodec.encode(world_context), END_MESSAGE_ID))
-            prefix.extend(
-                (USER_ID, *ByteCodec.encode(user_text), END_MESSAGE_ID, ASSISTANT_ID)
+                context = "Authoritative current context: " + world_context
+                prefix.extend((SYSTEM_ID, *ByteCodec.encode(context), END_MESSAGE_ID))
+            if user_text is not None:
+                prefix.extend((USER_ID, *ByteCodec.encode(user_text), END_MESSAGE_ID))
+            intent = (
+                "Authoritative speech intent from PAC's cognitive core. "
+                "Express only this intent naturally. Do not add facts, observations, "
+                "memories, promises, or Minecraft actions: "
+                + speech_intent
             )
+            prefix.extend((SYSTEM_ID, *ByteCodec.encode(intent), END_MESSAGE_ID, ASSISTANT_ID))
+
             result = generate_reply(
                 self.model,
                 prefix,
@@ -149,7 +169,7 @@ class RillSession:
             else:
                 self.state = result.state
                 self.started = True
-            return result.output.decode("utf-8", errors="strict")
+            return result.output.decode("ascii", errors="strict")
 
 
 class RillSessionPool:
@@ -181,10 +201,18 @@ class RillSessionPool:
             self._sessions[subject_id] = session
             return session
 
-    def respond(
-        self, subject_id: str, user_text: str, world_context: str | None = None
+    def render(
+        self,
+        subject_id: str,
+        speech_intent: str,
+        user_text: str | None = None,
+        world_context: str | None = None,
     ) -> str:
-        return self.get(subject_id).respond(user_text, world_context=world_context)
+        return self.get(subject_id).render(
+            speech_intent,
+            user_text=user_text,
+            world_context=world_context,
+        )
 
     def reset(self, subject_id: str) -> None:
         with self._lock:
