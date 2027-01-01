@@ -129,7 +129,7 @@ Download and extract the `pac-rill-chat-demo` GitHub Actions artifact. It contai
 
 The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency. The training workflow uses the width-64 checkpoint and uploads a dialogue-context score report plus a generated multi-turn approval transcript.
 
-Type English messages. Use `/reset` to clear the current transcript and `/quit` to exit. Each reply is conditioned on the retained transcript, not only on the recurrent state. The current chat keeps the complete dialogue within a 2,048-token context budget and removes only the oldest completed user/assistant turns when that limit is reached. The transcript remains in memory only while the process is running.
+Type English messages. Use `/reset` to clear the current transcript and `/quit` to exit. Each reply is conditioned on the retained transcript, not only on the recurrent state. The current chat keeps the complete dialogue within a 512-token context budget and removes only the oldest completed user/assistant turns when that limit is reached. The transcript remains in memory only while the process is running.
 
 ### Train locally instead
 
