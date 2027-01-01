@@ -43,10 +43,34 @@ class RillSession:
             self.turn = 0
             self.started = False
 
+    def state_dict(self) -> dict[str, object]:
+        with self._lock:
+            return {
+                "turn": self.turn,
+                "started": self.started,
+                "seed": self.seed,
+                "state": None if self.state is None else [value.detach().cpu() for value in self.state],
+            }
+
+    def load_state_dict(self, values: dict[str, object]) -> None:
+        with self._lock:
+            state_values = values.get("state")
+            if state_values is None:
+                self.state = None
+            else:
+                if not isinstance(state_values, list) or len(state_values) != 4:
+                    raise ValueError("Invalid saved PAC-Rill session state")
+                candidate = RillState(*(value.to(self.model.byte.weight.device, dtype=self.model.byte.weight.dtype) for value in state_values))
+                self.model._validate_state(candidate, 1)
+                if not all(torch.isfinite(value).all() for value in candidate):
+                    raise ValueError("Saved PAC-Rill session state contains non-finite values")
+                self.state = candidate
+            self.turn = int(values.get("turn", 0))
+            self.started = bool(values.get("started", self.state is not None))
+
     def respond(self, user_text: str) -> str:
         if not isinstance(user_text, str):
             raise TypeError("user_text must be a string")
-        device = self.model.byte.weight.device
         with self._lock:
             prefix = [] if self.started else [BOS_ID]
             prefix.extend((USER_ID, *ByteCodec.encode(user_text), END_MESSAGE_ID, ASSISTANT_ID))
@@ -98,8 +122,10 @@ class RillSessionPool:
         return self.get(subject_id).respond(user_text)
 
     def reset(self, subject_id: str) -> None:
-        session = self.get(subject_id)
-        session.reset()
+        with self._lock:
+            session = self._sessions.get(subject_id)
+        if session is not None:
+            session.reset()
 
     def remove(self, subject_id: str) -> None:
         with self._lock:
