@@ -20,7 +20,7 @@ class PipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "a.txt").write_text(
-                "First paragraph.\n\nSecond paragraph.", encoding="utf-8"
+                "First paragraph.\n\nSecond paragraph.\n\nFirst paragraph.", encoding="utf-8"
             )
             record = {
                 "messages": [
