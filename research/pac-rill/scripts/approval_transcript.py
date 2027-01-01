@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pac_rill.chat import RillChatSession
 from pac_rill.generate import load_model_checkpoint
 
@@ -59,7 +61,7 @@ def main() -> None:
         transcript.append(f"PAC-Rill: {reply}")
         transcript.append("")
 
-    rendered = "\\n".join(transcript)
+    rendered = chr(10).join(transcript)
     print(rendered)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(rendered + chr(10), encoding="utf-8")
