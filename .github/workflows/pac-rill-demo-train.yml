@@ -38,7 +38,7 @@ jobs:
         run: python -c "import torch, onnx, onnxruntime, numpy; print('torch', torch.__version__); print('onnx', onnx.__version__); print('onnxruntime', onnxruntime.__version__); print('numpy', numpy.__version__)"
       - name: Train from random initialization
         working-directory: research/pac-rill
-        run: python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 1500 --sequence-length 512 --learning-rate 0.0008 --eval-every 250 --seed 41 --width 64 --window 256 --microsteps 1
+        run: python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 3000 --sequence-length 512 --learning-rate 0.0008 --eval-every 250 --seed 41 --width 64 --window 256 --microsteps 1
       - name: Evaluate multi-turn dialogue context use
         continue-on-error: true
         working-directory: research/pac-rill
