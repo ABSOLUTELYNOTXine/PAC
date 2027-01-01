@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,20 @@ def load_documents(root: Path) -> list[Tensor]:
             documents.append(torch.tensor(ByteCodec.encode_document(paragraph), dtype=torch.long))
 
     documents = [document for document in documents if document.numel() >= 3]
+    unique_documents: list[Tensor] = []
+    seen_hashes: set[str] = set()
+    duplicate_count = 0
+    for document in documents:
+        raw = b"".join(int(value).to_bytes(2, "little", signed=False) for value in document.tolist())
+        fingerprint = hashlib.sha256(raw).hexdigest()
+        if fingerprint in seen_hashes:
+            duplicate_count += 1
+            continue
+        seen_hashes.add(fingerprint)
+        unique_documents.append(document)
+    documents = unique_documents
+    if duplicate_count:
+        warnings.warn(f"Skipped {duplicate_count} exact duplicate training documents", RuntimeWarning)
     if len(documents) < 2:
         raise ValueError(
             "At least two independent documents are required for a document-level "
@@ -310,6 +325,8 @@ def main() -> None:
             raise ValueError("Training device type differs from the checkpoint; exact resume is not guaranteed")
         if checkpoint.get("config") != model.config_dict:
             raise ValueError("Model configuration differs from the checkpoint")
+        if not args.out.exists():
+            raise FileNotFoundError("Best inference checkpoint is missing; restore it before resuming this training run")
         model.load_state_dict(checkpoint["model_state"])
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         step = int(checkpoint["step"])
@@ -326,6 +343,8 @@ def main() -> None:
                 raise ValueError("Checkpoint does not contain CUDA RNG state")
             torch.cuda.set_rng_state_all(cuda_rng_state)
         best_validation_loss = float(checkpoint["best_validation_loss"])
+        if args.steps <= step:
+            raise ValueError(f"--steps ({args.steps}) must exceed the saved step ({step})")
         if sorted(order) != list(range(len(train_docs))):
             raise ValueError("Checkpoint document order is invalid")
         if not 0 <= document_position <= len(order):
