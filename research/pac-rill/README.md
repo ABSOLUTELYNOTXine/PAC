@@ -71,7 +71,7 @@ From research/pac-rill:
     python -m venv .venv
     .venv\Scripts\Activate.ps1
     python -m pip install -r requirements-onnx.txt
-    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 2200 --sequence-length 512 --learning-rate 0.0008 --width 96 --window 24 --microsteps 1
+    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 1500 --sequence-length 512 --learning-rate 0.0008 --width 64 --window 24 --microsteps 1
 
 The steps value is the total optimizer-update target. Training carries recurrent state across contiguous chunks of the same document and detaches state at chunk boundaries (truncated backpropagation through time). State resets between documents.
 
