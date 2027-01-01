@@ -15,6 +15,7 @@ from torch.nn import functional as F
 
 from .codec import ByteCodec
 from .model import PACRillConfig, PACRillLM, RillState
+from .text_policy import validate_pac_ascii
 
 
 def _load_jsonl_document(line: str, source: Path, line_number: int) -> Tensor:
@@ -26,6 +27,10 @@ def _load_jsonl_document(line: str, source: Path, line_number: int) -> Tensor:
     if not isinstance(messages, list):
         raise ValueError(f"{source}:{line_number}: expected an object with a messages array")
     try:
+        for message_index, message in enumerate(messages):
+            if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+                raise ValueError(f"message {message_index} must contain string content")
+            validate_pac_ascii(message["content"], f"{source}:{line_number} message {message_index}")
         values = ByteCodec.encode_messages(messages)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{source}:{line_number}: {exc}") from exc
@@ -56,7 +61,8 @@ def load_documents(root: Path) -> list[Tensor]:
 
         text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
         paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text.strip()) if part.strip()]
-        for paragraph in paragraphs:
+        for paragraph_index, paragraph in enumerate(paragraphs):
+            validate_pac_ascii(paragraph, f"{path} paragraph {paragraph_index + 1}")
             documents.append(torch.tensor(ByteCodec.encode_document(paragraph), dtype=torch.long))
 
     documents = [document for document in documents if document.numel() >= 3]
