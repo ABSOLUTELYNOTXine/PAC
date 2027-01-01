@@ -117,18 +117,7 @@ The world context must be assembled by the authoritative PAC controller from the
 
 Each subject has separate recurrent state, turn count, and deterministic seed while sharing immutable model weights. Persist state with subjects.state_dict() and restore with subjects.load_state_dict(...). Session snapshots are bound to the exact model fingerprint and generation settings.
 
-## Talk to the demo checkpoint
-
-After downloading and extracting the training artifact, open a terminal in the extracted folder containing README.md, pac_rill/, and checkpoints/:
-
-    python -m venv .venv
-    .venv\\Scripts\\Activate.ps1
-    python -m pip install -r requirements.txt
-    python -m pac_rill.chat --checkpoint checkpoints/pac-rill-chat-demo.pt
-
-On Windows, double-click run-chat.bat. It creates a Python 3.11 virtual environment, installs the pinned runtime dependency, and starts the chat. Type English messages. The conversation state persists during that process. Use /reset to start a new conversation and /quit to exit. This free-chat harness is for testing the trained speech model; it does not replace the PAC cognitive core or its speech-intent interface. The model is small and experimental, so replies may be repetitive or inaccurate.
-
-## Talk to PAC-Rill (from-scratch model)
+## Run PAC-Rill's from-scratch chat
 
 This branch uses only the PAC-Rill model implemented in this repository. PAC-Rill is initialized randomly and trained from the reviewed project corpus. No pretrained language model, third-party model weights, external tokenizer, or hosted inference service is used.
 
@@ -136,9 +125,9 @@ The model is experimental. Its current language quality is limited and it may pr
 
 ### Run on Windows
 
-The training workflow publishes a `pac-rill-chat-demo` artifact containing the trained PAC-Rill checkpoint and this package. Download and extract that artifact, then double-click `run-chat.bat`.
+Download and extract the `pac-rill-chat-demo` GitHub Actions artifact. It contains the trained PAC-Rill checkpoint and this package. Double-click `run-chat.bat`.
 
-The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download any model weights. An internet connection is needed only when pip must install the runtime dependency.
+The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency.
 
 Type English messages. Use `/reset` to clear the current recurrent conversation state and `/quit` to exit. Conversation state remains in memory only while the process is running.
 
