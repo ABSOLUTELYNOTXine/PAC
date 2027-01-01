@@ -294,7 +294,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--width", type=int, default=64)
-    parser.add_argument("--window", type=int, default=24)
+    parser.add_argument("--window", type=int, default=256)
     parser.add_argument("--microsteps", type=int, default=1)
     parser.add_argument("--resume", type=Path, default=None)
     args = parser.parse_args()
