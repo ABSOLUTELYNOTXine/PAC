@@ -64,7 +64,6 @@ class ByteCodec:
 
     @staticmethod
     def encode_chat_prompt(text: str) -> list[int]:
-        """Encode a user prompt followed by an empty assistant response prefix."""
         return [
             BOS_ID,
             USER_ID,
@@ -75,5 +74,8 @@ class ByteCodec:
 
     @staticmethod
     def decode(values: Iterable[int], errors: str = "strict") -> str:
-        raw = bytes(value for value in values if 0 <= int(value) <= 255)
+        token_ids = [int(value) for value in values]
+        if any(value < 0 or value >= VOCAB_SIZE for value in token_ids):
+            raise ValueError(f"token IDs must be in [0, {VOCAB_SIZE - 1}]")
+        raw = bytes(value for value in token_ids if value <= 255)
         return raw.decode("utf-8", errors=errors)
