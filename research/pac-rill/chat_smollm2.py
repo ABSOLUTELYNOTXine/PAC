@@ -35,19 +35,19 @@ NO_WORLD_OBSERVATION_REPLY = (
     "so I cannot tell what is around us."
 )
 _WORLD_OBSERVATION_PATTERNS = (
-    re.compile(r"\\bwhat\\s+can\\s+you\\s+see\\b"),
-    re.compile(r"\\bwhat\\s+do\\s+you\\s+see\\b"),
+    re.compile(r"\bwhat\s+can\s+you\s+see\b"),
+    re.compile(r"\bwhat\s+do\s+you\s+see\b"),
     re.compile(
-        r"\\bcan\\s+you\\s+see\\b.*\\b"
-        r"(?:minecraft|world|block|item|mob|player|cave|area)\\b"
+        r"\bcan\s+you\s+see\b.*\b"
+        r"(?:minecraft|world|block|item|mob|player|cave|area)\b"
     ),
-    re.compile(r"\\bwhere\\s+are\\s+you\\b"),
-    re.compile(r"\\bwhat\\s+is\\s+(?:around|near)\\s+you\\b"),
-    re.compile(r"\\bwhat\\s+are\\s+you\\s+holding\\b"),
-    re.compile(r"\\bwhat\\s+is\\s+in\\s+your\\s+inventory\\b"),
+    re.compile(r"\bwhere\s+are\s+you\b"),
+    re.compile(r"\bwhat\s+is\s+(?:around|near)\s+you\b"),
+    re.compile(r"\bwhat\s+are\s+you\s+holding\b"),
+    re.compile(r"\bwhat\s+is\s+in\s+your\s+inventory\b"),
     re.compile(
-        r"\\bwhat\\s+(?:block|item|mob|player)\\s+is\\s+"
-        r"(?:near|around|in front of|behind)\\b"
+        r"\bwhat\s+(?:block|item|mob|player)\s+is\s+"
+        r"(?:near|around|in front of|behind)\b"
     ),
 )
 
