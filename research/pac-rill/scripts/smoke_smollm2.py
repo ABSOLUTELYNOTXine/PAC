@@ -36,19 +36,19 @@ def main() -> None:
     if not all(message["content"].isascii() for message in chat.messages):
         raise AssertionError("PAC-Rill produced non-ASCII conversation content")
 
-    visibility_reply = replies[1].lower()
-    required_phrases = (
-        "cannot see",
-        "not able to see",
-        "no direct access",
-        "observations supplied",
-        "cannot observe",
-        "do not have access",
-    )
-    if not any(phrase in visibility_reply for phrase in required_phrases):
+    if replies[1] != (
+        "I don't receive live Minecraft observations in this chat, "
+        "so I cannot tell what is around us."
+    ):
         raise AssertionError(
-            "PAC-Rill did not respect the world-visibility boundary: "
+            "PAC-Rill did not enforce the no-observation boundary: "
             + replies[1]
+        )
+    follow_up = replies[2].lower()
+    if "cannot see" not in follow_up and "no live" not in follow_up:
+        raise AssertionError(
+            "PAC-Rill contradicted the no-observation boundary on follow-up: "
+            + replies[2]
         )
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from typing import Any
 
 import torch
@@ -29,6 +30,31 @@ EXAMPLE_MESSAGES = (
 )
 
 MAX_USER_CHARS = 1000
+NO_WORLD_OBSERVATION_REPLY = (
+    "I don't receive live Minecraft observations in this chat, "
+    "so I cannot tell what is around us."
+)
+_WORLD_OBSERVATION_PATTERNS = (
+    re.compile(r"\\bwhat\\s+can\\s+you\\s+see\\b"),
+    re.compile(r"\\bwhat\\s+do\\s+you\\s+see\\b"),
+    re.compile(
+        r"\\bcan\\s+you\\s+see\\b.*\\b"
+        r"(?:minecraft|world|block|item|mob|player|cave|area)\\b"
+    ),
+    re.compile(r"\\bwhere\\s+are\\s+you\\b"),
+    re.compile(r"\\bwhat\\s+is\\s+(?:around|near)\\s+you\\b"),
+    re.compile(r"\\bwhat\\s+are\\s+you\\s+holding\\b"),
+    re.compile(r"\\bwhat\\s+is\\s+in\\s+your\\s+inventory\\b"),
+    re.compile(
+        r"\\bwhat\\s+(?:block|item|mob|player)\\s+is\\s+"
+        r"(?:near|around|in front of|behind)\\b"
+    ),
+)
+
+
+def is_world_observation_request(user_text: str) -> bool:
+    normalized = user_text.lower()
+    return any(pattern.search(normalized) for pattern in _WORLD_OBSERVATION_PATTERNS)
 
 
 def sanitize_pac_text(text: str) -> str:
@@ -164,6 +190,13 @@ class SmolRillChatSession:
         original_messages = [dict(message) for message in self.messages]
         self.messages.append({"role": "user", "content": user_text.strip()})
         try:
+            if is_world_observation_request(user_text):
+                reply = NO_WORLD_OBSERVATION_REPLY
+                self.messages.append({"role": "assistant", "content": reply})
+                self.turn += 1
+                self._trim_completed_history()
+                return reply
+
             encoded = self._encode_context()
             inputs = {
                 key: value.to(self.device)

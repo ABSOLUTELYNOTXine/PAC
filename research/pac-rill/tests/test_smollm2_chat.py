@@ -10,8 +10,10 @@ if str(CHAT_ROOT) not in sys.path:
 
 from chat_smollm2 import (
     EXAMPLE_MESSAGES,
+    NO_WORLD_OBSERVATION_REPLY,
     SYSTEM_PROMPT,
     SmolRillChatSession,
+    is_world_observation_request,
     sanitize_pac_text,
 )
 
@@ -155,6 +157,20 @@ class SmolRillChatTests(unittest.TestCase):
             chat.respond("A" * 900)
         self.assertEqual(chat.messages, original)
         self.assertEqual(chat.turn, 1)
+
+    def test_world_observation_question_is_grounded_without_calling_model(self) -> None:
+        reply = self.chat.respond("What can you see in my Minecraft world?")
+        self.assertEqual(reply, NO_WORLD_OBSERVATION_REPLY)
+        self.assertEqual(self.model.calls, 0)
+        self.assertEqual(self.chat.turn, 1)
+        self.assertEqual(self.chat.messages[-2]["content"], "What can you see in my Minecraft world?")
+        self.assertEqual(self.chat.messages[-1]["content"], NO_WORLD_OBSERVATION_REPLY)
+
+    def test_observation_classifier_does_not_match_general_questions(self) -> None:
+        self.assertTrue(is_world_observation_request("Where are you?"))
+        self.assertTrue(is_world_observation_request("What is in your inventory?"))
+        self.assertFalse(is_world_observation_request("Can you see why this code fails?"))
+        self.assertFalse(is_world_observation_request("Tell me about cave ecosystems."))
 
     def test_generation_failure_restores_conversation(self) -> None:
         self.chat.respond("The first turn.")
