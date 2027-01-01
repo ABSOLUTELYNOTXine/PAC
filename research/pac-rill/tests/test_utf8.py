@@ -1,6 +1,6 @@
 import unittest
 
-from pac_rill.utf8 import allowed_next_bytes, has_pending_bytes, new_utf8_decoder
+from pac_rill.utf8 import allowed_next_bytes, allowed_pac_bytes, has_pending_bytes, new_utf8_decoder
 
 
 class UTF8ConstraintTests(unittest.TestCase):
@@ -46,6 +46,21 @@ class UTF8ConstraintTests(unittest.TestCase):
         decoder = new_utf8_decoder()
         decoder.decode("🌊".encode("utf-8"), final=False)
         self.assertFalse(has_pending_bytes(decoder))
+
+    def test_pac_generation_is_ascii_only(self) -> None:
+        decoder = new_utf8_decoder()
+        allowed = set(allowed_pac_bytes(decoder))
+        self.assertIn(ord("A"), allowed)
+        self.assertIn(ord(" "), allowed)
+        self.assertIn(10, allowed)
+        self.assertNotIn(0xD0, allowed)
+        self.assertNotIn(0xC3, allowed)
+        self.assertTrue(all(value < 128 for value in allowed))
+
+    def test_pac_generation_does_not_continue_non_ascii_prefixes(self) -> None:
+        decoder = new_utf8_decoder()
+        decoder.decode(bytes((0xD0,)), final=False)
+        self.assertEqual(allowed_pac_bytes(decoder), [])
 
 
 if __name__ == "__main__":
