@@ -56,6 +56,22 @@ class SessionTests(unittest.TestCase):
                 }
             )
 
+    def test_pool_state_round_trips_all_subjects(self) -> None:
+        first_pool = RillSessionPool(self.model, max_subjects=5, seed=73)
+        session = first_pool.get("tribe-member-1")
+        session.state = self.model.initial_state(1)
+        _, session.state, _ = self.model.step(torch.tensor([72]), session.state)
+        session.started = True
+        saved = first_pool.state_dict()
+
+        restored_pool = RillSessionPool(self.model, max_subjects=5, seed=73)
+        restored_pool.load_state_dict(saved)
+        self.assertEqual(restored_pool.subject_ids(), ("tribe-member-1",))
+        restored = restored_pool.get("tribe-member-1")
+        self.assertTrue(restored.started)
+        for left, right in zip(session.state, restored.state):
+            self.assertTrue(torch.equal(left, right))
+
 
 if __name__ == "__main__":
     unittest.main()
