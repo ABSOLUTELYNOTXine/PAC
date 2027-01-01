@@ -72,6 +72,13 @@ class SessionTests(unittest.TestCase):
         for left, right in zip(session.state, restored.state):
             self.assertTrue(torch.equal(left, right))
 
+    def test_session_rejects_non_ascii_game_text(self) -> None:
+        session = RillSession(self.model)
+        with self.assertRaises(ValueError):
+            session.respond("Привет")
+        with self.assertRaises(ValueError):
+            session.respond("Hello", world_context="Видит дерево")
+
     def test_session_state_rejects_different_model_weights(self) -> None:
         original = RillSession(self.model)
         original.state = self.model.initial_state(1)
