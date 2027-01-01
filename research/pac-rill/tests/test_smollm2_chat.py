@@ -9,6 +9,7 @@ if str(CHAT_ROOT) not in sys.path:
     sys.path.insert(0, str(CHAT_ROOT))
 
 from chat_smollm2 import (
+    EXAMPLE_MESSAGES,
     SYSTEM_PROMPT,
     SmolRillChatSession,
     sanitize_pac_text,
@@ -90,11 +91,15 @@ class SmolRillChatTests(unittest.TestCase):
         self.chat.respond("What did I just tell you?")
         second_context = self.tokenizer.contexts[1]
         self.assertEqual(
-            [message["role"] for message in second_context],
-            ["system", "user", "assistant", "user"],
+            [message["role"] for message in second_context[-3:]],
+            ["user", "assistant", "user"],
         )
-        self.assertEqual(second_context[1]["content"], "My name is Alex.")
-        self.assertEqual(second_context[3]["content"], "What did I just tell you?")
+        self.assertEqual(second_context[-3]["content"], "My name is Alex.")
+        self.assertEqual(second_context[-1]["content"], "What did I just tell you?")
+        self.assertEqual(
+            second_context[1:1 + len(EXAMPLE_MESSAGES)],
+            list(EXAMPLE_MESSAGES),
+        )
         self.assertEqual(self.chat.turn, 2)
 
     def test_old_turns_are_removed_only_after_successful_generation(self) -> None:
@@ -107,9 +112,10 @@ class SmolRillChatTests(unittest.TestCase):
         )
         chat.respond("First topic.")
         chat.respond("Second topic.")
-        self.assertEqual(len(chat.messages), 3)
-        self.assertEqual(chat.messages[1]["content"], "Second topic.")
-        self.assertEqual(chat.messages[2]["role"], "assistant")
+        self.assertEqual(len(chat.messages), chat.history_start + 2)
+        self.assertEqual(chat.messages[chat.history_start]["content"], "Second topic.")
+        self.assertEqual(chat.messages[chat.history_start + 1]["role"], "assistant")
+        self.assertEqual(chat.messages[1:chat.history_start], list(EXAMPLE_MESSAGES))
         self.assertEqual(chat.turn, 2)
 
     def test_reset_clears_history_and_turn_count(self) -> None:
@@ -118,7 +124,10 @@ class SmolRillChatTests(unittest.TestCase):
         self.assertEqual(self.chat.turn, 0)
         self.assertEqual(
             self.chat.messages,
-            [{"role": "system", "content": SYSTEM_PROMPT}],
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                *(dict(message) for message in EXAMPLE_MESSAGES),
+            ],
         )
 
     def test_non_ascii_user_input_is_rejected_without_mutating_history(self) -> None:
@@ -134,7 +143,7 @@ class SmolRillChatTests(unittest.TestCase):
             self.tokenizer,
             torch.device("cpu"),
             temperature=0,
-            max_context_tokens=256,
+            max_context_tokens=600,
         )
         chat.respond("Keep this earlier topic.")
         original = [dict(message) for message in chat.messages]

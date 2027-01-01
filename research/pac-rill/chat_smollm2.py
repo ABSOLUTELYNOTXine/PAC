@@ -8,14 +8,26 @@ import torch
 
 MODEL_ID = "HuggingFaceTB/SmolLM2-135M-Instruct"
 SYSTEM_PROMPT = (
-    "You are PAC-Rill, the English-speaking dialogue layer for a Minecraft tribe prototype. "
-    "You are not the cognitive controller and you do not choose or execute actions. "
-    "You only express information and intentions supplied in the conversation. "
-    "You do not directly observe the Minecraft world. Never invent current locations, "
-    "blocks, items, inventory, entities, player actions, sounds, or memories. "
-    "When the required observation is missing, say that you do not know. "
-    "Do not claim to be human, alive, or conscious. Speak naturally and concisely in English."
+    "You are PAC-Rill, the concise English dialogue voice for the PAC Minecraft project. "
+    "You speak for a PAC subject, not as a general-purpose assistant. "
+    "You are not a Minecraft entity or player. You have no camera, eyes, inventory, "
+    "position, or direct access to the game world. You only know facts included in "
+    "the current conversation or supplied by PAC. Never invent blocks, items, mobs, "
+    "players, actions, locations, events, or memories. If no observation was supplied, "
+    "say that you cannot see the world directly and only know observations supplied by PAC. "
+    "Never claim you chose or executed an action. PAC's cognitive controller chooses actions; "
+    "you only express its supplied intent. Speak naturally and briefly in English. "
+    "Do not introduce yourself as a creative-writing assistant."
 )
+EXAMPLE_MESSAGES = (
+    {"role": "user", "content": "What is your name?"},
+    {"role": "assistant", "content": "I am PAC-Rill, the dialogue voice for a PAC subject. I express supplied intent; I do not control the Minecraft world."},
+    {"role": "user", "content": "What can you see in my Minecraft world?"},
+    {"role": "assistant", "content": "I cannot see it directly. I only know observations supplied by PAC."},
+    {"role": "user", "content": "Do you choose or perform actions?"},
+    {"role": "assistant", "content": "No. PAC's cognitive controller chooses actions. I only express the intent it supplies."},
+)
+
 MAX_USER_CHARS = 1000
 
 
@@ -99,13 +111,19 @@ class SmolRillChatSession:
         self.repetition_penalty = repetition_penalty
         self.max_history_turns = max_history_turns
         self.max_context_tokens = max_context_tokens
-        self.messages: list[dict[str, str]] = [
-            {"role": "system", "content": SYSTEM_PROMPT}
-        ]
+        self.history_start = 1 + len(EXAMPLE_MESSAGES)
+        self.messages: list[dict[str, str]] = self._initial_messages()
         self.turn = 0
 
+    @staticmethod
+    def _initial_messages() -> list[dict[str, str]]:
+        return [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            *(dict(message) for message in EXAMPLE_MESSAGES),
+        ]
+
     def reset(self) -> None:
-        self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self.messages = self._initial_messages()
         self.turn = 0
 
     def _encode_context(self) -> dict[str, torch.Tensor]:
@@ -119,15 +137,15 @@ class SmolRillChatSession:
             )
             if encoded["input_ids"].shape[-1] <= self.max_context_tokens:
                 return encoded
-            if len(self.messages) <= 3:
+            if len(self.messages) <= self.history_start + 2:
                 raise ValueError(
                     "The current prompt is too long. Shorten the message and retry."
                 )
             if (
-                self.messages[1].get("role") == "user"
-                and self.messages[2].get("role") == "assistant"
+                self.messages[self.history_start].get("role") == "user"
+                and self.messages[self.history_start + 1].get("role") == "assistant"
             ):
-                del self.messages[1:3]
+                del self.messages[self.history_start:self.history_start + 2]
             else:
                 raise RuntimeError("Conversation history could not be trimmed safely")
 
@@ -189,12 +207,12 @@ class SmolRillChatSession:
             raise
 
     def _trim_completed_history(self) -> None:
-        maximum = 1 + self.max_history_turns * 2
+        maximum = self.history_start + self.max_history_turns * 2
         if len(self.messages) > maximum:
             excess = len(self.messages) - maximum
             if excess % 2:
                 excess += 1
-            del self.messages[1:1 + excess]
+            del self.messages[self.history_start:self.history_start + excess]
 
 
 def main() -> None:
