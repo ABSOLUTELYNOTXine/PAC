@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
-from pathlib import Path
 from typing import Any
 
 import torch
@@ -145,6 +143,7 @@ class SmolRillChatSession:
         if any(not (char.isprintable() or char in "\n\t\r") for char in user_text):
             raise ValueError("Message contains unsupported control characters")
 
+        original_messages = [dict(message) for message in self.messages]
         self.messages.append({"role": "user", "content": user_text.strip()})
         try:
             encoded = self._encode_context()
@@ -186,7 +185,7 @@ class SmolRillChatSession:
             self._trim_completed_history()
             return reply
         except Exception:
-            self.messages.pop()
+            self.messages = original_messages
             raise
 
     def _trim_completed_history(self) -> None:
