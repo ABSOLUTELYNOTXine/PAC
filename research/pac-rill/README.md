@@ -31,8 +31,8 @@ These are implementation choices, not a claim that every component is unpreceden
 
 Compact baseline configuration: width 48, memory window 8, and 2 shared microsteps. The dialogue-training workflow uses a width-64 model, a 24-slot recurrent window, and one shared microstep.
 
-- 35,942 trainable parameters.
-- 143,768 bytes of FP32 parameter storage, excluding serialization/runtime overhead.
+- 42,854 trainable parameters.
+- 171,416 bytes of FP32 parameter storage, excluding serialization/runtime overhead.
 - 2,112 bytes of FP32 recurrent state per subject.
 - Five baseline subject states require 10,560 bytes of recurrent state.
 
@@ -71,7 +71,7 @@ From research/pac-rill:
     python -m venv .venv
     .venv\Scripts\Activate.ps1
     python -m pip install -r requirements-onnx.txt
-    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 1500 --sequence-length 512 --learning-rate 0.0008 --width 64 --window 24 --microsteps 1
+    python -m pac_rill.train --data data --out checkpoints/pac-rill.pt --steps 1500 --sequence-length 512 --learning-rate 0.0008 --width 64 --window 256 --microsteps 1
 
 The steps value is the total optimizer-update target. Training carries recurrent state across contiguous chunks of the same document and detaches state at chunk boundaries (truncated backpropagation through time). State resets between documents.
 
