@@ -2,6 +2,13 @@
 setlocal
 cd /d "%~dp0"
 
+if not exist "checkpoints\\pac-rill-chat-demo.pt" (
+    echo Missing checkpoints\\pac-rill-chat-demo.pt
+    echo Download and extract the pac-rill-chat-demo training artifact, or train a checkpoint locally.
+    pause
+    exit /b 1
+)
+
 if not exist ".venv\Scripts\python.exe" (
     py -3.11 -m venv .venv
     if errorlevel 1 goto :failed
