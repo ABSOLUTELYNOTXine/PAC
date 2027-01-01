@@ -82,8 +82,12 @@ class SmolRillChatTests(unittest.TestCase):
         self.assertTrue(reply.isascii())
         self.assertEqual(self.chat.turn, 1)
         self.assertEqual(
-            [message["role"] for message in self.chat.messages],
-            ["system", "user", "assistant"],
+            [message["role"] for message in self.chat.messages[-2:]],
+            ["user", "assistant"],
+        )
+        self.assertEqual(
+            self.chat.messages[1:1 + len(EXAMPLE_MESSAGES)],
+            list(EXAMPLE_MESSAGES),
         )
 
     def test_multi_turn_history_is_provided_to_the_model(self) -> None:
@@ -143,7 +147,7 @@ class SmolRillChatTests(unittest.TestCase):
             self.tokenizer,
             torch.device("cpu"),
             temperature=0,
-            max_context_tokens=600,
+            max_context_tokens=1000,
         )
         chat.respond("Keep this earlier topic.")
         original = [dict(message) for message in chat.messages]
