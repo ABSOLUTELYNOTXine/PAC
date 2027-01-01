@@ -21,10 +21,10 @@ The launcher does not download model weights. An internet connection is needed o
 Conversation
 ------------
 Type in English and press Enter.
-- /reset clears the current recurrent conversation state.
+- /reset clears the retained conversation transcript.
 - /quit closes the chat.
 
-Conversation state remains in memory only while this program is running. It is not saved after exit.
+The full transcript is retained in memory up to a 2,048-token context budget. When the limit is reached, the oldest completed user/assistant turns are removed as whole pairs. The transcript is not saved after exit.
 
 Model and project boundaries
 ----------------------------
@@ -34,7 +34,7 @@ The model is not connected to a running Minecraft instance. It receives no live 
 
 The model does not choose or execute actions. In the intended PAC architecture, perception, memory, internal state, planning, and action selection remain in the PAC cognitive core. PAC-Rill only generates text from the supplied prompt/context.
 
-English-only input/output is enforced by the byte-level runtime policy. ASCII output does not guarantee English grammar or factual accuracy.
+English-only input/output is enforced by the byte-level runtime policy. The chat replays the retained transcript on every turn so follow-up questions can refer to earlier messages. This helps preserve context but does not guarantee perfect recall, grammar, or factual accuracy. The artifact includes reports/dialogue-context.json and reports/approval-transcript.txt for review.
 
 Options
 -------
