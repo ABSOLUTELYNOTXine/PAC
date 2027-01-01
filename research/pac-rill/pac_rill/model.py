@@ -143,8 +143,10 @@ class PACRillLM(nn.Module):
 
     def step(self, input_ids: Tensor, state: RillState) -> tuple[Tensor, RillState, Tensor]:
         """Process exactly one token per batch row; suitable for ONNX export."""
-        if input_ids.ndim == 2:
-            input_ids = input_ids.squeeze(1)
+        if input_ids.ndim != 1:
+            raise ValueError("step input_ids must have shape [batch]")
+        if input_ids.dtype != torch.long:
+            raise TypeError("step input_ids must use torch.long")
 
         current = self.byte(input_ids)
         fast, slow, event, ring = state
