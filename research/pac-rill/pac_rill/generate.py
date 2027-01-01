@@ -61,7 +61,7 @@ def generate_reply(
     generator = torch.Generator(device=device).manual_seed(seed)
     decoder = new_utf8_decoder()
     generated: list[int] = []
-    stop_token = END_MESSAGE_ID
+    stop_token: int | None = None
 
     with torch.inference_mode():
         logits, recurrent_state = model(input_ids, recurrent_state)
@@ -121,9 +121,12 @@ def generate_reply(
             if pending_count:
                 generated = generated[:-pending_count]
 
-        if len(generated) >= max_new_bytes and stop_token == END_MESSAGE_ID:
-            if not generated or not has_pending_bytes(decoder):
-                pass
+        if stop_token is None:
+            stop_token = END_MESSAGE_ID
+            _, recurrent_state, _ = model.step(
+                torch.tensor([END_MESSAGE_ID], dtype=torch.long, device=device),
+                recurrent_state,
+            )
 
     if stop_token not in (END_MESSAGE_ID, EOS_ID):
         raise RuntimeError("Generation ended without a valid message boundary")
