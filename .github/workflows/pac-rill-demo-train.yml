@@ -35,7 +35,7 @@ jobs:
         run: python -c "import torch, onnx, onnxruntime, numpy; print('torch', torch.__version__); print('onnx', onnx.__version__); print('onnxruntime', onnxruntime.__version__); print('numpy', numpy.__version__)"
       - name: Train from random initialization
         working-directory: research/pac-rill
-        run: python -m pac_rill.train --data data/demo --out checkpoints/pac-rill-chat-demo.pt --steps 5000 --sequence-length 96 --learning-rate 0.001 --eval-every 250 --seed 41
+        run: python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 5000 --sequence-length 96 --learning-rate 0.001 --eval-every 250 --seed 41
       - name: Run single-turn chat smoke test
         working-directory: research/pac-rill
         run: python -m pac_rill.chat --checkpoint checkpoints/pac-rill-chat-demo.pt --prompt "Hello. What is your name?" --max-new-bytes 120 --temperature 0 --top-k 8
