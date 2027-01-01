@@ -176,7 +176,7 @@ def main() -> None:
         try:
             message = input("You: ").strip()
         except (EOFError, KeyboardInterrupt):
-            print("\\nConversation closed.")
+            print(chr(10) + "Conversation closed.")
             break
         if not message:
             continue
