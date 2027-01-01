@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 from typing import NamedTuple
 
@@ -34,9 +35,15 @@ class RillState(NamedTuple):
     event: Tensor
     ring: Tensor
 
+    def detach(self) -> "RillState":
+        return RillState(*(value.detach() for value in self))
+
+    def to(self, device: torch.device | str) -> "RillState":
+        return RillState(*(value.to(device) for value in self))
+
 
 class PACRillLM(nn.Module):
-    """PAC-Rill: a compact, byte-level, surprise-gated recurrent language model."""
+    """Compact byte-level recurrent language model for PAC's speech layer."""
 
     def __init__(self, config: PACRillConfig | None = None) -> None:
         super().__init__()
@@ -53,20 +60,22 @@ class PACRillLM(nn.Module):
         self.event_map = nn.Linear(d, d, bias=False)
         self.gate_map = nn.Linear(d * 4, d, bias=True)
         self.predict_map = nn.Linear(d, d, bias=False)
+
         self.output_bias = nn.Parameter(torch.zeros(self.config.vocab_size))
         self.age_logits = nn.Parameter(torch.linspace(-1.5, 0.0, w))
         self.memory_gain = nn.Parameter(torch.tensor(0.35))
         self.slow_decay_logit = nn.Parameter(torch.tensor(4.0))
         self.event_decay_logit = nn.Parameter(torch.tensor(1.5))
-        self.surprise_threshold_logit = nn.Parameter(torch.tensor(-1.2))
-        self.surprise_gain_raw = nn.Parameter(torch.tensor(1.5))
+        self.surprise_threshold_raw = nn.Parameter(torch.tensor(-3.0))
+        self.surprise_gain_raw = nn.Parameter(torch.tensor(2.0))
         self.event_output_gain = nn.Parameter(torch.tensor(0.2))
         self.slow_output_gain = nn.Parameter(torch.tensor(0.35))
+        self.logit_scale = nn.Parameter(torch.tensor(math.sqrt(d)))
 
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
-        nn.init.normal_(self.byte.weight, mean=0.0, std=0.035)
+        nn.init.normal_(self.byte.weight, mean=0.0, std=0.08)
         for module in (
             self.input_map,
             self.fast_map,
@@ -96,6 +105,8 @@ class PACRillLM(nn.Module):
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> RillState:
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
         device = device if device is not None else self.byte.weight.device
         dtype = dtype if dtype is not None else self.byte.weight.dtype
         shape = (batch_size, self.config.d_model)
@@ -125,12 +136,69 @@ class PACRillLM(nn.Module):
                 raise ValueError(
                     f"state.{name} has shape {tuple(value.shape)}, expected {shape}"
                 )
+            if value.device != self.byte.weight.device:
+                raise ValueError(f"state.{name} is on a different device from the model")
+            if value.dtype != self.byte.weight.dtype:
+                raise ValueError(f"state.{name} has a different dtype from the model")
+
+    def step(self, input_ids: Tensor, state: RillState) -> tuple[Tensor, RillState, Tensor]:
+        """Process exactly one token per batch row; suitable for ONNX export."""
+        if input_ids.ndim == 2:
+            input_ids = input_ids.squeeze(1)
+
+        current = self.byte(input_ids)
+        fast, slow, event, ring = state
+        age_weights = torch.softmax(self.age_logits, dim=0).view(1, -1, 1)
+        local_memory = torch.sum(ring * age_weights, dim=1)
+        memory_input = current + self.memory_gain * local_memory
+
+        predicted_input = self.predict_map(fast + slow)
+        residual = current - predicted_input
+        surprise = torch.sqrt(residual.square().mean(dim=-1, keepdim=True) + 1e-8)
+        threshold = F.softplus(self.surprise_threshold_raw)
+        gain = F.softplus(self.surprise_gain_raw) + 1.0
+        event_gate = torch.sigmoid((surprise - threshold) * gain)
+
+        slow_decay = torch.sigmoid(self.slow_decay_logit)
+        event_decay = torch.sigmoid(self.event_decay_logit)
+
+        for _ in range(self.config.microsteps):
+            candidate = torch.tanh(
+                self.input_map(memory_input)
+                + self.fast_map(fast)
+                + self.slow_map(slow)
+                + self.error_map(residual)
+                + self.event_map(event)
+            )
+            gate_input = torch.cat((memory_input, fast, residual, event), dim=-1)
+            update_gate = torch.sigmoid(self.gate_map(gate_input))
+            fast = fast + update_gate * (candidate - fast)
+
+        event = event_decay * event + (1.0 - event_decay) * event_gate * residual
+        slow = slow_decay * slow + (1.0 - slow_decay) * fast
+        representation = (
+            fast
+            + self.slow_output_gain * slow
+            + self.event_output_gain * event
+            + 0.25 * local_memory
+        )
+        scale = self.logit_scale.clamp(min=0.1, max=32.0)
+        logits = F.linear(representation * scale, self.byte.weight, self.output_bias)
+
+        auxiliary_prediction_loss = F.mse_loss(
+            predicted_input, current.detach(), reduction="none"
+        ).mean(dim=-1)
+
+        ring = torch.cat((ring[:, 1:, :], current.unsqueeze(1)), dim=1)
+        next_state = RillState(fast, slow, event, ring)
+        return logits, next_state, auxiliary_prediction_loss
 
     def forward(
         self,
         input_ids: Tensor,
         state: RillState | None = None,
-    ) -> tuple[Tensor, RillState]:
+        return_aux: bool = False,
+    ):
         if input_ids.ndim != 2:
             raise ValueError("input_ids must have shape [batch, sequence]")
         if input_ids.dtype != torch.long:
@@ -141,48 +209,17 @@ class PACRillLM(nn.Module):
             raise ValueError(f"input_ids must be in [0, {self.config.vocab_size - 1}]")
 
         batch_size = input_ids.shape[0]
-        state = state if state is not None else self.initial_state(batch_size, input_ids.device)
+        state = state if state is not None else self.initial_state(batch_size)
         self._validate_state(state, batch_size)
-        fast, slow, event, ring = state
-        age_weights = torch.softmax(self.age_logits, dim=0).view(1, -1, 1)
-        slow_decay = torch.sigmoid(self.slow_decay_logit)
-        event_decay = torch.sigmoid(self.event_decay_logit)
-        surprise_threshold = torch.sigmoid(self.surprise_threshold_logit)
-        surprise_gain = F.softplus(self.surprise_gain_raw) + 1.0
 
         outputs: list[Tensor] = []
+        auxiliary: list[Tensor] = []
         for token_index in range(input_ids.shape[1]):
-            current = self.byte(input_ids[:, token_index])
-            local_memory = torch.sum(ring * age_weights, dim=1)
-            memory_input = current + self.memory_gain * local_memory
-
-            predicted_input = torch.tanh(self.predict_map(fast + slow))
-            residual = current - predicted_input
-            surprise = residual.abs().mean(dim=-1, keepdim=True)
-            event_gate = torch.sigmoid((surprise - surprise_threshold) * surprise_gain)
-
-            for _ in range(self.config.microsteps):
-                candidate = torch.tanh(
-                    self.input_map(memory_input)
-                    + self.fast_map(fast)
-                    + self.slow_map(slow)
-                    + self.error_map(residual)
-                    + self.event_map(event)
-                )
-                gate_input = torch.cat((memory_input, fast, residual, event), dim=-1)
-                update_gate = torch.sigmoid(self.gate_map(gate_input))
-                fast = fast + update_gate * (candidate - fast)
-
-            event = event_decay * event + (1.0 - event_decay) * event_gate * residual
-            slow = slow_decay * slow + (1.0 - slow_decay) * fast
-            representation = (
-                fast
-                + self.slow_output_gain * slow
-                + self.event_output_gain * event
-                + 0.25 * local_memory
-            )
-            logits = F.linear(representation, self.byte.weight, self.output_bias)
+            logits, state, auxiliary_loss = self.step(input_ids[:, token_index], state)
             outputs.append(logits)
-            ring = torch.cat((ring[:, 1:, :], current.unsqueeze(1)), dim=1)
+            auxiliary.append(auxiliary_loss)
 
-        return torch.stack(outputs, dim=1), RillState(fast, slow, event, ring)
+        logits_tensor = torch.stack(outputs, dim=1)
+        if return_aux:
+            return logits_tensor, state, torch.stack(auxiliary, dim=1)
+        return logits_tensor, state
