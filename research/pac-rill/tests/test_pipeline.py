@@ -51,6 +51,8 @@ class PipelineTests(unittest.TestCase):
                     {"role":"system","content":"You are Rill."},
                     {"role":"user","content":"Where are you?"},
                     {"role":"assistant","content":"Near the river."},
+                    {"role":"user","content":"Should we stay here?"},
+                    {"role":"assistant","content":"We should check the area first."},
                 ]},
                 {"messages":[
                     {"role":"user","content":"Hello."},
@@ -71,6 +73,11 @@ class PipelineTests(unittest.TestCase):
             self.assertFalse(any(mask[user_start:user_start + len("Where are you?")]))
             self.assertTrue(all(mask[assistant_start:assistant_start + len("Near the river.")]))
             self.assertTrue(mask[assistant_start + len("Near the river.")])
+            second_user = tokens.index(USER_ID, user_start + 1) + 1
+            second_assistant = tokens.index(ASSISTANT_ID, assistant_start + 1) + 1
+            self.assertFalse(any(mask[second_user:second_user + len("Should we stay here?")]))
+            self.assertTrue(all(mask[second_assistant:second_assistant + len("We should check the area first.")]))
+            self.assertTrue(mask[second_assistant + len("We should check the area first.")])
             self.assertFalse(mask[tokens.index(ASSISTANT_ID)])
 
     def test_generator_never_returns_invalid_utf8(self) -> None:
