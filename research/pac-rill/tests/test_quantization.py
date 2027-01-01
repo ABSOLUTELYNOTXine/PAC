@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+
+import numpy as np
 from pathlib import Path
 
 try:
@@ -36,6 +38,19 @@ class QuantizationTests(unittest.TestCase):
             )
             self.assertTrue(session.get_inputs())
             self.assertTrue(session.get_outputs())
+            state = model.initial_state(1)
+            outputs = session.run(
+                None,
+                {
+                    "token_ids": np.asarray([65], dtype=np.int64),
+                    "fast": state.fast.numpy(),
+                    "slow": state.slow.numpy(),
+                    "event": state.event.numpy(),
+                    "ring": state.ring.numpy(),
+                },
+            )
+            self.assertEqual(tuple(outputs[0].shape), (1, model.config.vocab_size))
+            self.assertTrue(np.isfinite(outputs[0]).all())
 
 
 if __name__ == "__main__":

@@ -59,6 +59,8 @@ def generate_reply(
         raise ValueError("prompt contains a token outside the model vocabulary")
     if any(128 <= token <= 255 for token in prompt_tokens):
         raise ValueError("PAC prompts must use ASCII English byte content")
+    if any(token < 32 and token not in (9, 10, 13) for token in prompt_tokens if token < 128):
+        raise ValueError("PAC prompts contain disallowed ASCII control bytes")
 
     device = model.byte.weight.device
     recurrent_state = state if state is not None else model.initial_state(1, device=device)

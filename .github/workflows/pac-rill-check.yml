@@ -9,6 +9,10 @@ on:
       - ".github/workflows/pac-rill-check.yml"
   workflow_dispatch:
 
+concurrency:
+  group: pac-rill-checks-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

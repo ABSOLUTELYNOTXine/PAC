@@ -75,9 +75,9 @@ class SessionTests(unittest.TestCase):
     def test_session_rejects_non_ascii_game_text(self) -> None:
         session = RillSession(self.model)
         with self.assertRaises(ValueError):
-            session.render("Say hello in Russian")
+            session.render("\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442")
         with self.assertRaises(ValueError):
-            session.render("Say hello", world_context="Видит дерево")
+            session.render("Say hello", world_context="\\u0412\\u0438\\u0434\\u0438\\u0442 \\u0434\\u0435\\u0440\\u0435\\u0432\\u043e")
 
     def test_session_state_rejects_different_model_weights(self) -> None:
         original = RillSession(self.model)
@@ -97,7 +97,7 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.render("")
         with self.assertRaises(ValueError):
-            session.render("Привет")
+            session.render("\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442")
 
     def test_render_rejects_non_ascii_user_and_world_context(self) -> None:
         session = RillSession(self.model)

@@ -77,6 +77,22 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result.stop_token, END_MESSAGE_ID)
         self.assertTrue(torch.isfinite(result.state.fast).all())
 
+    def test_generation_rejects_empty_speech(self) -> None:
+        model = PACRillLM(PACRillConfig(d_model=16, memory_window=3, microsteps=1)).eval()
+        with torch.no_grad():
+            model.output_bias.fill_(-20.0)
+            model.output_bias[32] = 50.0
+            model.output_bias[257] = 100.0
+            model.output_bias[END_MESSAGE_ID] = 90.0
+        with self.assertRaisesRegex(RuntimeError, "no visible speech content"):
+            generate_reply(
+                model,
+                [BOS_ID, USER_ID, *b"Hello", END_MESSAGE_ID, ASSISTANT_ID],
+                max_new_bytes=2,
+                temperature=0,
+                top_k=1,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
