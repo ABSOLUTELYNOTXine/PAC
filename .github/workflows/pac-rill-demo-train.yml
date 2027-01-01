@@ -42,7 +42,7 @@ jobs:
       - name: Write training report
         working-directory: research/pac-rill
         run: |
-          python -c "import json, torch; p=torch.load('checkpoints/pac-rill-chat-demo.pt', map_location='cpu', weights_only=True); r={k:p[k] for k in ('format','config','step','parameter_count','validation_loss','data_fingerprint')}; open('reports/pac-rill-training-report.json','w',encoding='utf-8').write(json.dumps(r,indent=2))"
+          python -c "from pathlib import Path; import json, torch; Path('reports').mkdir(parents=True,exist_ok=True); p=torch.load('checkpoints/pac-rill-chat-demo.pt', map_location='cpu', weights_only=True); r={k:p[k] for k in ('format','config','step','parameter_count','validation_loss','data_fingerprint')}; open('reports/pac-rill-training-report.json','w',encoding='utf-8').write(json.dumps(r,indent=2))"
       - name: Upload trained model and runnable chat package
         uses: actions/upload-artifact@v4
         with:
