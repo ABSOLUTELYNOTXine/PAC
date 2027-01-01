@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,10 @@ from .codec import (
 from .model import PACRillConfig, PACRillLM, RillState
 from .utf8 import allowed_pac_bytes, has_pending_bytes, new_utf8_decoder
 from .text_policy import validate_pac_ascii
+
+
+MAX_PROMPT_TOKENS = 2048
+MAX_NEW_BYTES_LIMIT = 512
 
 
 @dataclass(frozen=True)
@@ -47,14 +52,22 @@ def generate_reply(
     top_k: int = 24,
     seed: int = 17,
 ) -> GenerationResult:
-    if max_new_bytes < 1:
-        raise ValueError("max_new_bytes must be positive")
-    if temperature < 0:
-        raise ValueError("temperature cannot be negative")
-    if top_k < 1:
-        raise ValueError("top_k must be positive")
+    if not isinstance(max_new_bytes, int) or isinstance(max_new_bytes, bool):
+        raise TypeError("max_new_bytes must be an integer")
+    if not 1 <= max_new_bytes <= MAX_NEW_BYTES_LIMIT:
+        raise ValueError(f"max_new_bytes must be between 1 and {MAX_NEW_BYTES_LIMIT}")
+    if not math.isfinite(temperature) or temperature < 0:
+        raise ValueError("temperature must be finite and non-negative")
+    if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
+        raise ValueError("top_k must be a positive integer")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise TypeError("seed must be an integer")
     if not prompt_tokens:
         raise ValueError("prompt_tokens cannot be empty")
+    if len(prompt_tokens) > MAX_PROMPT_TOKENS:
+        raise ValueError(f"prompt exceeds the {MAX_PROMPT_TOKENS}-token context budget")
+    if any(not isinstance(token, int) or isinstance(token, bool) for token in prompt_tokens):
+        raise TypeError("prompt tokens must be integers")
     if any(token < 0 or token >= model.config.vocab_size for token in prompt_tokens):
         raise ValueError("prompt contains a token outside the model vocabulary")
     if any(128 <= token <= 255 for token in prompt_tokens):

@@ -143,7 +143,12 @@ class PACRillLM(nn.Module):
             if value.dtype != self.byte.weight.dtype:
                 raise ValueError(f"state.{name} has a different dtype from the model")
 
-    def step(self, input_ids: Tensor, state: RillState) -> tuple[Tensor, RillState, Tensor]:
+    def step(
+        self,
+        input_ids: Tensor,
+        state: RillState,
+        return_aux: bool = False,
+    ) -> tuple[Tensor, RillState, Tensor | None]:
         """Process exactly one token per batch row; suitable for ONNX export."""
         if input_ids.ndim != 1:
             raise ValueError("step input_ids must have shape [batch]")
@@ -198,9 +203,11 @@ class PACRillLM(nn.Module):
         scale = self.logit_scale.clamp(min=0.1, max=32.0)
         logits = F.linear(representation * scale, self.byte.weight, self.output_bias)
 
-        auxiliary_prediction_loss = (
-            predicted_input - current.detach()
-        ).square().mean(dim=-1)
+        auxiliary_prediction_loss = None
+        if return_aux:
+            auxiliary_prediction_loss = (
+                predicted_input - current.detach()
+            ).square().mean(dim=-1)
 
         ring = torch.cat((ring[:, 1:, :], current.unsqueeze(1)), dim=1)
         next_state = RillState(fast, slow, event, ring)
@@ -211,7 +218,7 @@ class PACRillLM(nn.Module):
         input_ids: Tensor,
         state: RillState | None = None,
         return_aux: bool = False,
-    ):
+    ) -> tuple[Tensor, RillState] | tuple[Tensor, RillState, Tensor]:
         if input_ids.ndim != 2:
             raise ValueError("input_ids must have shape [batch, sequence]")
         if input_ids.dtype != torch.long:
@@ -228,9 +235,16 @@ class PACRillLM(nn.Module):
         outputs: list[Tensor] = []
         auxiliary: list[Tensor] = []
         for token_index in range(input_ids.shape[1]):
-            logits, state, auxiliary_loss = self.step(input_ids[:, token_index], state)
+            logits, state, auxiliary_loss = self.step(
+                input_ids[:, token_index],
+                state,
+                return_aux=return_aux,
+            )
             outputs.append(logits)
-            auxiliary.append(auxiliary_loss)
+            if return_aux:
+                if auxiliary_loss is None:
+                    raise RuntimeError("Auxiliary prediction loss was not produced")
+                auxiliary.append(auxiliary_loss)
 
         logits_tensor = torch.stack(outputs, dim=1)
         if return_aux:

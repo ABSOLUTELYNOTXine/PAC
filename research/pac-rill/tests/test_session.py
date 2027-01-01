@@ -136,6 +136,10 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(first.state)
         self.assertIsNone(second.state)
 
+    def test_session_rejects_oversized_generation_limit(self) -> None:
+        with self.assertRaisesRegex(ValueError, "between 1 and 512"):
+            RillSession(self.model, max_new_bytes=513)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -93,6 +93,17 @@ class PipelineTests(unittest.TestCase):
                 top_k=1,
             )
 
+    def test_generation_enforces_prompt_and_output_budgets(self) -> None:
+        model = PACRillLM(PACRillConfig(d_model=16, memory_window=3, microsteps=1))
+        with self.assertRaisesRegex(ValueError, "context budget"):
+            generate_reply(model, [BOS_ID, *([65] * 2048)], max_new_bytes=1)
+        with self.assertRaisesRegex(ValueError, "between 1 and 512"):
+            generate_reply(
+                model,
+                [BOS_ID, USER_ID, 65],
+                max_new_bytes=513,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

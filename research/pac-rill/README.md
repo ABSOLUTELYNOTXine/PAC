@@ -23,7 +23,7 @@ PAC's live speech interface is stricter than the general codec: user-facing text
 
 The model has a tied input/output byte embedding, a fast recurrent trace, a slow recurrent trace, an event trace, and a short recency ring. A learned predictor estimates the current byte embedding from the prior recurrent state. Its residual drives the event gate and receives a small auxiliary prediction loss.
 
-The eight-slot ring stores only the eight most recent byte embeddings. It is a short byte-level recency buffer, not word memory, semantic memory, or autobiographical memory. The recurrent update operator is shared across a configurable number of microsteps. PACRillLM.step() processes one token and is the stable runtime/ONNX boundary. forward() is a PyTorch sequence convenience wrapper.
+The eight-slot ring stores only the eight most recent byte embeddings. It is a short byte-level recency buffer, not word memory, semantic memory, or autobiographical memory. The auxiliary prediction loss is computed only when the training path explicitly requests it; inference and ONNX execution do not pay that extra cost. The recurrent update operator is shared across a configurable number of microsteps. PACRillLM.step() processes one token and is the stable runtime/ONNX boundary. forward() is a PyTorch sequence convenience wrapper.
 
 These are implementation choices, not a claim that every component is unprecedented in the research literature.
 
@@ -91,7 +91,7 @@ The requested steps value is the total target count, not the number of additiona
 
 This CLI is a model smoke-test interface. In PAC, the preferred API is RillSessionPool.render(), not free-form autonomous answering.
 
-Generation stops at END_MESSAGE or EOS, restricts output to printable ASCII plus tab/newline/carriage return, and forces a message boundary at the byte limit. It rejects an empty generated message. These constraints do not guarantee semantic correctness.
+Generation accepts at most 2,048 input tokens and at most 512 output bytes per reply. It stops at END_MESSAGE or EOS, restricts output to printable ASCII plus tab/newline/carriage return, and forces a message boundary at the byte limit. It rejects an empty generated message. These constraints do not guarantee semantic correctness.
 
 ## PAC speech sessions
 

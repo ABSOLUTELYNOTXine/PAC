@@ -6,7 +6,7 @@ from threading import RLock
 import torch
 
 from .codec import ASSISTANT_ID, BOS_ID, END_MESSAGE_ID, EOS_ID, SYSTEM_ID, USER_ID, ByteCodec
-from .generate import generate_reply
+from .generate import MAX_NEW_BYTES_LIMIT, generate_reply
 from .model import PACRillLM, RillState
 from .text_policy import validate_pac_ascii
 
@@ -34,8 +34,22 @@ class RillSession:
         temperature: float = 0.8,
         top_k: int = 24,
     ) -> None:
-        if max_new_bytes < 1 or temperature < 0 or top_k < 1:
-            raise ValueError("Invalid generation settings")
+        if (
+            not isinstance(max_new_bytes, int)
+            or isinstance(max_new_bytes, bool)
+            or not 1 <= max_new_bytes <= MAX_NEW_BYTES_LIMIT
+        ):
+            raise ValueError(
+                f"max_new_bytes must be an integer between 1 and {MAX_NEW_BYTES_LIMIT}"
+            )
+        if not isinstance(temperature, (int, float)) or not torch.isfinite(torch.tensor(float(temperature))):
+            raise ValueError("temperature must be finite")
+        if temperature < 0:
+            raise ValueError("temperature cannot be negative")
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
+            raise ValueError("top_k must be a positive integer")
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            raise TypeError("seed must be an integer")
         self.model = model
         self._model_fingerprint = model_fingerprint(model)
         self.seed = int(seed)

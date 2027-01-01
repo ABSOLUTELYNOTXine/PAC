@@ -137,6 +137,11 @@ class PACRillTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.step(torch.tensor([[65]], dtype=torch.long), state)
 
+    def test_inference_step_skips_auxiliary_loss(self) -> None:
+        state = self.model.initial_state(1)
+        _, _, auxiliary = self.model.step(torch.tensor([65]), state)
+        self.assertIsNone(auxiliary)
+
 
 if __name__ == "__main__":
     unittest.main()
