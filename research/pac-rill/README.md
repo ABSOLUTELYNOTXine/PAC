@@ -23,7 +23,7 @@ PAC's live speech interface is stricter than the general codec: user-facing text
 
 The model has a tied input/output byte embedding, a fast recurrent trace, a slow recurrent trace, an event trace, and a short recency ring. A learned predictor estimates the current byte embedding from the prior recurrent state. Its residual drives the event gate and receives a small auxiliary prediction loss.
 
-The compact baseline uses an eight-slot ring. The dialogue-training model uses a 256-slot ring with learned query/key/value attention and an age bias, so the current state can retrieve relevant recent byte embeddings by content. This is a bounded working-memory mechanism, not durable autobiographical memory. The auxiliary prediction loss is computed only when the training path explicitly requests it; inference and ONNX execution do not pay that extra cost. The recurrent update operator is shared across a configurable number of microsteps. PACRillLM.step() processes one token and is the stable runtime/ONNX boundary. forward() is a PyTorch sequence convenience wrapper.
+The compact baseline uses an eight-slot ring. The dialogue-training model uses a 256-slot ring with learned content attention: a query is matched directly against retained byte embeddings, with an age bias, so the current state can retrieve relevant recent byte embeddings by content. This is a bounded working-memory mechanism, not durable autobiographical memory. The auxiliary prediction loss is computed only when the training path explicitly requests it; inference and ONNX execution do not pay that extra cost. The recurrent update operator is shared across a configurable number of microsteps. PACRillLM.step() processes one token and is the stable runtime/ONNX boundary. forward() is a PyTorch sequence convenience wrapper.
 
 These are implementation choices, not a claim that every component is unprecedented in the research literature.
 
@@ -31,8 +31,8 @@ These are implementation choices, not a claim that every component is unpreceden
 
 Compact baseline configuration: width 48, memory window 8, and 2 shared microsteps. The dialogue-training workflow uses a width-64 model, a 256-slot content-addressable window, and one shared microstep.
 
-- 42,854 trainable parameters.
-- 171,416 bytes of FP32 parameter storage, excluding serialization/runtime overhead.
+- 38,246 trainable parameters.
+- 152,984 bytes of FP32 parameter storage, excluding serialization/runtime overhead.
 - 2,112 bytes of FP32 recurrent state per subject.
 - Five baseline subject states require 10,560 bytes of recurrent state.
 
@@ -127,7 +127,7 @@ The model is experimental. Its current language quality is limited and it may pr
 
 Download and extract the `pac-rill-chat-demo` GitHub Actions artifact. It contains the trained PAC-Rill checkpoint and this package. Double-click `run-chat.bat`.
 
-The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency. The training workflow uses the width-64, 256-slot content-addressable model (70,606 parameters; 66,304 bytes of FP32 working state per subject) and uploads a dialogue-context score report plus a generated multi-turn approval transcript.
+The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency. The training workflow uses the width-64, 256-slot content-addressable model (62,414 parameters; 66,304 bytes of FP32 working state per subject) and uploads a dialogue-context score report plus a generated multi-turn approval transcript.
 
 Type English messages. Use `/reset` to clear the current transcript and `/quit` to exit. Each reply is conditioned on the retained transcript, not only on the recurrent state. The current chat keeps the complete dialogue within a 512-token context budget and removes only the oldest completed user/assistant turns when that limit is reached. The transcript remains in memory only while the process is running.
 
