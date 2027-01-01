@@ -138,7 +138,7 @@ From `research/pac-rill`:
     py -3.11 -m venv .venv
     .venv\\Scripts\\activate
     python -m pip install -r requirements.txt
-    python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 1500 --sequence-length 512 --learning-rate 0.0008 --eval-every 250 --seed 41 --width 64 --window 24 --microsteps 1
+    python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 3000 --sequence-length 512 --learning-rate 0.0008 --eval-every 250 --seed 41 --width 64 --window 256 --microsteps 1
     run-chat.bat
 
 The chat harness uses the trained checkpoint directly. The model has no direct access to Minecraft; the PAC cognitive core must supply verified observations, memory, and speech intent. The model does not select or execute game actions.
