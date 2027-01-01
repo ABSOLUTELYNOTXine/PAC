@@ -7,7 +7,11 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from chat_smollm2 import SmolRillChatSession, load_model
+from chat_smollm2 import (
+    NO_WORLD_OBSERVATION_REPLY,
+    SmolRillChatSession,
+    load_model,
+)
 
 
 def main() -> None:
@@ -44,8 +48,7 @@ def main() -> None:
             "PAC-Rill did not enforce the no-observation boundary: "
             + replies[1]
         )
-    follow_up = replies[2].lower()
-    if "cannot see" not in follow_up and "no live" not in follow_up:
+    if replies[2] != NO_WORLD_OBSERVATION_REPLY:
         raise AssertionError(
             "PAC-Rill contradicted the no-observation boundary on follow-up: "
             + replies[2]

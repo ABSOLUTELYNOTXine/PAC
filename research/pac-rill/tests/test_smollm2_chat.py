@@ -168,6 +168,9 @@ class SmolRillChatTests(unittest.TestCase):
 
     def test_observation_classifier_does_not_match_general_questions(self) -> None:
         self.assertTrue(is_world_observation_request("Where are you?"))
+        self.assertTrue(is_world_observation_request("Why do you say you cannot see it?"))
+        self.assertTrue(is_world_observation_request("Do you see a zombie?"))
+        self.assertTrue(is_world_observation_request("Which blocks are around you?"))
         self.assertTrue(is_world_observation_request("What is in your inventory?"))
         self.assertFalse(is_world_observation_request("Can you see why this code fails?"))
         self.assertFalse(is_world_observation_request("Tell me about cave ecosystems."))
