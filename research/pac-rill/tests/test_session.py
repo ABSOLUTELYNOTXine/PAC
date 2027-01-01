@@ -42,19 +42,16 @@ class SessionTests(unittest.TestCase):
 
     def test_invalid_saved_session_state_is_rejected(self) -> None:
         session = RillSession(self.model)
+        saved = session.state_dict()
+        saved["started"] = True
+        saved["state"] = [
+            torch.zeros(1, 3),
+            torch.zeros(1, 16),
+            torch.zeros(1, 16),
+            torch.zeros(1, 3, 16),
+        ]
         with self.assertRaises(ValueError):
-            session.load_state_dict(
-                {
-                    "turn": 0,
-                    "started": True,
-                    "state": [
-                        torch.zeros(1, 3),
-                        torch.zeros(1, 16),
-                        torch.zeros(1, 16),
-                        torch.zeros(1, 3, 16),
-                    ],
-                }
-            )
+            session.load_state_dict(saved)
 
     def test_pool_state_round_trips_all_subjects(self) -> None:
         first_pool = RillSessionPool(self.model, max_subjects=5, seed=73)
