@@ -5,7 +5,7 @@ from threading import RLock
 
 import torch
 
-from .codec import BOS_ID, END_MESSAGE_ID, EOS_ID, USER_ID, ByteCodec
+from .codec import ASSISTANT_ID, BOS_ID, END_MESSAGE_ID, EOS_ID, SYSTEM_ID, USER_ID, ByteCodec
 from .generate import generate_reply
 from .model import PACRillLM, RillState
 
@@ -85,13 +85,17 @@ class RillSession:
             self.seed = seed
             self.started = started
 
-    def respond(self, user_text: str) -> str:
+    def respond(self, user_text: str, world_context: str | None = None) -> str:
         if not isinstance(user_text, str):
             raise TypeError("user_text must be a string")
+        if world_context is not None and not isinstance(world_context, str):
+            raise TypeError("world_context must be a string or None")
         with self._lock:
             prefix = [] if self.started else [BOS_ID]
+            if world_context:
+                prefix.extend((SYSTEM_ID, *ByteCodec.encode(world_context), END_MESSAGE_ID))
             prefix.extend(
-                (USER_ID, *ByteCodec.encode(user_text), END_MESSAGE_ID, 259)
+                (USER_ID, *ByteCodec.encode(user_text), END_MESSAGE_ID, ASSISTANT_ID)
             )
             result = generate_reply(
                 self.model,
@@ -141,8 +145,10 @@ class RillSessionPool:
             self._sessions[subject_id] = session
             return session
 
-    def respond(self, subject_id: str, user_text: str) -> str:
-        return self.get(subject_id).respond(user_text)
+    def respond(
+        self, subject_id: str, user_text: str, world_context: str | None = None
+    ) -> str:
+        return self.get(subject_id).respond(user_text, world_context=world_context)
 
     def reset(self, subject_id: str) -> None:
         with self._lock:
@@ -188,9 +194,12 @@ class RillSessionPool:
         for subject_id, session_values in saved_sessions.items():
             if not isinstance(subject_id, str) or not subject_id.strip():
                 raise ValueError("Saved subject ID is invalid")
-            session = RillSession(self.model, seed=self._subject_seed(subject_id))
+            expected_seed = self._subject_seed(subject_id)
+            session = RillSession(self.model, seed=expected_seed)
             if not isinstance(session_values, dict):
                 raise ValueError("Invalid saved subject session")
+            if int(session_values.get("seed", expected_seed)) != expected_seed:
+                raise ValueError("Saved subject seed does not match its stable subject identity")
             session.load_state_dict(session_values)
             restored[subject_id] = session
 
