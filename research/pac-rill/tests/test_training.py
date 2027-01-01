@@ -78,6 +78,16 @@ class TrainingResumeTests(unittest.TestCase):
             self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
             self.assertIn("step=2/2", resumed.stdout)
 
+            changed_settings = subprocess.run(
+                common + ["--steps", "3", "--sequence-length", "17", "--resume", str(last)],
+                cwd=package_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(changed_settings.returncode, 0)
+            self.assertIn("Training settings differ", changed_settings.stdout + changed_settings.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
