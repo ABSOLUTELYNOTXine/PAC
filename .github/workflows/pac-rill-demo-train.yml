@@ -5,9 +5,12 @@ on:
     branches:
       - research/pac-rill-from-scratch
     paths:
-      - "research/pac-rill/data/demo_conversations.jsonl"
+      - "research/pac-rill/data/**"
       - "research/pac-rill/pac_rill/**"
-      - "research/pac-rill/tests/test_chat.py"
+      - "research/pac-rill/tests/**"
+      - "research/pac-rill/scripts/**"
+      - "research/pac-rill/README.md"
+      - "research/pac-rill/PAC-RILL-CHAT-README.txt"
       - ".github/workflows/pac-rill-demo-train.yml"
   workflow_dispatch:
 
@@ -21,7 +24,7 @@ concurrency:
 jobs:
   train:
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,10 +38,16 @@ jobs:
         run: python -c "import torch, onnx, onnxruntime, numpy; print('torch', torch.__version__); print('onnx', onnx.__version__); print('onnxruntime', onnxruntime.__version__); print('numpy', numpy.__version__)"
       - name: Train from random initialization
         working-directory: research/pac-rill
-        run: python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 5000 --sequence-length 96 --learning-rate 0.001 --eval-every 250 --seed 41
-      - name: Run single-turn chat smoke test
+        run: python -m pac_rill.train --data data --out checkpoints/pac-rill-chat-demo.pt --steps 6000 --sequence-length 192 --learning-rate 0.0008 --eval-every 250 --seed 41 --width 96 --window 24 --microsteps 1
+      - name: Evaluate multi-turn dialogue context use
         working-directory: research/pac-rill
-        run: python -m pac_rill.chat --checkpoint checkpoints/pac-rill-chat-demo.pt --prompt "Hello. What is your name?" --max-new-bytes 120 --temperature 0 --top-k 8
+        run: python -m pac_rill.dialogue_eval --checkpoint checkpoints/pac-rill-chat-demo.pt --out reports/dialogue-context.json
+      - name: Generate human-review approval transcript
+        working-directory: research/pac-rill
+        run: python scripts/approval_transcript.py --checkpoint checkpoints/pac-rill-chat-demo.pt --out reports/approval-transcript.txt
+      - name: Run native chat import smoke test
+        working-directory: research/pac-rill
+        run: python -c "from pac_rill.chat import RillChatSession; from pac_rill.generate import load_model_checkpoint; print('PAC-Rill native chat modules loaded')"
       - name: Write training report
         working-directory: research/pac-rill
         run: |
