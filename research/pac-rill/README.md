@@ -23,7 +23,7 @@ PAC's live speech interface is stricter than the general codec: user-facing text
 
 The model has a tied input/output byte embedding, a fast recurrent trace, a slow recurrent trace, an event trace, and a short recency ring. A learned predictor estimates the current byte embedding from the prior recurrent state. Its residual drives the event gate and receives a small auxiliary prediction loss.
 
-The recurrent update operator is shared across a configurable number of microsteps. PACRillLM.step() processes one token and is the stable runtime/ONNX boundary. forward() is a PyTorch sequence convenience wrapper.
+The eight-slot ring stores only the eight most recent byte embeddings. It is a short byte-level recency buffer, not word memory, semantic memory, or autobiographical memory. The recurrent update operator is shared across a configurable number of microsteps. PACRillLM.step() processes one token and is the stable runtime/ONNX boundary. forward() is a PyTorch sequence convenience wrapper.
 
 These are implementation choices, not a claim that every component is unprecedented in the research literature.
 
@@ -63,6 +63,8 @@ The trainer rejects non-ASCII content, removes exact duplicate documents, requir
 Training data must be permission-cleared and must not contain private player data, secrets, or identifying information. The repository's examples are format demonstrations, not a production corpus.
 
 ## Install and train from random initialization
+
+The Windows test workflow pins the exact dependency versions that passed CI: PyTorch 2.16.0, NumPy 2.4.6, ONNX 1.24.0, and ONNX Runtime 1.32.0.
 
 From research/pac-rill:
 
