@@ -5,7 +5,8 @@ from pathlib import Path
 
 import torch
 
-from pac_rill.generate import generate_bytes
+from pac_rill.codec import ASSISTANT_ID, BOS_ID, END_MESSAGE_ID, USER_ID
+from pac_rill.generate import generate_bytes, generate_reply
 from pac_rill.model import PACRillConfig, PACRillLM
 from pac_rill.train import (
     corpus_fingerprint,
@@ -53,6 +54,24 @@ class PipelineTests(unittest.TestCase):
             seed=5,
         )
         result.decode("utf-8", errors="strict")
+
+    def test_generation_stops_at_message_boundary(self) -> None:
+        model = PACRillLM(PACRillConfig(d_model=16, memory_window=3, microsteps=1)).eval()
+        with torch.no_grad():
+            model.output_bias.fill_(-20.0)
+            model.output_bias[65] = 20.0
+            model.output_bias[END_MESSAGE_ID] = -30.0
+            model.output_bias[257] = -30.0
+        result = generate_reply(
+            model,
+            [BOS_ID, USER_ID, *b"Hello", END_MESSAGE_ID, ASSISTANT_ID],
+            max_new_bytes=3,
+            temperature=0,
+            top_k=1,
+        )
+        self.assertEqual(result.output, b"AAA")
+        self.assertEqual(result.stop_token, END_MESSAGE_ID)
+        self.assertTrue(torch.isfinite(result.state.fast).all())
 
 
 if __name__ == "__main__":
