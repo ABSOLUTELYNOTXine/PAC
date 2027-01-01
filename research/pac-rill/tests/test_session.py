@@ -72,6 +72,19 @@ class SessionTests(unittest.TestCase):
         for left, right in zip(session.state, restored.state):
             self.assertTrue(torch.equal(left, right))
 
+    def test_session_state_rejects_different_model_weights(self) -> None:
+        original = RillSession(self.model)
+        original.state = self.model.initial_state(1)
+        original.started = True
+        saved = original.state_dict()
+
+        other_model = PACRillLM(
+            PACRillConfig(d_model=16, memory_window=3, microsteps=1)
+        ).eval()
+        restored = RillSession(other_model)
+        with self.assertRaises(ValueError):
+            restored.load_state_dict(saved)
+
 
 if __name__ == "__main__":
     unittest.main()
