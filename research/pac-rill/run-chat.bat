@@ -2,8 +2,8 @@
 setlocal
 cd /d "%~dp0"
 
-if not exist "checkpoints\\pac-rill-chat-demo.pt" (
-    echo Missing checkpoints\\pac-rill-chat-demo.pt
+if not exist "checkpoints\pac-rill-chat-demo.pt" (
+    echo Missing checkpoints\pac-rill-chat-demo.pt
     echo Download and extract the pac-rill-chat-demo training artifact, or train a checkpoint locally.
     pause
     exit /b 1
