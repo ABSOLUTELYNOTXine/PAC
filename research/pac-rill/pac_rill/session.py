@@ -10,6 +10,18 @@ from .generate import generate_reply
 from .model import PACRillLM, RillState
 
 
+def model_fingerprint(model: PACRillLM) -> str:
+    digest = hashlib.sha256()
+    digest.update(repr(model.config_dict).encode("utf-8"))
+    for name, value in sorted(model.state_dict().items()):
+        tensor = value.detach().to("cpu").contiguous().reshape(-1)
+        digest.update(name.encode("utf-8"))
+        digest.update(str(value.dtype).encode("ascii"))
+        digest.update(repr(tuple(value.shape)).encode("ascii"))
+        digest.update(bytes(tensor.view(torch.uint8).tolist()))
+    return digest.hexdigest()
+
+
 class RillSession:
     """One subject's private recurrent dialogue state over shared model weights."""
 
@@ -42,29 +54,49 @@ class RillSession:
     def state_dict(self) -> dict[str, object]:
         with self._lock:
             return {
-                "format": "pac-rill-session-v1",
+                "format": "pac-rill-session-v2",
+                "model_fingerprint": model_fingerprint(self.model),
                 "turn": self.turn,
                 "started": self.started,
                 "seed": self.seed,
+                "generation": {
+                    "max_new_bytes": self.max_new_bytes,
+                    "temperature": self.temperature,
+                    "top_k": self.top_k,
+                },
                 "state": None
                 if self.state is None
                 else [value.detach().cpu().clone() for value in self.state],
             }
 
     def load_state_dict(self, values: dict[str, object]) -> None:
-        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-v1":
+        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-v2":
             raise ValueError("Unsupported PAC-Rill session checkpoint")
+        if values.get("model_fingerprint") != model_fingerprint(self.model):
+            raise ValueError("Session state belongs to different model weights or configuration")
         with self._lock:
             turn = int(values.get("turn", 0))
             seed = int(values.get("seed", self.seed))
             started = bool(values.get("started", False))
+            generation = values.get("generation")
+            expected_generation = {
+                "max_new_bytes": self.max_new_bytes,
+                "temperature": self.temperature,
+                "top_k": self.top_k,
+            }
+            if generation != expected_generation:
+                raise ValueError("Generation settings differ from the saved subject session")
             state_values = values.get("state")
             if turn < 0:
                 raise ValueError("Saved session turn cannot be negative")
             if state_values is None:
                 candidate = None
             else:
-                if not isinstance(state_values, list) or len(state_values) != 4:
+                if (
+                    not isinstance(state_values, list)
+                    or len(state_values) != 4
+                    or not all(isinstance(value, torch.Tensor) for value in state_values)
+                ):
                     raise ValueError("Invalid saved PAC-Rill session state")
                 candidate = RillState(
                     *(
@@ -173,15 +205,18 @@ class RillSessionPool:
                 for subject_id, session in self._sessions.items()
             }
             return {
-                "format": "pac-rill-session-pool-v1",
+                "format": "pac-rill-session-pool-v2",
+                "model_fingerprint": model_fingerprint(self.model),
                 "max_subjects": self.max_subjects,
                 "seed": self.seed,
                 "sessions": sessions,
             }
 
     def load_state_dict(self, values: dict[str, object]) -> None:
-        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-pool-v1":
+        if not isinstance(values, dict) or values.get("format") != "pac-rill-session-pool-v2":
             raise ValueError("Unsupported PAC-Rill session-pool checkpoint")
+        if values.get("model_fingerprint") != model_fingerprint(self.model):
+            raise ValueError("Session pool belongs to different model weights or configuration")
         if int(values.get("seed", self.seed)) != self.seed:
             raise ValueError("Session-pool seed differs from saved state")
         saved_sessions = values.get("sessions")
