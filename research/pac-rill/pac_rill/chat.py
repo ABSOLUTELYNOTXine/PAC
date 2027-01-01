@@ -29,7 +29,7 @@ class RillChatSession:
         max_new_bytes: int = 192,
         temperature: float = 0.55,
         top_k: int = 16,
-        max_context_tokens: int = MAX_PROMPT_TOKENS,
+        max_context_tokens: int = 512,
     ) -> None:
         if not 1 <= max_new_bytes <= 512:
             raise ValueError("max_new_bytes must be between 1 and 512")
@@ -130,7 +130,7 @@ def main() -> None:
     parser.add_argument("--max-new-bytes", type=int, default=192)
     parser.add_argument("--temperature", type=float, default=0.55)
     parser.add_argument("--top-k", type=int, default=16)
-    parser.add_argument("--context-tokens", type=int, default=MAX_PROMPT_TOKENS)
+    parser.add_argument("--context-tokens", type=int, default=512)
     parser.add_argument("--prompt", default=None, help="Send one message and exit")
     args = parser.parse_args()
 
