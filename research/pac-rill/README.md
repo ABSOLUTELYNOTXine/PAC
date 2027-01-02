@@ -1,6 +1,6 @@
 # PAC-Rill
 
-Status: experimental from-scratch model trained on a 341-conversation English corpus, including 65 new multi-turn continuity dialogues. It is a test build, not a production conversational model.
+Status: NOT APPROVED for conversational testing. The current raw byte model produces incoherent free-form replies. The current cognitive demonstration is a hand-authored rule/state tracker and response planner, not a learned conversational model or evidence of consciousness. A new artifact is published only after the raw-model approval gate passes.
 
 PAC-Rill is PAC's compact speech renderer, not its cognitive core. PAC decides whether to speak, what the subject intends to communicate, what it has observed, what it remembers, and which actions are available. PAC-Rill only verbalizes a speech intent selected by the cognitive core.
 
@@ -125,9 +125,9 @@ The model is experimental. Its current language quality is limited and it may pr
 
 ### Run on Windows
 
-Download and extract the `pac-rill-chat-demo` GitHub Actions artifact. It contains the trained PAC-Rill checkpoint and this package. Double-click `run-chat.bat`.
+Do not use an older `pac-rill-chat-demo` artifact for approval. Earlier artifacts used a rule-driven cognitive demonstration for the approval transcript and did not validate raw neural dialogue. Wait for a new artifact only after the raw-model approval workflow passes.
 
-The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency. The training workflow uses the width-64, 256-slot content-addressable model (62,414 parameters; 66,304 bytes of FP32 working state per subject) and uploads a dialogue-context score report plus a generated multi-turn approval transcript.
+The launcher creates a Python 3.11 virtual environment, installs the pinned PyTorch runtime, and loads `checkpoints/pac-rill-chat-demo.pt`. It does not download model weights. An internet connection is needed only when pip must install the runtime dependency. The current raw model has 62,414 parameters and was trained for 3,000 updates on 341 conversations. That scale has not produced usable general dialogue. The training workflow now tests raw generation directly and will not upload an approval artifact when continuity or required facts fail.
 
 Type English messages. Use `/reset` to clear the current transcript and `/quit` to exit. Each reply is conditioned on the retained transcript, not only on the recurrent state. The current chat keeps the complete dialogue within a 512-token context budget and removes only the oldest completed user/assistant turns when that limit is reached. The transcript remains in memory only while the process is running.
 
